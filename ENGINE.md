@@ -19,7 +19,7 @@ engine/              shared code, stitched into every game in the order listed i
   camera.js          YS.Camera: smoothed follow rig, shake, project/ray/planePoint; YS.orbit helper
   input.js           YS.Pointers (drag/tap/pinch/wheel), YS.FlickTracker (throw velocity)
   ui.js              YS.ui.toast / YS.ui.text, YS.loop
-  look.js            YS.look: the outfit (colours, chels, hats, socks, shoes, face, web), saved + carried between pages;
+  look.js            YS.look: the outfit (colours, chels, palps, hats, socks, shoes, face, web), saved + carried between pages;
                      replaces YS.spiderParts with the dressed spider and tints YS.Web
   arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
   base.css           shared look: palette, HUD, dock, buttons, toast, modal

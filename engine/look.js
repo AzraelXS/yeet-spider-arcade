@@ -17,7 +17,7 @@
   const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow'];
   const NAMES = { '#ff4f4f': 'Red', '#ff8a1f': 'Orange', '#ffd23f': 'Yellow', '#5ee36a': 'Green', '#3fe0c8': 'Aqua', '#4aa8ff': 'Blue', '#7b5cff': 'Purple', '#ff4fa3': 'Pink', '#ffffff': 'White', '#8a94a3': 'Silver', '#2a2d33': 'Black', '#8b5a2b': 'Brown', rainbow: 'Rainbow' };
   const fresh = () => ({
-    v: 1, t: 0, name: '', body: null, plate: null, chels: null, legs: [null, null, null, null, null, null, null, null], eyes: null,
+    v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null,
     socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
     hat: { style: 'none', col: '#7b5cff' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
     web: null,
@@ -31,6 +31,7 @@
     if (typeof x.t === 'number' && isFinite(x.t)) L.t = x.t;
     if (typeof x.name === 'string') L.name = x.name.replace(/[\u0000-\u001f]/g, '').slice(0, 18);
     for (const k of ['body', 'plate', 'chels', 'eyes', 'web']) L[k] = pickCol(x[k], null);
+    if (x.palps && typeof x.palps === 'object') { L.palps.col = pickCol(x.palps.col, null); L.palps.col2 = pickCol(x.palps.col2, null); }
     if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
     for (const k of ['socks', 'shoes', 'hat']) {
       const s = x[k]; if (!s || typeof s !== 'object') continue;
@@ -241,6 +242,30 @@
       out.push([M.ico1, piece(B, X, Y, Z, [CHEL.r * 1.25, CHEL.r * 1.05, CHEL.r * 1.25], [0, -CHEL.r * 0.35, 0]), hi, sp]); // the scoop
     }
   }
+  // pedipalps ("palps"): two little feeler arms either side of the chels, each a jointed arm ending in a round
+  // bulb. Colour 1 paints the arm, colour 2 the bulb. They are drawn, not simulated: they waggle when idle, pump
+  // along while walking, flap when the spider is held or flipping, droop when it is dizzy and reach in to hold
+  // the snack while the feeding spike is out.
+  function palps(out, M, f, L, t, metal, accent, spider, fang) {
+    const st = spider.st, c1 = colour(L.palps.col, 0.7, metal, t), c2 = colour(L.palps.col2, 0.9, accent, t), J = YS.palette.joint;
+    const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
+    const walking = st.walk && st.tone > 0.7 && st.air === 0, flail = spider.held() || st.pose === 'flail' || st.air > 0.15;
+    const droop = 1 - Math.min(1, st.tone / 0.7);
+    for (const s of [-1, 1]) {
+      const ph = s > 0 ? 0 : 1.9;
+      let lift = 0.025 * Math.sin(t * 2.6 + ph) + 0.015 * Math.sin(t * 6.1 + ph * 2), reach = 0.02 * Math.sin(t * 1.7 + ph);
+      if (walking) { const u = t * Math.PI * 2 * st.gaitFreq + (s > 0 ? 0 : Math.PI); reach += 0.07 * Math.sin(u); lift += 0.05 * Math.max(0, Math.cos(u)); }
+      if (flail) { lift += 0.09 * Math.sin(t * 19 + ph * 1.7); reach += 0.05 * Math.sin(t * 13 + ph); }
+      lift -= 0.12 * droop; reach -= 0.05 * droop;
+      const B = at([s * 0.165, -0.07, 0.99]);
+      const K = at([s * (0.27 - 0.03 * fang), 0.05 + lift * 0.6 + 0.07 * fang, 1.17 + reach * 0.5 + 0.06 * fang]);
+      const T = at([s * (0.24 - 0.13 * fang), -0.18 + lift + 0.17 * fang, 1.3 + reach + 0.15 * fang]); // fang out: hug the snack
+      out.push([M.hex, seg(B, K, 0.04), c1, { spec: 0.8 }]);
+      out.push([M.ico0, ball(K, 0.05), J, { spec: 1 }]);
+      out.push([M.hex, seg(K, T, 0.035), c1, { spec: 0.8 }]);
+      out.push([M.ico1, ball(T, 0.07), c2, { spec: 0.7 }]); // the bulb
+    }
+  }
   const CHEL = { x: 0.085, y: -0.05, z: 1.0, tx: 0.065, ty: -0.24, tz: 1.05, r: 0.065 };
 
   // ---- the dressed spider: drop-in replacement for the engine's YS.spiderParts ----
@@ -259,6 +284,7 @@
     out.push([M.box, inFrame(f, [0.36, 0.24, 0.34], [0, 0.06, 0.88]), P.dark, { spec: 0.8 }]); // head
     face(out, M, f, L, t, eyeC, eyeE, opts.squint || 0);
     chels(out, M, f, L, t, accent, opts.fang || 0);
+    palps(out, M, f, L, t, metal, accent, spider, opts.fang || 0);
     hat(out, M, f, L, t);
     if (opts.fang) { // feeding spike: 0 retracted .. 1 fully out
       const a = opts.fang, base = add(f.o, add(mul(f.z, 1.02), mul(f.y, -0.1)));

@@ -70,6 +70,8 @@ function paint(kind, leg) {
     else if (kind === 'body') L.body = c;
     else if (kind === 'plate') L.plate = c;
     else if (kind === 'chels') L.chels = c;
+    else if (kind === 'palps') L.palps.col = c;
+    else if (kind === 'palptips') L.palps.col2 = c;
     else if (kind === 'eyes') L.eyes = c;
     else if (kind === 'hat') L.hat.col = c;
     else if (kind === 'socks') L.socks.col = c;
@@ -88,6 +90,8 @@ function pickPart(x, y) {
     ['plate', at([0, 0.34, 0.05])], ['plate', at([0, 0.56, -1.0])],
     ['eyes', at([0, 0.12, 1.06])],
     ['chels', at([0.075, -0.16, 1.03])], ['chels', at([-0.075, -0.16, 1.03])],
+    ['palps', at([0.25, 0.0, 1.14])], ['palps', at([-0.25, 0.0, 1.14])],
+    ['palptips', at([0.24, -0.18, 1.3])], ['palptips', at([-0.24, -0.18, 1.3])],
   ];
   if (L.hat.style !== 'none') cand.push(['hat', at([0, 0.45, 0.8])]);
   spider.legs.forEach((g2, l) => {
@@ -140,9 +144,9 @@ function renderDock() {
   }));
   const T = UI.tab, row = [];
   if (T === 'paint') {
-    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('All legs', () => paint('legs')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')));
+    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('All legs', () => paint('legs')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')), btn('Palps', () => paint('palps')), btn('Palp tips', () => paint('palptips')));
     row.push(btn('Rainbow legs', () => change(L2 => { L2.legs = L2.legs.map((_, i) => LK.SWATCHES[i % 8]); })));
-    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = L2.chels = null; L2.legs = L2.legs.map(() => null); })));
+    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = L2.chels = null; L2.palps = { col: null, col2: null }; L2.legs = L2.legs.map(() => null); })));
   } else if (T === 'face') {
     for (const [k, label] of ITEMS.face) row.push(btn(label, () => change(L2 => { L2.face[k] = !L2.face[k]; }), L.face[k]));
   } else if (T === 'web') {
@@ -177,6 +181,7 @@ $('surprise').onclick = () => {
   change(L => {
     L.body = R() < 0.25 ? null : pick(cols); L.plate = pick(cols); L.eyes = R() < 0.5 ? null : pick(cols);
     L.chels = R() < 0.3 ? null : pick(cols);
+    L.palps = { col: R() < 0.3 ? null : pick(cols), col2: R() < 0.2 ? null : pick(cols) };
     const legMode = R(); const one = pick(cols), two = pick(cols);
     L.legs = L.legs.map((_, i) => legMode < 0.3 ? one : legMode < 0.6 ? (i % 2 ? one : two) : legMode < 0.85 ? cols[i % 8] : 'rainbow');
     L.socks = { style: pick(LK.STYLES.socks), col: pick(cols), col2: pick(cols) };
