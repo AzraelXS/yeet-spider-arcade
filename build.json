@@ -41,6 +41,13 @@
         "@arcade-link",
         "game.js"
       ]
+    },
+    "starter.html": {
+      "src": "starter",
+      "scripts": [
+        "@arcade-link",
+        "game.js"
+      ]
     }
   }
 }

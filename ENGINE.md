@@ -28,7 +28,7 @@ games/<src>/         one folder per page
   *.js               the game's own scripts (listed in build.json)
 build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
 build.py             the build
-play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html.
+play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, starter.html.
                      Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
@@ -38,6 +38,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
 | golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
+| starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow
 
@@ -52,8 +53,8 @@ the next build overwrites them (each one starts with a comment saying so).
 
 ## Make a new minigame
 
-1. Make `games/<name>/` with a `template.html` (copy `games/lab/template.html` and change the markup/CSS)
-   and a `game.js`.
+1. Copy `games/starter/` to `games/<name>/`. Its `game.js` is a short, commented, working game (level, spider,
+   camera, tap input, HUD, loop); change the markup/CSS in `template.html` and build from there.
 2. Add `"<name>.html": { "src": "<name>", "scripts": ["@arcade-link", "game.js"] }` to `build.json`.
 3. `python3 build.py <name>`, open `play/<name>.html`, and add a link to it in the wardrobe's Play menu
    (`games/wardrobe/template.html`).
@@ -82,7 +83,7 @@ YS.loop(dt => {
 `grab / moveGrab / release(vel)`, `setVelocity(idxs, fn)`, `step(dt)`, `renderPos()`.
 Options: `gravity` (-22), `maxSpeed`, `damping`, `bounce`. 120 substeps per second.
 
-**Spider**: `place(pos, yaw, curled)`, `goTo(x, z, onArrive)`, `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,
+**Spider**: `place(pos, yaw, curled)`, `goTo(x, z, onArrive)` (walks straight there: obstacle avoidance is for wandering only), `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,
 `yeet()`, `frame() / frameOf(R)`, `centroid(R?)`, `velocity()`, `held()`.
 State (`spider.st`): `pose` ('stand' | 'ball' | 'flail'), `walk`, `fwd`, `turn`, `wander`, `tone`, `stun`, `air`,
 `lastYeet`, `best`, `home`, `gaitFreq`, `stride`, `lift`.
