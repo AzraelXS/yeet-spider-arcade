@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build the arcade: stitch engine/ + games/<src>/ into one self-contained HTML file per game.
 
-    python3 build.py            build every game in build.json (writes index.html, feeder.html, ...)
-    python3 build.py lab        build only lab.html (names with or without .html)
-    python3 build.py --check    build in memory and fail if any committed .html is out of date
+    python3 build.py            build every game in build.json into play/ (index.html, feeder.html, ...)
+    python3 build.py lab        build only play/lab.html (names with or without .html)
+    python3 build.py --check    build in memory and fail if any page in play/ is out of date
 
 Each game's games/<src>/template.html holds its page markup and its own CSS, with two slots:
   /*BASE_CSS*/  -> engine/base.css (shared look)
@@ -13,6 +13,7 @@ A script named "@name" comes from engine/name.js (shared snippets only some game
 import json, os, sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = 'play'  # the playable pages; open play/index.html
 
 
 def read(*parts):
@@ -50,14 +51,15 @@ def main(argv):
         if want and out not in want:
             continue
         html = build(out, spec, engine, base_css)
-        path = os.path.join(ROOT, out)
+        path = os.path.join(ROOT, OUT_DIR, out)
         if check:
-            if not os.path.exists(path) or read(out) != html:
+            if not os.path.exists(path) or read(OUT_DIR, out) != html:
                 stale.append(out)
             continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as f:
             f.write(html)
-        print(f'{out}: {len(html) // 1024} KB  <-  engine + games/{spec["src"]}/')
+        print(f'{OUT_DIR}/{out}: {len(html) // 1024} KB  <-  engine + games/{spec["src"]}/')
     if check:
         if stale:
             sys.exit(f'out of date (run python3 build.py): {", ".join(stale)}')

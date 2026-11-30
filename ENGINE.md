@@ -28,10 +28,11 @@ games/<src>/         one folder per page
   *.js               the game's own scripts (listed in build.json)
 build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
 build.py             the build
-index.html, feeder.html, golf.html, lab.html   BUILT OUTPUT (committed so the arcade is playable from disk)
+play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html.
+                     Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
-| page | source | what it is |
+| page (in play/) | source | what it is |
 |---|---|---|
 | index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf |
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
@@ -46,7 +47,7 @@ python3 build.py lab        # rebuild one page
 python3 build.py --check    # fail if any built page is out of date with its sources
 ```
 
-Edit `engine/` or `games/`, run the build, open the `.html`. Never edit the built `.html` files directly:
+Edit `engine/` or `games/`, run the build, open `play/index.html`. Never edit the files in `play/` directly:
 the next build overwrites them (each one starts with a comment saying so).
 
 ## Make a new minigame
@@ -54,7 +55,7 @@ the next build overwrites them (each one starts with a comment saying so).
 1. Make `games/<name>/` with a `template.html` (copy `games/lab/template.html` and change the markup/CSS)
    and a `game.js`.
 2. Add `"<name>.html": { "src": "<name>", "scripts": ["@arcade-link", "game.js"] }` to `build.json`.
-3. `python3 build.py <name>`, open `<name>.html`, and add a link to it in the wardrobe's Play menu
+3. `python3 build.py <name>`, open `play/<name>.html`, and add a link to it in the wardrobe's Play menu
    (`games/wardrobe/template.html`).
 
 Every game follows the same shape:
