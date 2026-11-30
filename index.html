@@ -67,6 +67,21 @@ a.game{display:flex;align-items:center;justify-content:space-between;gap:12px;te
 a.game span{display:block;font-size:13px;font-weight:500;color:var(--dim)}
 a.game:hover{background:rgba(255,255,255,.13)}
 a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#shelf{display:grid;gap:8px;width:min(380px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:18px 18px 16px}
+#shelf h2{font-size:28px;margin-bottom:2px}
+#shelf p{margin:0;font-size:14px;min-height:1.4em}
+#slist{list-style:none;margin:0;padding:0 2px;display:grid;gap:6px;overflow-y:auto;max-height:min(46vh,340px)}
+#slist li{display:flex;gap:6px}
+#slist .wear{flex:1;display:flex;align-items:center;gap:10px;text-align:left;min-height:52px;padding:0 12px}
+#slist .wear span{overflow:hidden;text-overflow:ellipsis}
+#slist .wear small{margin-left:auto;color:var(--acc);font-size:12px}
+#slist .dots{display:flex;flex:0 0 auto}
+#slist .dot{width:18px;height:18px;border-radius:50%;border:2px solid rgba(0,0,0,.35);margin-left:-5px}
+#slist .dot:first-child{margin-left:0}
+#slist .dot.rainbow{background:conic-gradient(#ff4f4f,#ffd23f,#5ee36a,#3fe0c8,#4aa8ff,#7b5cff,#ff4fa3,#ff4f4f)}
+#slist .del{flex:0 0 auto;min-width:52px;color:var(--dim)}
+#slist .del.sure{background:#c0352b;border-color:#ff6b5a;color:#fff}
+#slist .empty{color:var(--dim);font-size:14px;text-align:center;padding:10px 0}
 @media (max-width:420px){#name{width:140px}.tr{flex-direction:column;align-items:stretch}.tr button{padding:0 12px;min-height:38px}.items button{min-width:64px}.tabs button{font-size:13px}}
 </style>
 </head>
@@ -74,7 +89,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <canvas id="c" aria-label="A robot spider on a little web stage, wearing its outfit"></canvas>
 <div class="top">
   <div><h1>Spider <b>dress-up</b></h1><input id="name" placeholder="Name your spider" maxlength="18" autocomplete="off" aria-label="Spider name"><div id="status">Pick a colour, then tap the spider</div></div>
-  <div class="tr"><button id="surprise">Surprise!</button><button id="play" class="primary">Play</button></div>
+  <div class="tr"><button id="surprise">Surprise!</button><button id="shelfbtn">My spiders</button><button id="play" class="primary">Play</button></div>
 </div>
 <div id="toast"></div>
 <div class="dock">
@@ -88,6 +103,13 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   <a class="game" data-page="golf.html" href="golf.html">Yeet golf<span>The spider is the ball</span></a>
   <a class="game" data-page="lab.html" href="lab.html">Yeet lab<span>Grab it, fling it, watch it flip</span></a>
   <button id="pclose">Back to the wardrobe</button>
+</div>
+<div id="shelf" class="modal" hidden role="dialog" aria-labelledby="stitle">
+  <h2 id="stitle">My spiders</h2>
+  <button id="ssave" class="primary">Save this spider</button>
+  <p id="snote"></p>
+  <ul id="slist"></ul>
+  <button id="sclose">Back to the wardrobe</button>
 </div>
 <script>
 // YS engine · math: vectors (plain [x,y,z] arrays) and column-major 4x4 matrices
@@ -1293,8 +1315,75 @@ function openPlay() {
   for (const a of document.querySelectorAll('a.game')) a.href = LK.href(a.dataset.page);
   $('playmenu').hidden = false;
 }
-$('play').onclick = openPlay;
+$('play').onclick = () => { $('shelf').hidden = true; openPlay(); };
 $('pclose').onclick = () => { $('playmenu').hidden = true; };
+
+// ---- my spiders: a shelf of saved outfits in this browser. Save (same name = update), tap to wear, two-tap delete ----
+const SHELF_KEY = 'ys.shelf.v1', SHELF_MAX = 40;
+const shelf = (() => {
+  let list = [];
+  try { const raw = JSON.parse(localStorage.getItem(SHELF_KEY) || '[]'); if (Array.isArray(raw)) list = raw.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, look: LK.clean(x.look) })).slice(0, SHELF_MAX); } catch (e) { /* unreadable: start empty */ }
+  const store = () => { try { localStorage.setItem(SHELF_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } };
+  return { list: () => list, store, set: l => { list = l; return store(); } };
+})();
+// two outfits are the same spider-look if everything but the save time matches
+const sameLook = (a, b) => JSON.stringify({ ...a, t: 0 }) === JSON.stringify({ ...b, t: 0 });
+const dotCol = (v, def) => v === 'rainbow' ? null : v || def;
+const DEF = { body: '#3b4049', plate: '#ff761a', eyes: '#59ffeb' };
+let delArm = null;
+function shelfNote(msg) { $('snote').textContent = msg; }
+function renderShelf() {
+  const list = shelf.list(), cur = LK.current, nm = cur.name.trim();
+  const match = nm && list.find(e => e.look.name.trim().toLowerCase() === nm.toLowerCase());
+  $('ssave').textContent = match ? (sameLook(match.look, cur) ? `${nm} is saved` : `Update ${nm}`) : 'Save this spider';
+  $('ssave').disabled = !!match && sameLook(match.look, cur);
+  $('slist').replaceChildren(...(list.length ? list.map(e => {
+    const li = document.createElement('li'), L = e.look;
+    const wear = btn('', () => wearSpider(e)); wear.className = 'wear';
+    const dots = document.createElement('span'); dots.className = 'dots';
+    for (const [v, d] of [[L.body, DEF.body], [L.plate, DEF.plate], [L.chels, L.plate || DEF.plate], [L.eyes, DEF.eyes]]) {
+      const dd = document.createElement('i'); dd.className = 'dot' + (v === 'rainbow' || (v === null && d === 'rainbow') ? ' rainbow' : '');
+      const c = dotCol(v, d); if (c && c !== 'rainbow') dd.style.background = c; dots.append(dd);
+    }
+    const name = document.createElement('span'); name.textContent = L.name || 'Spider';
+    wear.append(dots, name);
+    if (sameLook(L, cur)) { const w = document.createElement('small'); w.textContent = 'wearing'; wear.append(w); }
+    wear.setAttribute('aria-label', `Wear ${L.name || 'Spider'}`);
+    const del = btn(delArm === e.id ? 'Delete?' : '✕', () => {
+      if (delArm !== e.id) { delArm = e.id; renderShelf(); return; }
+      delArm = null; shelf.set(shelf.list().filter(x => x.id !== e.id)); shelfNote(`${L.name || 'Spider'} went back in the box.`); renderShelf();
+    });
+    del.className = 'del' + (delArm === e.id ? ' sure' : ''); del.setAttribute('aria-label', delArm === e.id ? `Really delete ${L.name}?` : `Delete ${L.name}`);
+    li.append(wear, del); return li;
+  }) : [Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No spiders saved yet. Dress one up and save it!' })]));
+}
+function saveSpider() {
+  const list = shelf.list().slice();
+  let nm = LK.current.name.trim();
+  if (!nm) { // unnamed: give it the next free "Spider N" and name the spider on stage too
+    let n = 1; const taken = new Set(list.map(e => e.look.name.trim().toLowerCase()));
+    while (taken.has(`spider ${n}`)) n++;
+    nm = `Spider ${n}`; change(L => { L.name = nm; }, false);
+  }
+  const look = LK.clean(LK.current), i = list.findIndex(e => e.look.name.trim().toLowerCase() === nm.toLowerCase());
+  if (i >= 0) list[i] = { id: list[i].id, look };
+  else {
+    if (list.length >= SHELF_MAX) { shelfNote(`The shelf is full (${SHELF_MAX})! Delete one to make room.`); return; }
+    list.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), look });
+  }
+  const ok = shelf.set(list);
+  shelfNote(ok ? (i >= 0 ? `${nm} updated!` : `${nm} is on the shelf!`) : 'Saved for now, but this browser won’t keep it after closing.');
+  delArm = null; renderShelf(); celebrate(true);
+}
+function wearSpider(e) {
+  delArm = null; LK.set(e.look); renderDock(); $('shelf').hidden = true; celebrate(true);
+  YS.ui.toast(`Hi, ${e.look.name || 'Spider'}!`, 1400);
+}
+$('shelfbtn').onclick = () => { delArm = null; shelfNote('Change the name to save a new spider.'); renderShelf(); $('playmenu').hidden = true; $('shelf').hidden = false; };
+$('ssave').onclick = saveSpider;
+$('sclose').onclick = () => { delArm = null; $('shelf').hidden = true; };
+LK.onChange(() => { if (!$('shelf').hidden) renderShelf(); });
+window.__dress.shelf = shelf;
 
 // ---- camera + input: drag to spin around, pinch/wheel to zoom, tap to paint or tickle ----
 const cam = YS.Camera({ fov: 46 });
