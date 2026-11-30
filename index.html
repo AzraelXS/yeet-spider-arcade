@@ -818,7 +818,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow'];
   const NAMES = { '#ff4f4f': 'Red', '#ff8a1f': 'Orange', '#ffd23f': 'Yellow', '#5ee36a': 'Green', '#3fe0c8': 'Aqua', '#4aa8ff': 'Blue', '#7b5cff': 'Purple', '#ff4fa3': 'Pink', '#ffffff': 'White', '#8a94a3': 'Silver', '#2a2d33': 'Black', '#8b5a2b': 'Brown', rainbow: 'Rainbow' };
   const fresh = () => ({
-    v: 1, t: 0, name: '', body: null, plate: null, legs: [null, null, null, null, null, null, null, null], eyes: null,
+    v: 1, t: 0, name: '', body: null, plate: null, chels: null, legs: [null, null, null, null, null, null, null, null], eyes: null,
     socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
     hat: { style: 'none', col: '#7b5cff' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
     web: null,
@@ -831,7 +831,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const L = fresh(); if (!x || typeof x !== 'object') return L;
     if (typeof x.t === 'number' && isFinite(x.t)) L.t = x.t;
     if (typeof x.name === 'string') L.name = x.name.replace(/[\u0000-\u001f]/g, '').slice(0, 18);
-    for (const k of ['body', 'plate', 'eyes', 'web']) L[k] = pickCol(x[k], null);
+    for (const k of ['body', 'plate', 'chels', 'eyes', 'web']) L[k] = pickCol(x[k], null);
     if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
     for (const k of ['socks', 'shoes', 'hat']) {
       const s = x[k]; if (!s || typeof s !== 'object') continue;
@@ -979,8 +979,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
       out.push([M.ico1, inFrame(f, [0.04, 0.03, 0.03], [s * 0.16, -0.025, 1.06]), c, { spec: 0.2 }]);
     }
     if (F.bowtie) {
-      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.08, 0.06, 0.03], [s * 0.075, -0.13, 1.0]), c, { spec: 0.5 }]);
-      out.push([M.ico1, inFrame(f, [0.035, 0.035, 0.035], [0, -0.13, 1.02]), shade(c, 0.7), { spec: 0.5 }]);
+      // tucked just behind the chelicerae, which hang in front of it
+      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.08, 0.06, 0.03], [s * 0.075, -0.13, 0.93]), c, { spec: 0.5 }]);
+      out.push([M.ico1, inFrame(f, [0.035, 0.035, 0.035], [0, -0.13, 0.95]), shade(c, 0.7), { spec: 0.5 }]);
     }
   }
 
@@ -1026,6 +1027,20 @@ gl_FragColor=vec4(col,uAlpha);}`;
     return true;
   }
 
+  // chelicerae ("chels"): two ice-cream cones hanging under the eyes, scoop on top, fang tip pointing down and
+  // a little inward. They default to the stripe colour and swing apart while the feeding spike is out.
+  function chels(out, M, f, L, t, accent, fang) {
+    const c = colour(L.chels, 0.6, accent, t), hi = c.map(v => Math.min(1, v * 1.2 + 0.08)), sp = { spec: 0.7 };
+    const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
+    for (const s of [-1, 1]) {
+      const B = at([s * CHEL.x, CHEL.y, CHEL.z]), T = at([s * (CHEL.tx + 0.07 * fang), CHEL.ty, CHEL.tz + 0.05 * fang]);
+      const Y = norm(sub(T, B)), X = norm(cross(Y, f.z)), Z = cross(X, Y), Lc = len(sub(T, B));
+      out.push([M.cone, piece(lerp(B, T, 0.5), X, Y, Z, [CHEL.r, Lc, CHEL.r], [0, 0, 0]), shade(c, 0.82), sp]); // the cone, apex = fang tip
+      out.push([M.ico1, piece(B, X, Y, Z, [CHEL.r * 1.25, CHEL.r * 1.05, CHEL.r * 1.25], [0, -CHEL.r * 0.35, 0]), hi, sp]); // the scoop
+    }
+  }
+  const CHEL = { x: 0.085, y: -0.05, z: 1.0, tx: 0.065, ty: -0.24, tz: 1.05, r: 0.065 };
+
   // ---- the dressed spider: drop-in replacement for the engine's YS.spiderParts ----
   // opts as before (metal, accent, eye, eyeGlow, squint, fang) plus look: an outfit to draw instead of the saved one.
   // A game's mood eye colours win over the outfit; passing the plain default eye colour means "no mood".
@@ -1041,6 +1056,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     out.push([M.ico0, inFrame(f, [0.18, 0.18, 0.18], [0, 0.62, -0.88]), P.joint, { spec: 1 }]);
     out.push([M.box, inFrame(f, [0.36, 0.24, 0.34], [0, 0.06, 0.88]), P.dark, { spec: 0.8 }]); // head
     face(out, M, f, L, t, eyeC, eyeE, opts.squint || 0);
+    chels(out, M, f, L, t, accent, opts.fang || 0);
     hat(out, M, f, L, t);
     if (opts.fang) { // feeding spike: 0 retracted .. 1 fully out
       const a = opts.fang, base = add(f.o, add(mul(f.z, 1.02), mul(f.y, -0.1)));
@@ -1151,6 +1167,7 @@ function paint(kind, leg) {
     else if (kind === 'legs') L.legs = L.legs.map(() => c);
     else if (kind === 'body') L.body = c;
     else if (kind === 'plate') L.plate = c;
+    else if (kind === 'chels') L.chels = c;
     else if (kind === 'eyes') L.eyes = c;
     else if (kind === 'hat') L.hat.col = c;
     else if (kind === 'socks') L.socks.col = c;
@@ -1168,6 +1185,7 @@ function pickPart(x, y) {
     ['body', at([0, 0.02, 0.05])], ['body', at([0, 0.16, -1.02])], ['body', at([0.45, 0.05, 0])], ['body', at([-0.45, 0.05, 0])],
     ['plate', at([0, 0.34, 0.05])], ['plate', at([0, 0.56, -1.0])],
     ['eyes', at([0, 0.12, 1.06])],
+    ['chels', at([0.075, -0.16, 1.03])], ['chels', at([-0.075, -0.16, 1.03])],
   ];
   if (L.hat.style !== 'none') cand.push(['hat', at([0, 0.45, 0.8])]);
   spider.legs.forEach((g2, l) => {
@@ -1220,9 +1238,9 @@ function renderDock() {
   }));
   const T = UI.tab, row = [];
   if (T === 'paint') {
-    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('All legs', () => paint('legs')), btn('Eyes', () => paint('eyes')));
+    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('All legs', () => paint('legs')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')));
     row.push(btn('Rainbow legs', () => change(L2 => { L2.legs = L2.legs.map((_, i) => LK.SWATCHES[i % 8]); })));
-    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = null; L2.legs = L2.legs.map(() => null); })));
+    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = L2.chels = null; L2.legs = L2.legs.map(() => null); })));
   } else if (T === 'face') {
     for (const [k, label] of ITEMS.face) row.push(btn(label, () => change(L2 => { L2.face[k] = !L2.face[k]; }), L.face[k]));
   } else if (T === 'web') {
@@ -1256,6 +1274,7 @@ $('surprise').onclick = () => {
   const cols = LK.SWATCHES, R = Math.random;
   change(L => {
     L.body = R() < 0.25 ? null : pick(cols); L.plate = pick(cols); L.eyes = R() < 0.5 ? null : pick(cols);
+    L.chels = R() < 0.3 ? null : pick(cols);
     const legMode = R(); const one = pick(cols), two = pick(cols);
     L.legs = L.legs.map((_, i) => legMode < 0.3 ? one : legMode < 0.6 ? (i % 2 ? one : two) : legMode < 0.85 ? cols[i % 8] : 'rainbow');
     L.socks = { style: pick(LK.STYLES.socks), col: pick(cols), col2: pick(cols) };
