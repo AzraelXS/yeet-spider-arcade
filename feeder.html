@@ -47,7 +47,7 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
 #jlist{list-style:none;margin:0 0 16px;padding:0;text-align:left;display:grid;gap:6px;min-width:250px}
 #jlist li{display:flex;justify-content:space-between;gap:16px;padding:8px 12px;border-radius:8px;background:rgba(255,255,255,.06)}
 #jlist li b{white-space:nowrap}
-#jlist .love b{color:#ffd23f}#jlist .yuck b{color:#ff6b5a}#jlist .spicy b{color:var(--acc)}#jlist .unknown{color:var(--dim)}
+#jlist .love b{color:#ffd23f}#jlist .yuck b{color:#ff6b5a}#jlist .spicy b{color:var(--acc)}#jlist .sugar b{color:#c77dff}#jlist .unknown{color:var(--dim)}
 .modal h2{font-size:30px}
 
 #ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
@@ -1061,7 +1061,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // Feed the spider · the snack menu. Each food: what the spider thinks (taste), how full it gets,
 // what it says when it hates it, and how it looks (drawn in the prop's frame, s = shrink while eaten).
-// Want a new snack? Add an entry here: taste is 'love' | 'yuck' | 'spicy'.
+// Want a new snack? Add an entry here: taste is 'love' | 'yuck' | 'spicy' | 'sugar'.
 // This is a pool: the tray shows a random handful (one per slot), so the menu can grow past the tray size.
 (function (root) {
   const { inFrame, add, mul } = root.YS.math;
@@ -1090,6 +1090,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     jelly: [0.35, 1, 0.85], can: [0.2, 0.55, 0.42], fly: [0.07, 0.07, 0.08], wing: [0.75, 0.88, 1], green: [0.15, 0.45, 0.16], stem: [0.55, 0.75, 0.35],
     shrimp: [1, 0.5, 0.36], shrimpPale: [1, 0.74, 0.6], shrimpTail: [0.92, 0.3, 0.2],
     carton: [0.95, 0.96, 0.98], milkBlue: [0.2, 0.45, 0.95], cap: [0.95, 0.3, 0.25],
+    grape: [0.48, 0.14, 0.78], grapeLight: [0.72, 0.42, 0.98], stick: [0.86, 0.7, 0.45], sugar: [1, 0.95, 1],
   };
   const D = Math.PI / 180;
   // glow jelly follows the arcade web colour (YS.look); plain cyan without the look module
@@ -1130,6 +1131,21 @@ gl_FragColor=vec4(col,uAlpha);}`;
       piece(g, f, s, 'wedge', [0.28, 0.14, 0.28], [0, 0.29, 0], C.carton, { spec: 0.4 }),
       piece(g, f, s, 'box', [0.03, 0.06, 0.28], [0, 0.39, 0], C.carton, { spec: 0.4 }),
       tilt(g, f, s, 'hex', [0.035, 0.03, 0.035], [0.085, 0.3, 0.07], -45 * D, C.cap, { spec: 0.6 }),
+    ];
+  }
+  // grape popsicle: a flat slab lying on its side with a stepped (low-poly) rounded tip, frosty stripes,
+  // a few sugar sparkles and a wooden stick out the back
+  function popsicle(g, f, s) {
+    return [
+      piece(g, f, s, 'box', [0.34, 0.09, 0.22], [0.06, 0, 0], C.grape, { spec: 0.7 }),
+      piece(g, f, s, 'box', [0.06, 0.085, 0.16], [0.26, 0, 0], C.grape, { spec: 0.7 }),
+      piece(g, f, s, 'box', [0.03, 0.08, 0.09], [0.3, 0, 0], C.grape, { spec: 0.7 }),
+      piece(g, f, s, 'box', [0.26, 0.095, 0.035], [0.07, 0, 0.055], C.grapeLight, { spec: 0.9 }),
+      piece(g, f, s, 'box', [0.18, 0.095, 0.03], [0.03, 0, -0.06], C.grapeLight, { spec: 0.9 }),
+      piece(g, f, s, 'box', [0.24, 0.025, 0.07], [-0.21, 0, 0], C.stick, { spec: 0.15 }),
+      piece(g, f, s, 'ico0', [0.025, 0.025, 0.025], [0.16, 0.05, -0.02], C.sugar, { e: 0.8 }),
+      piece(g, f, s, 'ico0', [0.02, 0.02, 0.02], [-0.02, 0.05, 0.08], C.sugar, { e: 0.8 }),
+      piece(g, f, s, 'ico0', [0.02, 0.02, 0.02], [0.24, 0.045, 0.05], C.sugar, { e: 0.8 }),
     ];
   }
   root.FOODS = [
@@ -1177,7 +1193,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       piece(g, f, s, 'ico0', [0.13, 0.12, 0.13], [0.13, 0.1, 0.05], C.green, { spec: 0.2 }),
       piece(g, f, s, 'ico0', [0.13, 0.12, 0.13], [-0.12, 0.11, -0.04], C.green, { spec: 0.2 })] },
     { id: 'shrimp', name: 'Shrimp', taste: 'yuck', line: 'Ew, a sea bug!', draw: shrimp },
-    { id: 'milk', name: 'Milk carton', taste: 'love', belly: 20, draw: milk },
+    { id: 'milk', name: 'Milk carton', taste: 'yuck', line: 'Ew, it came out of a cow!', draw: milk },
+    { id: 'popsicle', name: 'Grape popsicle', taste: 'sugar', belly: 15, draw: popsicle },
   ];
 })(globalThis);
 
@@ -1306,6 +1323,7 @@ function react(f) {
   if (first && loved() === FOODS.length) setTimeout(() => YS.ui.toast('Journal complete!', 2000), 1800);
   renderJournal();
 }
+const SUGAR_T = 4.2, SPARKLE = [[0.8, 0.4, 1], [1, 0.5, 0.85], [0.6, 0.9, 1], [1, 0.95, 0.5]];
 function brain(dt) {
   G.t += dt;
   const mouth = spider.mouth(), st = spider.st;
@@ -1322,7 +1340,9 @@ function brain(dt) {
     if (G.t > 1.6) {
       f.prop.hide(); f.state = 'gone'; f.t = 0; G.fang = 0;
       G.belly = Math.min(100, G.belly + f.def.belly);
-      if (f.def.taste === 'spicy') { setMode('spicy'); YS.ui.toast('SPICY!', 1600); } else setMode('happy');
+      if (f.def.taste === 'spicy') { setMode('spicy'); YS.ui.toast('SPICY!', 1600); }
+      else if (f.def.taste === 'sugar') { setMode('sugar'); G.hop = 0; YS.ui.toast('SUGAR RUSH!', 1600); }
+      else setMode('happy');
     }
   } else if (G.mode === 'happy') {
     if (G.t < dt * 1.5) spider.launch([0, 5, 0], [0, 0, 0], 2); // a happy little bounce on the web
@@ -1332,6 +1352,18 @@ function brain(dt) {
     st.walk = true; st.fwd = 0; st.wander = 1.5; st.gaitFreq = 3.6;
     if (Math.random() < 0.5) G.puffs.push({ p: add(spider.frame().o, [(Math.random() - .5) * 0.6, 0.5, (Math.random() - .5) * 0.6]), t: 0 });
     if (G.t > 2.6) { st.wander = 0; st.gaitFreq = 1.6; st.walk = false; setMode('happy'); G.t = 0.5; }
+  } else if (G.mode === 'sugar') {
+    // it LOVES it, but the sugar makes it bonkers: frantic legs, ricocheting hops and spins around the web,
+    // each hop nudged back toward the middle so it stays (mostly) on the web. Then a quick sugar crash.
+    st.walk = true; st.fwd = 0; st.gaitFreq = 5.5; st.wander = Math.sin(G.t * 9) * 1.5;
+    if (G.t < SUGAR_T && G.t >= G.hop && st.contacts > 0) { // only push off from a foothold, no mid-air double jumps
+      const c = spider.centroid(), home = [-(c[0] - WEB_C[0]) * 1.2, 0, -(c[2] - WEB_C[2]) * 1.2];
+      spider.launch([home[0] + (Math.random() - .5) * 3, 5.5 + Math.random() * 3.5, home[2] + (Math.random() - .5) * 3],
+        [(Math.random() - .5) * 5, (Math.random() - .5) * 14, (Math.random() - .5) * 5], 3);
+      G.hop = G.t + 0.38 + Math.random() * 0.3;
+      if (Math.random() < 0.6) G.puffs.push({ p: add(spider.frame().o, [(Math.random() - .5) * 0.8, 0.3, (Math.random() - .5) * 0.8]), t: 0, c: SPARKLE[Math.floor(Math.random() * SPARKLE.length)] });
+    }
+    if (G.t > SUGAR_T) { st.wander = 0; st.gaitFreq = 1.6; st.walk = false; st.stun = 0.9; YS.ui.toast('...sugar crash', 1400); setMode('happy'); G.t = 0.5; }
   } else if (G.mode === 'reject') {
     const f = G.cur;
     if (!G.swatted && G.t > 0.12) { // the swat: send the snack flying away from the face
@@ -1354,7 +1386,8 @@ function brain(dt) {
     } else if (f.state === 'gone' && f.t > 3) { restock([f]); f.prop.place(f.slot); f.state = 'tray'; } // eaten: a fresh random snack
   }
   // fell off the web? hop back on
-  G.offWeb = spider.centroid()[1] < 1.8 ? G.offWeb + dt : 0;
+  const sc = spider.centroid();
+  G.offWeb = sc[1] < 1.8 || Math.hypot(sc[0] - WEB_C[0], sc[2] - WEB_C[2]) > WEB_R + 0.6 ? G.offWeb + dt : 0;
   if (G.offWeb > 1.5) { const zz = G.mode === 'sleep'; spider.place([0, 3.8, 0], 0, zz); spider.st.pose = zz ? 'ball' : 'stand'; G.offWeb = 0; YS.ui.toast('Back on the web!', 1200); }
 }
 function fallAsleep() {
@@ -1369,7 +1402,7 @@ $('snacks').onclick = () => {
 };
 $('jbtn').onclick = () => { renderJournal(); G.sleepyWasOpen = !$('sleepy').hidden; $('sleepy').hidden = true; $('journal').hidden = false; };
 $('jclose').onclick = () => { $('journal').hidden = true; if (G.sleepyWasOpen && G.mode === 'sleep') $('sleepy').hidden = false; };
-const VERDICT = { love: 'Loved it', yuck: 'Yuck!', spicy: 'Spicy!' };
+const VERDICT = { love: 'Loved it', yuck: 'Yuck!', spicy: 'Spicy!', sugar: 'SUGAR RUSH!' };
 function renderJournal() {
   $('jlist').innerHTML = FOODS.map(d => `<li class="${G.journal[d.id] || 'unknown'}"><span>${G.journal[d.id] ? d.name : '???'}</span><b>${G.journal[d.id] ? VERDICT[G.journal[d.id]] : 'Not tried'}</b></li>`).join('');
   YS.ui.text('jcount', `${loved()}/${FOODS.length}`);
@@ -1391,6 +1424,7 @@ YS.loop((dt, now) => {
   const m = G.mode, st = spider.st;
   const look = m === 'reject' ? { eye: P.eyeAngry, squint: 0.6, eyeGlow: 1 }
     : m === 'spicy' ? { eye: P.orange, squint: 0.35, eyeGlow: 1 }
+    : m === 'sugar' ? { eye: SPARKLE[Math.floor(G.t * 8) % SPARKLE.length], squint: 0, eyeGlow: 1 }
     : m === 'eat' || m === 'happy' ? { eye: P.eyeHappy, squint: 0.5, eyeGlow: 1 }
     : m === 'sleep' ? { eyeGlow: 0.06, squint: 0.9 }
     : { eyeGlow: st.look && G.grab ? 1 : undefined };
@@ -1398,9 +1432,9 @@ YS.loop((dt, now) => {
   const items = [];
   for (const f of foods) if (!f.prop.hidden && f.prop.scale > 0.02) items.push(...f.def.draw(g, f.prop.frameOf(R), f.prop.scale));
   // glug: blobs travelling from the snack into the spider while it drinks
-  if (m === 'eat' && G.t > 0.3 && G.t < 1.5) for (let k = 0; k < 3; k++) { const a = ((G.t * 2.2 + k / 3) % 1); items.push([g.M.ico0, ball(lerp(fangTip(), spider.frameOf(R).o, a), 0.06), G.cur.def.id === 'jelly' ? jellyCol(k / 3 - a * 0.5, performance.now() / 1000) : P.eye, { e: 1 }]); }
+  if (m === 'eat' && G.t > 0.3 && G.t < 1.5) for (let k = 0; k < 3; k++) { const a = ((G.t * 2.2 + k / 3) % 1); items.push([g.M.ico0, ball(lerp(fangTip(), spider.frameOf(R).o, a), 0.06), G.cur.def.id === 'jelly' ? jellyCol(k / 3 - a * 0.5, performance.now() / 1000) : G.cur.def.id === 'popsicle' ? [0.72, 0.42, 0.98] : P.eye, { e: 1 }]); }
   G.puffs = G.puffs.filter(p => (p.t += dt) < 1.1);
-  for (const p of G.puffs) items.push([g.M.ico0, ball(add(p.p, [0, p.t * 1.6, 0]), 0.08 + p.t * 0.18), P.white, { e: 0.7 - p.t * 0.5 }]);
+  for (const p of G.puffs) items.push([g.M.ico0, ball(add(p.p, [0, p.t * 1.6, 0]), 0.08 + p.t * 0.18), p.c || P.white, { e: 0.7 - p.t * 0.5 }]);
   // tweezers: on the held snack, following the mouse, or parked beside the tray
   const held = G.grab && G.grab.f.prop.holding();
   const tip = held ? R[world.grabbed] : G.hover || [2.9, TRAY_Y + 0.5, 5.4];
@@ -1413,7 +1447,7 @@ YS.loop((dt, now) => {
   g.drawAll(parts); g.drawAll(items); g.drawAll(tw);
 
   // HUD
-  YS.ui.text('status', { idle: held ? (len(sub(R[world.grabbed], spider.mouth(R))) < 4.5 ? 'Ooh, what is that?' : 'Bring it to the spider’s face') : 'Grab a snack with the tweezers', eat: 'Nom nom nom', happy: 'Delicious!', spicy: 'SPICY!', reject: (G.cur && G.cur.def.line) || 'Yuck!', sleep: 'Full. Zzz...' }[m]);
+  YS.ui.text('status', { idle: held ? (len(sub(R[world.grabbed], spider.mouth(R))) < 4.5 ? 'Ooh, what is that?' : 'Bring it to the spider’s face') : 'Grab a snack with the tweezers', eat: 'Nom nom nom', happy: 'Delicious!', spicy: 'SPICY!', sugar: 'WHEEEEE!', reject: (G.cur && G.cur.def.line) || 'Yuck!', sleep: 'Full. Zzz...' }[m]);
   $('belly').style.width = G.belly + '%';
 });
 }
