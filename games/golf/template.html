@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Robo-spider yeet golf</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: absurd night golf on a floating island, played straight-faced.
+   IDEA: a robot caddy arm whacks a curled-up robot spider down a fairway in the void.
+   PICTURE: full-bleed live WebGL scene; mowed turf stripes, orange flag, dotted shot arc.
+   COLOUR and TYPE: night blue void, turf green, safety-orange accent, cyan robot glow; Chakra Petch.
+   LAYOUT: scorecard top, status top-left, clubs + swing + power meter in a bottom dock. */
+/*BASE_CSS*/
+
+#hint{--hint-gap:136px}
+.clubs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#swing{font-size:18px;min-height:52px}
+#meter{height:14px;border-radius:7px;background:rgba(255,255,255,.1);overflow:hidden}
+#fill{height:100%;width:0;background:linear-gradient(90deg,#3fe0c8,#ffd23f 70%,var(--acc))}
+#again{width:100%}
+
+#ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
+#ys-wardrobe:hover{background:rgba(255,255,255,.14)}#ys-wardrobe:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Golf hole on a floating island; the ball is a curled-up robot spider"></canvas>
+<div class="top">
+  <div><h1>Yeet <b>golf</b></h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Warming up servos</div></div>
+  <div class="card"><div>Hole 1<strong>Par 3</strong></div><div>Strokes<strong id="strokes">0</strong></div><div>To pin<strong id="pin">0 m</strong></div></div>
+</div>
+<div id="hint">Drag to aim. Tap Swing, then tap again to set power.</div>
+<div id="toast"></div>
+<div class="dock">
+  <div id="meter" hidden><div id="fill"></div></div>
+  <div class="clubs" id="clubs"></div>
+  <button id="swing" class="primary">Swing</button>
+</div>
+<div id="result" class="modal" hidden role="dialog" aria-labelledby="rtitle"><h2 id="rtitle"></h2><p id="rsub"></p><button id="again" class="primary">Play again</button></div>
+<script>
+/*SCRIPTS*/
+</script>
+</body>
+</html>

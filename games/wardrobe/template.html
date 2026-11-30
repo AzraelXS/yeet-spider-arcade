@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Yeet Spider Arcade</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful and proud, a dress-up toy for a 7-year-old; nothing to lose, everything undoable.
+   IDEA: the robot spider on a little bouncy web stage, a wardrobe of goofy stuff, and doors out to the games.
+   PICTURE: full-bleed live WebGL scene; the spider hops every time it gets something new.
+   COLOUR and TYPE: night lab blue, safety-orange accent, the outfit brings the colour; Chakra Petch.
+   LAYOUT: title + name top-left, Surprise / Play top-right, wardrobe dock at the bottom (tabs, items, colours). */
+/*BASE_CSS*/
+
+.top>div{pointer-events:auto}
+#name{font:inherit;font-size:15px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 10px;width:190px;margin:2px 0 4px}
+#name::placeholder{color:var(--dim);font-weight:500}
+#name:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.tr{display:flex;gap:6px}
+.dock{gap:6px;padding:8px 8px 10px;width:min(640px,calc(100% - 24px))}
+.tabs button{font-size:14px;padding:0 2px;min-height:40px}
+.tabs button[aria-selected=true]{border-color:var(--acc);color:var(--acc);background:rgba(255,118,26,.12)}
+.scroller{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}
+.scroller::-webkit-scrollbar{display:none}
+.scroller>*{flex:0 0 auto}
+.items button{min-width:72px;padding:0 12px}
+.items .note{color:var(--dim);font-size:14px;align-self:center;padding:0 6px}
+.swatches{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:3px 2px}
+.swatches::-webkit-scrollbar{display:none}
+.sw{flex:0 0 auto;width:40px;height:40px;min-height:40px;min-width:40px;border-radius:50%;padding:0;border:2px solid rgba(255,255,255,.18)}
+.sw[aria-pressed=true]{border:3px solid #fff;box-shadow:0 0 0 2px var(--acc)}
+.sw.rainbow{background:conic-gradient(#ff4f4f,#ffd23f,#5ee36a,#3fe0c8,#4aa8ff,#7b5cff,#ff4fa3,#ff4f4f)}
+#playmenu{display:grid;gap:8px;min-width:min(320px,calc(100vw - 32px))}
+#playmenu h2{font-size:28px;margin-bottom:2px}
+#playmenu p{margin:0 0 6px}
+a.game{display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 16px;font-weight:700;font-size:18px;text-align:left}
+a.game span{display:block;font-size:13px;font-weight:500;color:var(--dim)}
+a.game:hover{background:rgba(255,255,255,.13)}
+a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#shelf{display:grid;gap:8px;width:min(380px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:18px 18px 16px}
+#shelf h2{font-size:28px;margin-bottom:2px}
+#shelf p{margin:0;font-size:14px;min-height:1.4em}
+#slist{list-style:none;margin:0;padding:0 2px;display:grid;gap:6px;overflow-y:auto;max-height:min(46vh,340px)}
+#slist li{display:flex;gap:6px}
+#slist .wear{flex:1;display:flex;align-items:center;gap:10px;text-align:left;min-height:52px;padding:0 12px}
+#slist .wear span{overflow:hidden;text-overflow:ellipsis}
+#slist .wear small{margin-left:auto;color:var(--acc);font-size:12px}
+#slist .dots{display:flex;flex:0 0 auto}
+#slist .dot{width:18px;height:18px;border-radius:50%;border:2px solid rgba(0,0,0,.35);margin-left:-5px}
+#slist .dot:first-child{margin-left:0}
+#slist .dot.rainbow{background:conic-gradient(#ff4f4f,#ffd23f,#5ee36a,#3fe0c8,#4aa8ff,#7b5cff,#ff4fa3,#ff4f4f)}
+#slist .del{flex:0 0 auto;min-width:52px;color:var(--dim)}
+#slist .del.sure{background:#c0352b;border-color:#ff6b5a;color:#fff}
+#slist .empty{color:var(--dim);font-size:14px;text-align:center;padding:10px 0}
+@media (max-width:420px){#name{width:140px}.tr{flex-direction:column;align-items:stretch}.tr button{padding:0 12px;min-height:38px}.items button{min-width:64px}.tabs button{font-size:13px}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A robot spider on a little web stage, wearing its outfit"></canvas>
+<div class="top">
+  <div><h1>Spider <b>dress-up</b></h1><input id="name" placeholder="Name your spider" maxlength="18" autocomplete="off" aria-label="Spider name"><div id="status">Pick a colour, then tap the spider</div></div>
+  <div class="tr"><button id="surprise">Surprise!</button><button id="shelfbtn">My spiders</button><button id="play" class="primary">Play</button></div>
+</div>
+<div id="toast"></div>
+<div class="dock">
+  <div class="row tabs" role="tablist" id="tabs"></div>
+  <div class="scroller items" id="items"></div>
+  <div class="swatches" id="sw" role="group" aria-label="Colours"></div>
+</div>
+<div id="playmenu" class="modal" hidden role="dialog" aria-labelledby="ptitle">
+  <h2 id="ptitle">Let's play!</h2><p id="psub">Your spider comes along, outfit and all.</p>
+  <a class="game" data-page="feeder.html" href="feeder.html">Feed the spider<span>Snacks, tweezers, a bouncy web</span></a>
+  <a class="game" data-page="golf.html" href="golf.html">Yeet golf<span>The spider is the ball</span></a>
+  <a class="game" data-page="lab.html" href="lab.html">Yeet lab<span>Grab it, fling it, watch it flip</span></a>
+  <button id="pclose">Back to the wardrobe</button>
+</div>
+<div id="shelf" class="modal" hidden role="dialog" aria-labelledby="stitle">
+  <h2 id="stitle">My spiders</h2>
+  <button id="ssave" class="primary">Save this spider</button>
+  <p id="snote"></p>
+  <ul id="slist"></ul>
+  <button id="sclose">Back to the wardrobe</button>
+</div>
+<script>
+/*SCRIPTS*/
+</script>
+</body>
+</html>

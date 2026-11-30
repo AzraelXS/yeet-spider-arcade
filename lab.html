@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!-- Built by build.py from engine/ + games/lab/ - edit those, then run: python3 build.py -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Robo-spider yeet lab</title>
@@ -449,8 +450,10 @@ canvas{cursor:grab}canvas:active{cursor:grabbing}
         // tilt doesn't aim them at the floor/sky). Only hits inside the leg-wide corridor ahead count as blocking.
         // It brakes as the gap closes, turns on the spot when blocked, and commits to one turn direction until clear
         // so it doesn't dither. Overrides wander/home; yields to an explicit look/target.
+        // Only levels with something to avoid (S.avoidKinds, default rims + crates) switch it on; elsewhere the
+        // spider steers exactly as it did before it had eyes (games that drive st.fwd themselves stay in charge).
         let urgency = 0, turnLim = 1;
-        if (!st.look && !st.target && w.boxes.length) {
+        if (!st.look && !st.target && w.boxes.some(b => S.avoidKinds.has(b.kind))) {
           const fz = norm(v3(f.z[0], 0, f.z[2])), fx = norm(v3(f.x[0], 0, f.x[2]));
           const eye = v3(f.o[0], f.o[1] - BODY_H + 0.3, f.o[2]);
           const hits = visionCone(w.boxes, eye, fz, fx, VIS_RANGE, VIS_HALF, VIS_RAYS, S.avoidKinds);
@@ -476,7 +479,7 @@ canvas{cursor:grab}canvas:active{cursor:grabbing}
           want += Math.max(-0.8, Math.min(0.8, push * 0.9));
           const fwdWant = Math.max(0, Math.min(1, (gap - 0.4) / (AVOID_START - 0.4)));
           st.fwd += (fwdWant - st.fwd) * (fwdWant < st.fwd ? 0.08 : 0.01); // brake fast, pick up speed gently
-        } else if (!st.look && !st.target) st.fwd += (1 - st.fwd) * 0.01;
+        }
         const rate = st.target ? 0.03 : 0.01 + urgency * 0.06;
         st.turn += (Math.max(-turnLim, Math.min(turnLim, want)) - st.turn) * rate;
       }
@@ -977,10 +980,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
         out.push([M.ico0, inFrame(f, [0.03, 0.03, 0.03], [x * 1.12, 0.05, z * 1.12]), colour('rainbow', i / 6, W, t), { e: 0.6 }]);
       }
     } else if (st === 'propeller') {
-      out.push([M.ico1, inFrame(f, [0.2, 0.13, 0.2], at(0.0)), c, sp]);
-      out.push([M.box, inFrame(f, [0.26, 0.025, 0.16], at(0.01, 0.2)), shade(c, 0.7), sp]);
-      out.push([M.hex, inFrame(f, [0.015, 0.14, 0.015], at(0.18)), D, sp]);
-      const r = spun(F, t * 14), hub = add(f.o, mul(f.y, 0.25)), B = 0.46 * HS;
+      // the dome sits down on the head (PY) but is a bit shallower front-to-back and nudged back (PZ), so its
+      // front stops short of the eyes and glasses; the visor rides just above googly eyes
+      const PY = 0.03, PZ = -0.05;
+      out.push([M.ico1, inFrame(f, [0.2, 0.13, 0.17], at(PY, PZ)), c, sp]);
+      out.push([M.box, inFrame(f, [0.26, 0.025, 0.16], at(0.07 + PY, 0.2 + PZ)), shade(c, 0.7), sp]);
+      out.push([M.hex, inFrame(f, [0.015, 0.14, 0.015], at(0.18 + PY, PZ)), D, sp]);
+      const r = spun(F, t * 14), hub = add(f.o, add(mul(f.y, 0.25 + PY), mul(f.z, PZ))), B = 0.46 * HS;
       out.push([M.box, piece(hub, r.x, r.y, r.z, [B, 0.025, 0.1], [0, 0, 0]), [1, 0.3, 0.3], sp]);
       out.push([M.box, piece(hub, r.z, r.y, r.x, [B, 0.025, 0.1], [0, 0.004, 0]), [0.3, 0.6, 1], sp]);
     } else if (st === 'cowboy') {

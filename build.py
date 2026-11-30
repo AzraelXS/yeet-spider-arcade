@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Build the arcade: stitch engine/ + games/<src>/ into one self-contained HTML file per game.
+
+    python3 build.py            build every game in build.json (writes index.html, feeder.html, ...)
+    python3 build.py lab        build only lab.html (names with or without .html)
+    python3 build.py --check    build in memory and fail if any committed .html is out of date
+
+Each game's games/<src>/template.html holds its page markup and its own CSS, with two slots:
+  /*BASE_CSS*/  -> engine/base.css (shared look)
+  /*SCRIPTS*/   -> the engine modules listed in build.json, then the game's scripts.
+A script named "@name" comes from engine/name.js (shared snippets only some games use).
+"""
+import json, os, sys
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding='utf-8') as f:
+        return f.read()
+
+
+def piece(text):
+    return text.strip('\n') + '\n'
+
+
+def build(out, spec, engine, base_css):
+    scripts = [read('games', spec['src'], s) if not s.startswith('@') else read('engine', s[1:] + '.js') for s in spec['scripts']]
+    html = read('games', spec['src'], 'template.html')
+    for slot in ('/*BASE_CSS*/', '/*SCRIPTS*/'):
+        if html.count(slot) != 1:
+            sys.exit(f'{out}: template must contain {slot} exactly once')
+    html = html.replace('/*BASE_CSS*/\n', piece(base_css))
+    html = html.replace('/*SCRIPTS*/', '\n'.join(piece(s) for s in engine + scripts))
+    banner = f'<!-- Built by build.py from engine/ + games/{spec["src"]}/ - edit those, then run: python3 build.py -->\n'
+    return html.replace('<head>\n', '<head>\n' + banner, 1)
+
+
+def main(argv):
+    cfg = json.loads(read('build.json'))
+    check = '--check' in argv
+    want = [a if a.endswith('.html') else a + '.html' for a in argv if not a.startswith('--')]
+    unknown = [w for w in want if w not in cfg['games']]
+    if unknown:
+        sys.exit(f'unknown game(s): {", ".join(unknown)}; known: {", ".join(cfg["games"])}')
+    engine = [read('engine', m + '.js') for m in cfg['engine']]
+    base_css = read('engine', 'base.css')
+    stale = []
+    for out, spec in cfg['games'].items():
+        if want and out not in want:
+            continue
+        html = build(out, spec, engine, base_css)
+        path = os.path.join(ROOT, out)
+        if check:
+            if not os.path.exists(path) or read(out) != html:
+                stale.append(out)
+            continue
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(html)
+        print(f'{out}: {len(html) // 1024} KB  <-  engine + games/{spec["src"]}/')
+    if check:
+        if stale:
+            sys.exit(f'out of date (run python3 build.py): {", ".join(stale)}')
+        print('all built games are up to date')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

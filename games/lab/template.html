@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Robo-spider yeet lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful robotics test bench, a toy you poke at night.
+   IDEA: a floating lab stage under work lights; the spider is the whole page.
+   PICTURE: full-bleed live WebGL scene, flat-shaded low-poly, planar shadows.
+   COLOUR and TYPE: night blue, concrete stage, safety-orange accent, cyan robot eyes; Chakra Petch.
+   LAYOUT: canvas fills the screen; status top-left, yeet stats top-right, controls in a bottom bar. */
+/*BASE_CSS*/
+
+canvas{cursor:grab}canvas:active{cursor:grabbing}
+.stats{text-align:right;font-size:13px;color:var(--dim);background:var(--panel);padding:8px 12px;border-radius:10px;backdrop-filter:blur(6px)}
+.stats strong{display:block;color:var(--ink);font-size:17px;white-space:nowrap}
+
+#ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
+#ys-wardrobe:hover{background:rgba(255,255,255,.14)}#ys-wardrobe:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="3D stage with a robot spider you can pick up and throw"></canvas>
+<div class="top">
+  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div></div>
+  <div class="stats">Last yeet<strong id="last">none yet</strong>Record<strong id="best">0.0 m</strong></div>
+</div>
+<div id="hint">Drag the spider to pick it up, flick to throw. Drag empty space to orbit, pinch to zoom.</div>
+<div id="toast"></div>
+<div class="dock"><div class="row">
+  <button id="walk" aria-pressed="false">Sit</button>
+  <button id="yeet" class="primary">Yeet</button>
+  <button id="slow" aria-pressed="false">Slow-mo</button>
+  <button id="reset">Reset</button>
+</div></div>
+<script>
+/*SCRIPTS*/
+</script>
+</body>
+</html>

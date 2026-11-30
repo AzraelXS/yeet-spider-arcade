@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!-- Built by build.py from engine/ + games/golf/ - edit those, then run: python3 build.py -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Robo-spider yeet golf</title>
@@ -260,6 +261,40 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
   const { v3, add, sub, mul, dot, cross, len, norm } = YS.math;
   const LEG_Z = [0.55, 0.2, -0.15, -0.5], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
   const FLIP_W = 7, FLIP_V = 7, TENDON_K = 0.22;
+  // vision / obstacle avoidance tuning. Measured: walks ~1.6 u/s, turns ~0.55 rad/s at turn=1 (~0.9 at 1.6 on the spot),
+  // feet reach ~2.0 ahead of / ~2.3 beside the body centre, which stands ~0.8 above the ground.
+  const VIS_RANGE = 7, VIS_HALF = 1.35, VIS_RAYS = 11, BODY_H = 0.8;
+  const REACH_FWD = 2.0, REACH_SIDE = 2.3, CORRIDOR = 2.1, AVOID_START = 3.2, AVOID_STOP = 3.8;
+
+  // ray (o + t*d, t in [0,range]) vs axis-aligned box slab test; returns hit distance or Infinity
+  function rayBox(o, d, range, b) {
+    let lo = 0, hi = range;
+    for (let a = 0; a < 3; a++) {
+      if (Math.abs(d[a]) < 1e-9) { if (o[a] < b.min[a] || o[a] > b.max[a]) return Infinity; continue; }
+      let t0 = (b.min[a] - o[a]) / d[a], t1 = (b.max[a] - o[a]) / d[a];
+      if (t0 > t1) { const tmp = t0; t0 = t1; t1 = tmp; }
+      if (t0 > lo) lo = t0; if (t1 < hi) hi = t1;
+      if (lo > hi) return Infinity;
+    }
+    return lo >= 0 ? lo : Infinity;
+  }
+  // casts a fan of rays from the spider's eye point into a forward cone; returns per-ray hit distance (or range)
+  function visionCone(boxes, o, fwd, right, range, halfAngle, rays, kinds) {
+    const out = [];
+    for (let i = 0; i < rays; i++) {
+      const t = rays === 1 ? 0 : (i / (rays - 1)) * 2 - 1, ang = t * halfAngle;
+      const c = Math.cos(ang), s = Math.sin(ang);
+      const d = norm(add(mul(fwd, c), mul(right, s)));
+      let best = range;
+      for (const b of boxes) {
+        if (kinds && !kinds.has(b.kind)) continue;
+        const hit = rayBox(o, d, range, b);
+        if (hit < best) best = hit;
+      }
+      out.push({ ang, dist: best });
+    }
+    return out;
+  }
 
   YS.Spider = function (w, opt = {}) {
     const rest = [], idx = [], legs = [], T = [], C = [];
@@ -306,11 +341,12 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
       pose: opt.pose || 'stand',   // 'stand' | 'ball' | 'flail'
       walk: opt.walk ?? true, tone: 1, stun: 0, turn: 0, wander: 0, invT: 0, inverted: false, flips: 0,
       air: 0, maxH: 0, startH: 0, lastYeet: null, best: 0, contacts: 0, bodyContact: false,
-      home: opt.home || null, target: null, look: null, fwd: 1, groundY: opt.groundY || 0,       // {x, z, r, soft}: wander steering keeps it inside
+      home: opt.home || null, target: null, look: null, fwd: 1, avoidDir: 0, groundY: opt.groundY || 0,       // {x, z, r, soft}: wander steering keeps it inside
       gaitFreq: 1.6, stride: 0.32, lift: 0.38,
     };
     S.TOP = TOP; S.BOT = BOT; S.FRONT = FRONT; S.BACK = BACK; S.hips = hips; S.body = body; S.legParts = legParts;
     S.held = () => w.grabbed >= 0 && idx.includes(w.grabbed);
+    S.avoidKinds = opt.avoidKinds ? new Set(opt.avoidKinds) : new Set(['rim', 'crate']);
 
     // ---- queries (pass render positions R to use interpolated state) ----
     S.frameOf = pp => {
@@ -413,7 +449,42 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
             want = (side > 0 ? 1 : -1) * Math.min(1, (dist - st.home.r) / (st.home.soft || 2.5) + (ahead < 0 ? 0.6 : 0));
           }
         }
-        st.turn += (Math.max(-1, Math.min(1, want)) - st.turn) * (st.target ? 0.03 : 0.01);
+        // obstacle avoidance: a wide fan of flat rays cast low over the ground (so short crates register and body
+        // tilt doesn't aim them at the floor/sky). Only hits inside the leg-wide corridor ahead count as blocking.
+        // It brakes as the gap closes, turns on the spot when blocked, and commits to one turn direction until clear
+        // so it doesn't dither. Overrides wander/home; yields to an explicit look/target.
+        // Only levels with something to avoid (S.avoidKinds, default rims + crates) switch it on; elsewhere the
+        // spider steers exactly as it did before it had eyes (games that drive st.fwd themselves stay in charge).
+        let urgency = 0, turnLim = 1;
+        if (!st.look && !st.target && w.boxes.some(b => S.avoidKinds.has(b.kind))) {
+          const fz = norm(v3(f.z[0], 0, f.z[2])), fx = norm(v3(f.x[0], 0, f.x[2]));
+          const eye = v3(f.o[0], f.o[1] - BODY_H + 0.3, f.o[2]);
+          const hits = visionCone(w.boxes, eye, fz, fx, VIS_RANGE, VIS_HALF, VIS_RAYS, S.avoidKinds);
+          let front = VIS_RANGE, openL = 0, openR = 0, push = 0, nearL = VIS_RANGE, nearR = VIS_RANGE;
+          for (const h of hits) {
+            const ahead = h.dist * Math.cos(h.ang), lat = h.dist * Math.sin(h.ang);
+            if (h.dist < VIS_RANGE && ahead > 0 && Math.abs(lat) < CORRIDOR) front = Math.min(front, ahead);
+            if (h.ang < 0) openL += h.dist; else if (h.ang > 0) openR += h.dist;
+            if (h.ang < -0.25) nearL = Math.min(nearL, h.dist); else if (h.ang > 0.25) nearR = Math.min(nearR, h.dist);
+            if (h.dist < REACH_SIDE + 0.8) push -= Math.sign(lat) * (REACH_SIDE + 0.8 - h.dist); // shy away from things brushing the legs
+          }
+          // wander/home must not swing the legs into something close on the side it wants to turn toward
+          const sideRoom = d => Math.max(0, Math.min(1, (d - REACH_SIDE) / 1.5));
+          if (want > 0) want *= sideRoom(nearR); else if (want < 0) want *= sideRoom(nearL);
+          const gap = front - REACH_FWD; // clearance left in front of the front feet
+          if (!st.avoidDir && gap < AVOID_START) st.avoidDir = openR >= openL ? 1 : -1;
+          else if (st.avoidDir && gap > AVOID_STOP) { st.avoidDir = 0; st.wander = 0; }
+          if (st.avoidDir) {
+            urgency = Math.max(0, Math.min(1, 1 - gap / AVOID_START));
+            want = want * (1 - urgency) + st.avoidDir * (0.6 + 0.9 * urgency) * Math.max(urgency, 0.5);
+            turnLim = 1.6;
+          }
+          want += Math.max(-0.8, Math.min(0.8, push * 0.9));
+          const fwdWant = Math.max(0, Math.min(1, (gap - 0.4) / (AVOID_START - 0.4)));
+          st.fwd += (fwdWant - st.fwd) * (fwdWant < st.fwd ? 0.08 : 0.01); // brake fast, pick up speed gently
+        }
+        const rate = st.target ? 0.03 : 0.01 + urgency * 0.06;
+        st.turn += (Math.max(-turnLim, Math.min(turnLim, want)) - st.turn) * rate;
       }
     });
     w.on('post', DT => {
@@ -912,10 +983,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
         out.push([M.ico0, inFrame(f, [0.03, 0.03, 0.03], [x * 1.12, 0.05, z * 1.12]), colour('rainbow', i / 6, W, t), { e: 0.6 }]);
       }
     } else if (st === 'propeller') {
-      out.push([M.ico1, inFrame(f, [0.2, 0.13, 0.2], at(0.0)), c, sp]);
-      out.push([M.box, inFrame(f, [0.26, 0.025, 0.16], at(0.01, 0.2)), shade(c, 0.7), sp]);
-      out.push([M.hex, inFrame(f, [0.015, 0.14, 0.015], at(0.18)), D, sp]);
-      const r = spun(F, t * 14), hub = add(f.o, mul(f.y, 0.25)), B = 0.46 * HS;
+      // the dome sits down on the head (PY) but is a bit shallower front-to-back and nudged back (PZ), so its
+      // front stops short of the eyes and glasses; the visor rides just above googly eyes
+      const PY = 0.03, PZ = -0.05;
+      out.push([M.ico1, inFrame(f, [0.2, 0.13, 0.17], at(PY, PZ)), c, sp]);
+      out.push([M.box, inFrame(f, [0.26, 0.025, 0.16], at(0.07 + PY, 0.2 + PZ)), shade(c, 0.7), sp]);
+      out.push([M.hex, inFrame(f, [0.015, 0.14, 0.015], at(0.18 + PY, PZ)), D, sp]);
+      const r = spun(F, t * 14), hub = add(f.o, add(mul(f.y, 0.25 + PY), mul(f.z, PZ))), B = 0.46 * HS;
       out.push([M.box, piece(hub, r.x, r.y, r.z, [B, 0.025, 0.1], [0, 0, 0]), [1, 0.3, 0.3], sp]);
       out.push([M.box, piece(hub, r.z, r.y, r.x, [B, 0.025, 0.1], [0, 0.004, 0]), [0.3, 0.6, 1], sp]);
     } else if (st === 'cowboy') {

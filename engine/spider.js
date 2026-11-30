@@ -1,0 +1,250 @@
+// YS engine · spider: the robot spider as a creature in a YS.World.
+// Body = rigid particle cluster; 8 legs x 3 particles; soft "tendon" constraints whose rest lengths
+// come from an animated target pose each substep (gait, flail, curled ball). Includes muscle tone,
+// stun on hard impacts, self-righting with a kick-flip, wander steering, airtime tracking.
+(function (YS) {
+  const { v3, add, sub, mul, dot, cross, len, norm } = YS.math;
+  const LEG_Z = [0.55, 0.2, -0.15, -0.5], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
+  const FLIP_W = 7, FLIP_V = 7, TENDON_K = 0.22;
+  // vision / obstacle avoidance tuning. Measured: walks ~1.6 u/s, turns ~0.55 rad/s at turn=1 (~0.9 at 1.6 on the spot),
+  // feet reach ~2.0 ahead of / ~2.3 beside the body centre, which stands ~0.8 above the ground.
+  const VIS_RANGE = 7, VIS_HALF = 1.35, VIS_RAYS = 11, BODY_H = 0.8;
+  const REACH_FWD = 2.0, REACH_SIDE = 2.3, CORRIDOR = 2.1, AVOID_START = 3.2, AVOID_STOP = 3.8;
+
+  // ray (o + t*d, t in [0,range]) vs axis-aligned box slab test; returns hit distance or Infinity
+  function rayBox(o, d, range, b) {
+    let lo = 0, hi = range;
+    for (let a = 0; a < 3; a++) {
+      if (Math.abs(d[a]) < 1e-9) { if (o[a] < b.min[a] || o[a] > b.max[a]) return Infinity; continue; }
+      let t0 = (b.min[a] - o[a]) / d[a], t1 = (b.max[a] - o[a]) / d[a];
+      if (t0 > t1) { const tmp = t0; t0 = t1; t1 = tmp; }
+      if (t0 > lo) lo = t0; if (t1 < hi) hi = t1;
+      if (lo > hi) return Infinity;
+    }
+    return lo >= 0 ? lo : Infinity;
+  }
+  // casts a fan of rays from the spider's eye point into a forward cone; returns per-ray hit distance (or range)
+  function visionCone(boxes, o, fwd, right, range, halfAngle, rays, kinds) {
+    const out = [];
+    for (let i = 0; i < rays; i++) {
+      const t = rays === 1 ? 0 : (i / (rays - 1)) * 2 - 1, ang = t * halfAngle;
+      const c = Math.cos(ang), s = Math.sin(ang);
+      const d = norm(add(mul(fwd, c), mul(right, s)));
+      let best = range;
+      for (const b of boxes) {
+        if (kinds && !kinds.has(b.kind)) continue;
+        const hit = rayBox(o, d, range, b);
+        if (hit < best) best = hit;
+      }
+      out.push({ ang, dist: best });
+    }
+    return out;
+  }
+
+  YS.Spider = function (w, opt = {}) {
+    const rest = [], idx = [], legs = [], T = [], C = [];
+    const S = { w, legs, T, C, rest, idx };
+    const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r, fr, owner: S }); idx.push(i); return i; };
+    const TOP = part(v3(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(v3(0, -0.3, 0), 1, 0.25, 0.4);
+    const FRONT = part(v3(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(v3(0, 0.05, -1.25), 1, 0.3, 0.4);
+    const hips = [];
+    for (let l = 0; l < 8; l++) hips.push(part(v3((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
+    const body = idx.slice(); // body particle indices
+    const R = i => rest[idx.indexOf(i)];
+    for (let l = 0; l < 8; l++) {
+      const s = l < 4 ? 1 : -1, k = l % 4, h = R(hips[l]), d = v3(s * Math.cos(LEG_YAW[k]), 0, Math.sin(LEG_YAW[k]));
+      const knee = part(add(add(h, mul(d, 0.75)), v3(0, 0.6, 0)), 4, 0.07, 0.5);
+      const ankle = part(add(add(h, mul(d, 1.55)), v3(0, 0.15, 0)), 4, 0.07, 0.5);
+      const foot = part(add(add(h, mul(d, 1.85)), v3(0, -0.75, 0)), 4, 0.08, 0.92);
+      legs.push({ hip: hips[l], knee, ankle, foot, side: s, k, dir: d });
+    }
+    const legParts = idx.filter(i => !body.includes(i));
+    const restDist = (a, b) => len(sub(R(a), R(b)));
+    for (let i = 0; i < body.length; i++) for (let j = i + 1; j < body.length; j++) C.push(w.addConstraint(body[i], body[j], { L: restDist(body[i], body[j]) }));
+    legs.forEach((g, l) => {
+      [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].forEach(([a, b]) => C.push(w.addConstraint(a, b, { L: restDist(a, b) })));
+      const nb = hips[l % 4 < 3 ? l + 1 : l - 1];
+      [g.knee, g.ankle, g.foot].forEach(a => [g.hip, nb, TOP, BOT].forEach(b => T.push(w.addConstraint(a, b, { L: restDist(a, b), k: TENDON_K }))));
+    });
+
+    // ---- poses (local, body-centred). Targets are per particle; tendon lengths follow them ----
+    const restLocal = {}; idx.forEach((i, n) => restLocal[i] = rest[n]);
+    const tuck = Object.assign({}, restLocal); // curled ball: legs wrap the body (even over, odd under)
+    legs.forEach(g => {
+      const segs = [g.knee, g.ankle, g.foot], z0 = restLocal[g.hip][2], dir = g.k % 2 === 0 ? 1 : -1;
+      let prev = restLocal[g.hip], th = 0;
+      segs.forEach((pi, j) => {
+        const L = len(sub(restLocal[pi], restLocal[j ? segs[j - 1] : g.hip])), z = z0 * (1 - 0.14 * (j + 1));
+        let pt = prev;
+        for (let it = 0; it < 600; it++) { th += 0.01; pt = [g.side * 0.95 * Math.cos(th), dir * 0.8 * Math.sin(th), z]; if (len(sub(pt, prev)) >= L) break; }
+        tuck[pi] = pt; prev = pt;
+      });
+    });
+    const tgt = Object.assign({}, restLocal);
+
+    const st = S.st = {
+      pose: opt.pose || 'stand',   // 'stand' | 'ball' | 'flail'
+      walk: opt.walk ?? true, tone: 1, stun: 0, turn: 0, wander: 0, invT: 0, inverted: false, flips: 0,
+      air: 0, maxH: 0, startH: 0, lastYeet: null, best: 0, contacts: 0, bodyContact: false,
+      home: opt.home || null, target: null, look: null, fwd: 1, avoidDir: 0, groundY: opt.groundY || 0,       // {x, z, r, soft}: wander steering keeps it inside
+      gaitFreq: 1.6, stride: 0.32, lift: 0.38,
+    };
+    S.TOP = TOP; S.BOT = BOT; S.FRONT = FRONT; S.BACK = BACK; S.hips = hips; S.body = body; S.legParts = legParts;
+    S.held = () => w.grabbed >= 0 && idx.includes(w.grabbed);
+    S.avoidKinds = opt.avoidKinds ? new Set(opt.avoidKinds) : new Set(['rim', 'crate']);
+
+    // ---- queries (pass render positions R to use interpolated state) ----
+    S.frameOf = pp => {
+      const o = mul(add(pp[TOP], pp[BOT]), 0.5), z = norm(sub(pp[FRONT], pp[BACK]));
+      const x = norm(cross(sub(pp[TOP], pp[BOT]), z)), y = cross(z, x);
+      return { o, x, y, z };
+    };
+    const live = () => { const a = []; for (const i of idx) a[i] = w.P[i].p; return a; };
+    S.frame = () => S.frameOf(live());
+    S.centroid = pp => { pp = pp || live(); let c = [0, 0, 0]; for (const i of body) c = add(c, pp[i]); return mul(c, 1 / body.length); };
+    S.velocity = () => { let v = [0, 0, 0]; for (const i of body) v = add(v, sub(w.P[i].p, w.P[i].q)); return mul(v, 1 / (body.length * w.DT)); };
+
+    // ---- actions ----
+    S.place = (pos, yaw = 0, curled = false) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw), src = curled ? tuck : restLocal;
+      for (const i of idx) {
+        const r = src[i], pt = w.P[i];
+        pt.p = [pos[0] + r[0] * c + r[2] * s, pos[1] + r[1], pos[2] - r[0] * s + r[2] * c]; pt.q = pt.p.slice(); pt.w = pt.w0;
+      }
+      if (S.held()) { w.grabbed = -1; w.gT = w.gT0 = null; }
+      st.stun = 0; st.tone = 1; st.air = 0; w.resetInterp();
+    };
+    // launch the whole body: linear velocity V, angular velocity W (rad/s), random leg jiggle
+    S.launch = (V, W = [0, 0, 0], jiggle = 0) => {
+      const c = S.centroid();
+      w.setVelocity(idx, (i, pt) => {
+        let v = add(V, cross(W, sub(pt.p, c)));
+        if (jiggle && !body.includes(i)) v = add(v, [(Math.random() - .5) * jiggle, (Math.random() - .5) * jiggle, (Math.random() - .5) * jiggle]);
+        return v;
+      });
+    };
+    // walk to a point on the ground; onArrive fires once when it gets there
+    S.goTo = (x, z, onArrive, r = 0.7) => { st.target = { x, z, r, onArrive }; st.walk = true; };
+    // face a point (null to stop); it turns on the spot and stands still once facing it
+    S.lookAt = p => { st.look = p ? p.slice() : null; if (!p) { st.walk = false; st.fwd = 1; st.turn = 0; } };
+    // where food goes: just in front of the head
+    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.18), mul(f.y, 0.02))); };
+    S.yeet = () => {
+      const spin = (Math.random() - 0.5) * 8;
+      S.launch([(Math.random() - 0.5) * 6, 16 + Math.random() * 6, (Math.random() - 0.5) * 6], [0, spin, 0]);
+    };
+
+    // ---- hooks ----
+    function updatePose() {
+      if (st.pose === 'ball') { for (const td of T) td.L = len(sub(tuck[td.a], restLocal[td.b])); return; }
+      const held = S.held() || st.pose === 'flail' || (st.inverted && st.tone > 0.5);
+      const freq = held ? 4.5 : st.gaitFreq, walk = held ? 1 : (st.walk && st.tone > 0.7 ? 1 : 0);
+      legs.forEach((g, l) => {
+        const grp = (l + (l < 4 ? 0 : 1)) % 2;
+        const u = ((w.t * freq + grp * 0.5 + (held ? l * 0.13 : 0)) % 1) * Math.PI * 2;
+        let sPos, lift;
+        if (u < Math.PI) { sPos = 1 - 2 * u / Math.PI; lift = 0; } else { sPos = -Math.cos(u - Math.PI); lift = Math.sin(u - Math.PI); }
+        const f = restLocal[g.foot], tang = v3(f[2], 0, -f[0]);
+        const stride = add(mul(v3(0, 0, 1), st.stride * st.fwd), mul(norm(tang), st.stride * st.turn));
+        const off = mul(stride, sPos * walk * (held ? 1.6 : 1)), up = (held ? 0.5 : st.lift) * lift * walk;
+        tgt[g.foot] = add(add(restLocal[g.foot], off), v3(0, up, 0));
+        tgt[g.ankle] = add(add(restLocal[g.ankle], mul(off, 0.8)), v3(0, up * 0.9, 0));
+        tgt[g.knee] = add(add(restLocal[g.knee], mul(off, 0.35)), v3(0, up * 0.6, 0));
+      });
+      for (const td of T) td.L = len(sub(tgt[td.a], restLocal[td.b]));
+    }
+    w.on('pre', () => {
+      st.inverted = S.frame().y[1] < 0.1 && st.air < 0.35;
+      updatePose();
+    });
+    w.on('mid', DT => {
+      const held = S.held();
+      // muscles: tendon stiffness follows tone; curled or limp legs grip the ground less
+      for (const td of T) td.k = TENDON_K * st.tone;
+      const legFr = st.pose === 'ball' ? 0.45 : st.tone < 0.5 ? 0.6 : 1;
+      for (const i of legParts) w.P[i].frMul = legFr;
+      // self-righting: gentle couple, plus a kick-flip hop when stuck on its back
+      if (st.pose === 'stand' && !held && st.air < 0.35 && S.centroid()[1] < 2.2 + st.groundY) {
+        const f = S.frame(), err = sub(v3(0, 1, 0), f.y), g = 6 * st.tone * DT * DT;
+        for (let a = 0; a < 3; a++) { w.P[TOP].p[a] += err[a] * g; w.P[BOT].p[a] -= err[a] * g; }
+        if (f.y[1] < 0.35 && st.tone > 0.8) st.invT += DT; else st.invT = 0;
+        if (st.invT > 0.9) {
+          st.invT = 0; st.flips++;
+          let ax = cross(f.y, v3(0, 1, 0)); ax = len(ax) < 0.2 ? f.z : norm(ax);
+          S.launch([0, FLIP_V, 0], mul(ax, FLIP_W));
+        }
+      } else st.invT = 0;
+      // wander steering, turning back toward home when far
+      if (st.pose === 'stand' && !held) {
+        const f = S.frame();
+        st.wander += (Math.random() - 0.5) * 0.04; st.wander *= 0.995;
+        let want = st.wander;
+        if (!st.target && st.look) { // lookAt(): turn on the spot to face a point
+          const dx = st.look[0] - f.o[0], dz = st.look[2] - f.o[2], ang = Math.atan2(dot([dx, 0, dz], f.x), dot([dx, 0, dz], f.z));
+          const turning = Math.abs(ang) > (st.lookTurning ? 0.12 : 0.3);
+          st.lookTurning = turning; st.walk = turning; st.fwd = 0; want = turning ? Math.max(-1, Math.min(1, ang * 2.5)) : 0;
+        } else if (st.target) { // goTo(): steer by heading error, stop and fire onArrive when close
+          const dx = st.target.x - f.o[0], dz = st.target.z - f.o[2], dist = Math.hypot(dx, dz);
+          if (dist < (st.target.r || 0.7)) { const cb = st.target.onArrive; st.target = null; st.walk = false; st.turn = 0; st.fwd = 1; if (cb) cb(); }
+          else { const toT = [dx / dist, 0, dz / dist], ang = Math.atan2(dot(toT, f.x), dot(toT, f.z)); want = ang * 2; st.walk = true; st.fwd = Math.max(0.1, Math.min(1, Math.cos(ang) + 0.3)); }
+        } else if (st.home) {
+          const dx = f.o[0] - st.home.x, dz = f.o[2] - st.home.z, dist = Math.hypot(dx, dz);
+          if (dist > st.home.r) {
+            const toC = norm(v3(-dx, 0, -dz)), side = dot(toC, f.x), ahead = dot(toC, f.z);
+            want = (side > 0 ? 1 : -1) * Math.min(1, (dist - st.home.r) / (st.home.soft || 2.5) + (ahead < 0 ? 0.6 : 0));
+          }
+        }
+        // obstacle avoidance: a wide fan of flat rays cast low over the ground (so short crates register and body
+        // tilt doesn't aim them at the floor/sky). Only hits inside the leg-wide corridor ahead count as blocking.
+        // It brakes as the gap closes, turns on the spot when blocked, and commits to one turn direction until clear
+        // so it doesn't dither. Overrides wander/home; yields to an explicit look/target.
+        // Only levels with something to avoid (S.avoidKinds, default rims + crates) switch it on; elsewhere the
+        // spider steers exactly as it did before it had eyes (games that drive st.fwd themselves stay in charge).
+        let urgency = 0, turnLim = 1;
+        if (!st.look && !st.target && w.boxes.some(b => S.avoidKinds.has(b.kind))) {
+          const fz = norm(v3(f.z[0], 0, f.z[2])), fx = norm(v3(f.x[0], 0, f.x[2]));
+          const eye = v3(f.o[0], f.o[1] - BODY_H + 0.3, f.o[2]);
+          const hits = visionCone(w.boxes, eye, fz, fx, VIS_RANGE, VIS_HALF, VIS_RAYS, S.avoidKinds);
+          let front = VIS_RANGE, openL = 0, openR = 0, push = 0, nearL = VIS_RANGE, nearR = VIS_RANGE;
+          for (const h of hits) {
+            const ahead = h.dist * Math.cos(h.ang), lat = h.dist * Math.sin(h.ang);
+            if (h.dist < VIS_RANGE && ahead > 0 && Math.abs(lat) < CORRIDOR) front = Math.min(front, ahead);
+            if (h.ang < 0) openL += h.dist; else if (h.ang > 0) openR += h.dist;
+            if (h.ang < -0.25) nearL = Math.min(nearL, h.dist); else if (h.ang > 0.25) nearR = Math.min(nearR, h.dist);
+            if (h.dist < REACH_SIDE + 0.8) push -= Math.sign(lat) * (REACH_SIDE + 0.8 - h.dist); // shy away from things brushing the legs
+          }
+          // wander/home must not swing the legs into something close on the side it wants to turn toward
+          const sideRoom = d => Math.max(0, Math.min(1, (d - REACH_SIDE) / 1.5));
+          if (want > 0) want *= sideRoom(nearR); else if (want < 0) want *= sideRoom(nearL);
+          const gap = front - REACH_FWD; // clearance left in front of the front feet
+          if (!st.avoidDir && gap < AVOID_START) st.avoidDir = openR >= openL ? 1 : -1;
+          else if (st.avoidDir && gap > AVOID_STOP) { st.avoidDir = 0; st.wander = 0; }
+          if (st.avoidDir) {
+            urgency = Math.max(0, Math.min(1, 1 - gap / AVOID_START));
+            want = want * (1 - urgency) + st.avoidDir * (0.6 + 0.9 * urgency) * Math.max(urgency, 0.5);
+            turnLim = 1.6;
+          }
+          want += Math.max(-0.8, Math.min(0.8, push * 0.9));
+          const fwdWant = Math.max(0, Math.min(1, (gap - 0.4) / (AVOID_START - 0.4)));
+          st.fwd += (fwdWant - st.fwd) * (fwdWant < st.fwd ? 0.08 : 0.01); // brake fast, pick up speed gently
+        }
+        const rate = st.target ? 0.03 : 0.01 + urgency * 0.06;
+        st.turn += (Math.max(-turnLim, Math.min(turnLim, want)) - st.turn) * rate;
+      }
+    });
+    w.on('post', DT => {
+      let contacts = 0, bodyC = false, impact = 0;
+      for (const i of idx) { const pt = w.P[i]; if (!pt.n) continue; contacts++; if (body.includes(i)) { bodyC = true; impact = Math.max(impact, pt.impact); } }
+      st.contacts = contacts; st.bodyContact = bodyC;
+      if (impact > 14 && !S.held()) st.stun = Math.min(2.2, 0.4 + (impact - 14) * 0.08);
+      if (st.stun > 0) { st.stun -= DT; st.tone = Math.max(0.12, st.tone - DT * 6); } else st.tone = Math.min(1, st.tone + DT * 0.9);
+      const cy = S.centroid()[1];
+      if (!S.held() && contacts === 0) { if (st.air === 0) st.startH = cy; st.air += DT; st.maxH = Math.max(st.maxH, cy); }
+      else if (st.air > 0) {
+        if (st.air > 0.45 && !S.held()) { const h = Math.max(0, st.maxH - 0.9); st.lastYeet = { air: st.air, h, at: w.t }; st.best = Math.max(st.best, h); }
+        st.air = 0; st.maxH = 0;
+      }
+    });
+    return S;
+  };
+})(globalThis.YS = globalThis.YS || {});

@@ -1,0 +1,46 @@
+{
+  "engine": [
+    "math",
+    "world",
+    "spider",
+    "web",
+    "prop",
+    "gfx",
+    "spiderView",
+    "camera",
+    "input",
+    "ui",
+    "look"
+  ],
+  "games": {
+    "index.html": {
+      "src": "wardrobe",
+      "scripts": [
+        "game.js"
+      ]
+    },
+    "feeder.html": {
+      "src": "feeder",
+      "scripts": [
+        "@arcade-link",
+        "foods.js",
+        "game.js"
+      ]
+    },
+    "golf.html": {
+      "src": "golf",
+      "scripts": [
+        "@arcade-link",
+        "club.js",
+        "game.js"
+      ]
+    },
+    "lab.html": {
+      "src": "lab",
+      "scripts": [
+        "@arcade-link",
+        "game.js"
+      ]
+    }
+  }
+}

@@ -1,0 +1,103 @@
+# YS engine (Yeet Spider)
+
+A tiny, dependency-free engine for low-poly physics minigames starring the robot spider. Every game is
+**built into one self-contained HTML file** (no server, no downloads), so each page can be opened straight
+from disk or published as a single page. The shared code lives in one place, so a change to the spider, a
+hat or the physics reaches every game on the next build.
+
+## Layout
+
+```
+engine/              shared code, stitched into every game in the order listed in build.json
+  math.js            vectors, column-major 4x4 matrices, model/inFrame/seg/ball helpers
+  world.js           YS.World: Verlet particles, constraints, box colliders, kinematic face colliders, grab, interpolation
+  spider.js          YS.Spider: the creature (poses, gait, tone/stun, self-righting, wander, vision + obstacle avoidance, goTo, lookAt, launch)
+  web.js             YS.Web: springy polar net pinned at the rim; anything landing on it sinks in and bounces
+  prop.js            YS.Prop: small rigid objects (snacks...) to grab, throw, carry kinematically, hide
+  gfx.js             YS.Gfx: raw WebGL1 renderer, generated meshes, palette, planar shadows, decor rocks
+  spiderView.js      YS.spiderParts: the plain robot look (replaced by look.js below)
+  camera.js          YS.Camera: smoothed follow rig, shake, project/ray/planePoint; YS.orbit helper
+  input.js           YS.Pointers (drag/tap/pinch/wheel), YS.FlickTracker (throw velocity)
+  ui.js              YS.ui.toast / YS.ui.text, YS.loop
+  look.js            YS.look: the outfit (colours, chels, hats, socks, shoes, face, web), saved + carried between pages;
+                     replaces YS.spiderParts with the dressed spider and tints YS.Web
+  arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
+  base.css           shared look: palette, HUD, dock, buttons, toast, modal
+games/<src>/         one folder per page
+  template.html      the page's markup and its own CSS, with two slots: /*BASE_CSS*/ and /*SCRIPTS*/
+  *.js               the game's own scripts (listed in build.json)
+build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
+build.py             the build
+index.html, feeder.html, golf.html, lab.html   BUILT OUTPUT (committed so the arcade is playable from disk)
+```
+
+| page | source | what it is |
+|---|---|---|
+| index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf |
+| feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
+| golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
+| lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
+
+## Workflow
+
+```
+python3 build.py            # rebuild every page
+python3 build.py lab        # rebuild one page
+python3 build.py --check    # fail if any built page is out of date with its sources
+```
+
+Edit `engine/` or `games/`, run the build, open the `.html`. Never edit the built `.html` files directly:
+the next build overwrites them (each one starts with a comment saying so).
+
+## Make a new minigame
+
+1. Make `games/<name>/` with a `template.html` (copy `games/lab/template.html` and change the markup/CSS)
+   and a `game.js`.
+2. Add `"<name>.html": { "src": "<name>", "scripts": ["@arcade-link", "game.js"] }` to `build.json`.
+3. `python3 build.py <name>`, open `<name>.html`, and add a link to it in the wardrobe's Play menu
+   (`games/wardrobe/template.html`).
+
+Every game follows the same shape:
+
+```js
+const g = YS.Gfx(canvas);                          // renderer
+const world = YS.World();  world.setBoxes(LEVEL);  // physics + level boxes (kind: 'floor' | 'rim' | 'crate' | ...)
+const spider = YS.Spider(world, { home: {x:0, z:0, r:6} });
+world.on('post', dt => { /* game rules per substep */ });
+const cam = YS.Camera();  YS.Pointers(canvas, { drag, tap, zoom });
+YS.loop(dt => {
+  world.step(dt * timeScale);
+  const R = world.renderPos();                     // interpolated positions: smooth slow-mo
+  cam.follow(want, dt, rate);  cam.update(g.resize(), dt);
+  const parts = YS.spiderParts(g, spider, R, { eye, squint, fang });   // dressed in the player's outfit
+  g.begin(cam);  g.drawAll(scenery);  g.shadows(parts);  g.drawAll(parts);
+});
+```
+
+## Key APIs
+
+**World**: `addParticle(p, {w, r, fr})`, `addConstraint(a, b, {L, k})`, `setBoxes`, `on('pre'|'mid'|'post', fn)`,
+`colliders.push({active(t), pose(t), onHit?})`, `solvers.push(fn)` (custom constraint pass, e.g. the web),
+`grab / moveGrab / release(vel)`, `setVelocity(idxs, fn)`, `step(dt)`, `renderPos()`.
+Options: `gravity` (-22), `maxSpeed`, `damping`, `bounce`. 120 substeps per second.
+
+**Spider**: `place(pos, yaw, curled)`, `goTo(x, z, onArrive)`, `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,
+`yeet()`, `frame() / frameOf(R)`, `centroid(R?)`, `velocity()`, `held()`.
+State (`spider.st`): `pose` ('stand' | 'ball' | 'flail'), `walk`, `fwd`, `turn`, `wander`, `tone`, `stun`, `air`,
+`lastYeet`, `best`, `home`, `gaitFreq`, `stride`, `lift`.
+Vision: a wandering spider avoids boxes whose `kind` is in `spider.avoidKinds` (default `rim`, `crate`; set with the
+`avoidKinds` option). Levels without such boxes don't switch vision on at all. Tuning constants (`VIS_*`, `REACH_*`,
+`AVOID_*`) sit at the top of `spider.js`.
+
+**Web**: `YS.Web(world, {center, radius, rings, spokes, k})`, `web.parts(g, R)`, `web.cell(x, z)`.
+Spiders on a web need `groundY` set to its height.
+
+**Prop**: `YS.Prop(world, {pos, size, r, w, fr})`, `place(pos)`, `launch(V)`, `kinematic(() => point | null)`, `hide()`,
+`holding()`, `frameOf(R)`, `centroid()`, `scale`.
+
+**Look**: `YS.look.current` (the outfit), `set(L)`, `reset()`, `onChange(fn)`, `href(page)` (link carrying the outfit),
+`clean(x)` (validates outfits from storage/URLs), `colour(v, phase, def)`, `STYLES`, `SWATCHES`.
+Accessories are drawn in `look.js` (`hat`, `face`, `chels`, `sock`, `shoe`) in the spider's body frame.
+
+**Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)`, `g.draw(mesh, matrix, colour, {e, spec, chk, alpha})`,
+`YS.palette`.
