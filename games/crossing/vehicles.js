@@ -1,4 +1,4 @@
-// Spider crossing · vehicles: blocky low-poly cars, vans, trucks, buses, a train, and roadside junk.
+// Spider crossing · vehicles: blocky low-poly cars, vans, trucks, buses, a train, roadside junk, and floating junk rafts.
 // A model is a list of parts in its own frame: x along its length (front = +x), y up (ground at 0), z across.
 // Part shapes: 'box' (size s), 'cyl' (prism radius r, height h), 'cone' (h < 0 points down), 'ico' (radius r),
 // 'wheel' (an octagon rolling along x). YS.cross.draw puts a model in the world facing +x (dir 1) or -x (dir -1).
@@ -119,6 +119,28 @@
   };
   const junk = kind => ({ kind, parts: JUNK[kind]() });
 
+  // ---- floating junk to ride across a river: y = 0 is the water line, `deck` is the height you stand on ----
+  // Things above the deck (a duck's head) are for looks only: the physics box stops at the deck.
+  const WOOD = [0.62, 0.45, 0.28], WOOD2 = [0.48, 0.34, 0.2], YEL = [1, 0.84, 0.15];
+  const FLOATS = { // ~12.5 long (three hops' worth) and ~3.3 across: the spider's legs span ~4.6 x 4
+    pallet: () => { const L = 12.6, p = [box(0, 0.08, 1.2, L, 0.22, 0.32, WOOD2), box(0, 0.08, -1.2, L, 0.22, 0.32, WOOD2), box(0, 0.08, 0, L, 0.22, 0.32, WOOD2)];
+      for (let x = -L / 2 + 0.3; x < L / 2; x += 0.75) p.push(box(x, 0.27, 0, 0.55, 0.16, 3.3, WOOD, { spec: 0.1 }));
+      return { deck: 0.35, parts: p }; },
+    doors: () => ({ deck: 0.28, parts: [-3.15, 3.15].flatMap((x, i) => { const c = i ? [0.78, 0.3, 0.25] : [0.25, 0.5, 0.78], h = c.map(v => Math.min(1, v + 0.1));
+      return [box(x, 0.12, 0, 6.2, 0.32, 3.3, c, { spec: 0.3 }), box(x - 1.45, 0.29, 0, 2.5, 0.02, 2.5, h, { spec: 0.3 }), box(x + 1.45, 0.29, 0, 2.5, 0.02, 2.5, h, { spec: 0.3 }),
+        ico(x + 2.75, 0.36, 1.2, 0.12, [0.85, 0.72, 0.3], { spec: 1 })]; }) }),
+    mattress: () => ({ deck: 0.5, parts: [box(0, 0.2, 0, 12, 0.6, 3.4, [0.94, 0.95, 0.97], { spec: 0.15 }),
+      ...[-1.2, -0.6, 0, 0.6, 1.2].map(z => box(0, 0.505, z, 12.02, 0.02, 0.16, [0.4, 0.55, 0.9], { spec: 0.15 }))] }),
+    duck: () => ({ deck: 0.62, parts: [box(-0.5, 0.22, 0, 9.6, 0.8, 3.3, YEL, { spec: 0.6 }), box(-5.5, 0.5, 0, 0.6, 0.7, 1.6, YEL, { spec: 0.6 }),
+      ico(3.6, 1.35, 0, 0.95, YEL, { spec: 0.6 }), box(4.6, 1.25, 0, 0.6, 0.22, 0.75, [1, 0.5, 0.1], { spec: 0.5 }),
+      ico(4.15, 1.6, 0.58, 0.13, C.dark, { spec: 1 }), ico(4.15, 1.6, -0.58, 0.13, C.dark, { spec: 1 })] }),
+    tubes: () => ({ deck: 0.4, parts: [-4.65, -1.55, 1.55, 4.65].flatMap(x => [cyl(x, 0.1, 0, 1.6, 0.6, C.tyre, { spec: 0.4 }, 'ring'), cyl(x, 0.41, 0, 0.7, 0.02, [0.12, 0.3, 0.5], {}, 'ring')])
+      .concat([box(0, 0.32, 0, 10.5, 0.08, 0.5, WOOD2)]) }),
+    crates: () => ({ deck: 0.65, parts: [-5, -2.5, 0, 2.5, 5].flatMap((x, i) => [box(x, 0.2, 0, 2.4, 0.9, 3.2, i % 2 ? WOOD : WOOD2, { spec: 0.1 }),
+      box(x, 0.66, 0, 2.42, 0.03, 0.3, WOOD2), box(x, 0.66, 0, 0.3, 0.03, 3.22, WOOD2)]) }),
+  };
+  const raft = kind => { const m = FLOATS[kind](); m.kind = kind; return m; };
+
   // local bounds of a model, and its world box at (x, z) facing dir (wheels left out below `clear`, so feet slip under)
   function bounds(m) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -133,10 +155,11 @@
     return b;
   }
 
-  // push draw items for model m at (x, z) facing dir; roll = distance travelled (spins the wheels), t = time (blinkers)
-  function draw(g, out, m, x, z, dir = 1, roll = 0, t = 0) {
+  // push draw items for model m at (x, z) facing dir; roll = distance travelled (spins the wheels), t = time (blinkers),
+  // y = height of the model's ground (or water) line
+  function draw(g, out, m, x, z, dir = 1, roll = 0, t = 0, y = 0) {
     for (const p of m.parts) {
-      const cx = x + dir * p.c[0], cy = p.c[1], cz = z + dir * p.c[2];
+      const cx = x + dir * p.c[0], cy = y + p.c[1], cz = z + dir * p.c[2];
       if (p.m === 'wheel') {
         const a = -roll / p.r, ca = Math.cos(a), sa = Math.sin(a);
         out.push([g.M.oct, model([p.r * ca, p.r * sa, 0], [0, 0, p.w], [-p.r * sa, p.r * ca, 0], [cx, cy, cz]), C.tyre, { spec: 0.3 }]);
@@ -153,7 +176,7 @@
 
   const VEHICLES = { car: () => car(), taxi: () => car(C.taxi, true), icecream, truck: () => truck(), garbage, fire, bus: () => bus() };
   YS.cross = {
-    C, PAINTS, VEHICLES, JUNK_KINDS: Object.keys(JUNK), draw, placeBox,
-    vehicle: kind => bounds(VEHICLES[kind]()), train: n => bounds(train(n)), junk: kind => bounds(junk(kind)),
+    C, PAINTS, VEHICLES, JUNK_KINDS: Object.keys(JUNK), FLOAT_KINDS: Object.keys(FLOATS), draw, placeBox,
+    vehicle: kind => bounds(VEHICLES[kind]()), train: n => bounds(train(n)), junk: kind => bounds(junk(kind)), raft: kind => bounds(raft(kind)),
   };
 })(globalThis.YS = globalThis.YS || {});

@@ -37,7 +37,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf |
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
 | golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
-| crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, junk, blocky vehicle models (`vehicles.js`), endless levels |
+| crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
