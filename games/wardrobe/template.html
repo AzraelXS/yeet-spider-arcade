@@ -31,6 +31,15 @@
 .sw{flex:0 0 auto;width:38px;height:38px;min-height:38px;min-width:38px;border-radius:50%;padding:0;border:2px solid rgba(255,255,255,.18)}
 .sw[aria-pressed=true]{border:3px solid #fff;box-shadow:0 0 0 2px var(--acc)}
 .sw.rainbow{background:conic-gradient(#ff4f4f,#ffd23f,#5ee36a,#3fe0c8,#4aa8ff,#7b5cff,#ff4fa3,#ff4f4f)}
+.sw.candy,#slist .dot.candy{background:linear-gradient(135deg,#ff9edb,#cdb0ff 50%,#9ad1ff)}
+/* the swatches preview the chosen finish: a sheen over each colour, and glitter specks */
+.sw{position:relative;overflow:hidden}
+.sw::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none}
+.fin-metal .sw::after{background:linear-gradient(160deg,rgba(255,255,255,.55),rgba(255,255,255,0) 40%,rgba(0,0,0,.4) 70%,rgba(255,255,255,.25))}
+.fin-chrome .sw::after{background:linear-gradient(180deg,rgba(235,245,255,.75) 0 42%,rgba(40,50,70,.55) 46% 58%,rgba(255,255,255,.35) 100%)}
+.fin-pearl .sw::after{background:conic-gradient(from 40deg,rgba(255,170,230,.55),rgba(170,220,255,.55),rgba(190,255,220,.5),rgba(220,180,255,.55),rgba(255,170,230,.55));mix-blend-mode:screen}
+.glit .sw::before{content:"";position:absolute;inset:0;z-index:1;border-radius:50%;pointer-events:none;background:radial-gradient(circle at 28% 30%,#fff 0 1.5px,transparent 2.5px),radial-gradient(circle at 68% 22%,#fff 0 1px,transparent 2px),radial-gradient(circle at 58% 64%,#fff 0 1.5px,transparent 2.5px),radial-gradient(circle at 30% 74%,#fff 0 1px,transparent 2px),radial-gradient(circle at 80% 54%,#fff 0 1px,transparent 2px)}
+.finish button{min-height:38px;font-size:14px}
 #playmenu{display:grid;gap:8px;min-width:min(320px,calc(100vw - 32px))}
 #playmenu h2{font-size:28px;margin-bottom:2px}
 #playmenu p{margin:0 0 6px}
@@ -67,6 +76,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   <div class="row tabs" role="tablist" id="tabs"></div>
   <div class="items" id="items"></div>
   <div class="swatches" id="sw" role="group" aria-label="Colours"></div>
+  <div class="items finish" id="fin" role="group" aria-label="Paint finish"></div>
 </div>
 <div id="playmenu" class="modal" hidden role="dialog" aria-labelledby="ptitle">
   <h2 id="ptitle">Let's play!</h2><p id="psub">Your spider comes along, outfit and all.</p>

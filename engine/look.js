@@ -2,7 +2,9 @@
 // The outfit is one small plain object (YS.look.current). It is saved in localStorage and carried between
 // arcade pages in the URL hash (#look=...), so a page with blocked storage still gets the outfit.
 // Loading this module after the engine replaces YS.spiderParts (same signature, so games need no changes)
-// and wraps YS.Web so webs come out in the chosen colour. Colours: null = factory default, '#rrggbb', or 'rainbow'.
+// and wraps YS.Web so webs come out in the chosen colour. Colours: null = factory default, '#rrggbb', 'rainbow' or
+// 'candy' (cotton candy: drifts pink, lavender, sky blue), optionally followed by a finish ('.metal', '.chrome',
+// '.pearl' = iridescent) and '.glitter', e.g. 'candy.pearl.glitter'. Webs stay plain colours.
 (function (YS) {
   const { add, sub, mul, dot, cross, norm, len, lerp, inFrame, seg, ball, model } = YS.math;
   const KEY = 'ys.look.v1';
@@ -14,8 +16,9 @@
     hat: ['none', 'top', 'party', 'beanie', 'crown', 'propeller', 'cowboy', 'bow'],
   };
   const FACE = ['googly', 'shades', 'stache', 'bowtie'];
-  const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow'];
-  const NAMES = { '#ff4f4f': 'Red', '#ff8a1f': 'Orange', '#ffd23f': 'Yellow', '#5ee36a': 'Green', '#3fe0c8': 'Aqua', '#4aa8ff': 'Blue', '#7b5cff': 'Purple', '#ff4fa3': 'Pink', '#ffffff': 'White', '#8a94a3': 'Silver', '#2a2d33': 'Black', '#8b5a2b': 'Brown', rainbow: 'Rainbow' };
+  const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow', 'candy'];
+  const FINISHES = ['', 'metal', 'chrome', 'pearl'];
+  const NAMES = { '#ff4f4f': 'Red', '#ff8a1f': 'Orange', '#ffd23f': 'Yellow', '#5ee36a': 'Green', '#3fe0c8': 'Aqua', '#4aa8ff': 'Blue', '#7b5cff': 'Purple', '#ff4fa3': 'Pink', '#ffffff': 'White', '#8a94a3': 'Silver', '#2a2d33': 'Black', '#8b5a2b': 'Brown', rainbow: 'Rainbow', candy: 'Cotton candy' };
   const fresh = () => ({
     v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null,
     socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
@@ -24,13 +27,15 @@
   });
 
   // outfits arrive from storage and URLs: keep only known fields with valid values
-  const okCol = v => v === null || v === 'rainbow' || (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v));
+  const okCol = v => v === null || (typeof v === 'string' && /^(#[0-9a-f]{6}|rainbow|candy)(\.(metal|chrome|pearl))?(\.glitter)?$/i.test(v));
+  const plainCol = v => (v === null || /^(#[0-9a-f]{6}|rainbow|candy)$/i.test(v) ? v : null);
   const pickCol = (v, d) => (v !== undefined && okCol(v) ? v : d);
   function clean(x) {
     const L = fresh(); if (!x || typeof x !== 'object') return L;
     if (typeof x.t === 'number' && isFinite(x.t)) L.t = x.t;
     if (typeof x.name === 'string') L.name = x.name.replace(/[\u0000-\u001f]/g, '').slice(0, 18);
-    for (const k of ['body', 'plate', 'chels', 'eyes', 'web']) L[k] = pickCol(x[k], null);
+    for (const k of ['body', 'plate', 'chels', 'eyes']) L[k] = pickCol(x[k], null);
+    L.web = plainCol(pickCol(x.web, null));
     if (x.palps && typeof x.palps === 'object') { L.palps.col = pickCol(x.palps.col, null); L.palps.col2 = pickCol(x.palps.col2, null); }
     if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
     for (const k of ['socks', 'shoes', 'hat']) {
@@ -51,13 +56,31 @@
     return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
   }
   const now = () => performance.now() / 1000;
-  // resolve a colour value; rainbow drifts over time and `phase` offsets it per part
-  const colour = (v, phase = 0, def = YS.palette.metal, t = now()) => v === 'rainbow' ? hsv(t * 0.18 + phase, 0.78, 1) : v ? hex(v) : def;
-  const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+  // a colour value split into its base colour, finish and glitter (and joined back up)
+  const parsed = {};
+  const parse = v => !v ? { base: v, fin: '', glit: false } : parsed[v] || (parsed[v] = (() => {
+    const p = v.split('.'); return { base: p[0], fin: FINISHES.includes(p[1]) ? p[1] : '', glit: p.includes('glitter') };
+  })());
+  const join = (base, fin, glit) => !base ? base : base + (fin ? '.' + fin : '') + (glit ? '.glitter' : '');
+  // painted colours carry their finish to the renderer as tags on the colour array (see YS.Gfx draw)
+  const keep = (from, c) => { if (from.fin || from.glit) { c.fin = from.fin; c.glit = from.glit; } return c; };
+  const tagged = {};
+  const tag = (p, c) => !p.fin && !p.glit ? c : keep({ fin: FINISHES.indexOf(p.fin), glit: p.glit ? 1 : 0 }, c);
+  const CANDY = [[1, 0.62, 0.86], [0.8, 0.68, 1], [0.6, 0.82, 1], [0.8, 0.68, 1]];
+  const candy = x => { x = ((x % 1) + 1) % 1 * CANDY.length; const i = Math.floor(x), f = x - i, a = CANDY[i], b = CANDY[(i + 1) % CANDY.length], s = f * f * (3 - 2 * f); return lerp(a, b, s); };
+  // resolve a colour value; rainbow and cotton candy drift over time and `phase` offsets them per part
+  const colour = (v, phase = 0, def = YS.palette.metal, t = now()) => {
+    if (!v) return def;
+    const p = parse(v);
+    if (p.base === 'rainbow') return tag(p, hsv(t * 0.18 + phase, 0.78, 1));
+    if (p.base === 'candy') return tag(p, candy(t * 0.12 + phase));
+    return tagged[v] || (tagged[v] = tag(p, hex(p.base).slice()));
+  };
+  const shade = (c, k) => keep(c, [c[0] * k, c[1] * k, c[2] * k]);
 
   // ---- state: hash > storage > defaults ----
   const listeners = [];
-  const look = { STYLES, FACE, SWATCHES, NAMES, KEY, fresh, clean, colour, hsv, current: fresh() };
+  const look = { STYLES, FACE, SWATCHES, FINISHES, NAMES, KEY, fresh, clean, colour, hsv, parse, join, current: fresh() };
   function fromHash() {
     const m = /[#&]look=([^&]+)/.exec(location.hash || ''); if (!m) return null;
     try { return clean(JSON.parse(decodeURIComponent(m[1]))); } catch (e) { return null; }
@@ -248,7 +271,7 @@
   // chelicerae ("chels"): two ice-cream cones hanging under the eyes, scoop on top, fang tip pointing down and
   // a little inward. They default to the stripe colour and swing apart while the spider is eating (opts.fang 0..1).
   function chels(out, M, f, L, t, accent, fang) {
-    const c = colour(L.chels, 0.6, accent, t), hi = c.map(v => Math.min(1, v * 1.2 + 0.08)), sp = { spec: 0.7 };
+    const c = colour(L.chels, 0.6, accent, t), hi = keep(c, c.map(v => Math.min(1, v * 1.2 + 0.08))), sp = { spec: 0.7 };
     const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
     for (const s of [-1, 1]) {
       const B = at([s * CHEL.x, CHEL.y, CHEL.z]), T = at([s * (CHEL.tx + 0.07 * fang), CHEL.ty, CHEL.tz + 0.05 * fang]);
@@ -329,8 +352,8 @@
       const t = now(), out = [];
       web.threads.forEach((th, i) => {
         const ring = i < radial ? Math.floor(i / NS) + 0.5 : Math.floor((i - radial) / NS) + 1;
-        const c = v === 'rainbow' ? hsv(ring / NR * 0.85 - t * 0.12, 0.85, 1) : hex(v);
-        out.push([g.M.hex, seg(Rp[th.a], Rp[th.b], 0.024), c, { e: v === 'rainbow' ? 0.5 : glow }]);
+        const c = v === 'rainbow' ? hsv(ring / NR * 0.85 - t * 0.12, 0.85, 1) : v === 'candy' ? candy(ring / NR - t * 0.12) : hex(v);
+        out.push([g.M.hex, seg(Rp[th.a], Rp[th.b], 0.024), c, { e: v === 'rainbow' || v === 'candy' ? 0.5 : glow }]);
       });
       for (const i of web.idx) out.push([g.M.ico0, ball(Rp[i], 0.045), YS.palette.white, { e: 0.5 }]);
       return out;

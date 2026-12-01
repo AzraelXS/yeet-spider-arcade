@@ -14,7 +14,7 @@ engine/              shared code, stitched into every game in the order listed i
   spider.js          YS.Spider: the creature (poses, gait, tone/stun, self-righting, wander, vision + obstacle avoidance, goTo, lookAt, launch)
   web.js             YS.Web: springy polar net pinned at the rim; anything landing on it sinks in and bounces
   prop.js            YS.Prop: small rigid objects (snacks...) to grab, throw, carry kinematically, hide
-  gfx.js             YS.Gfx: raw WebGL1 renderer, generated meshes, palette, planar shadows, decor rocks
+  gfx.js             YS.Gfx: raw WebGL1 renderer, generated meshes, paint finishes + env cube map, palette, planar shadows, decor rocks
   spiderView.js      YS.spiderParts: the plain robot look (replaced by look.js below)
   camera.js          YS.Camera: smoothed follow rig, shake, project/ray/planePoint; YS.orbit helper
   input.js           YS.Pointers (drag/tap/pinch/wheel), YS.FlickTracker (throw velocity)
@@ -99,8 +99,12 @@ Spiders on a web need `groundY` set to its height.
 `holding()`, `frameOf(R)`, `centroid()`, `scale`.
 
 **Look**: `YS.look.current` (the outfit), `set(L)`, `reset()`, `onChange(fn)`, `href(page)` (link carrying the outfit),
-`clean(x)` (validates outfits from storage/URLs), `colour(v, phase, def)`, `STYLES`, `SWATCHES`.
+`clean(x)` (validates outfits from storage/URLs), `colour(v, phase, def)`, `parse(v)` / `join(base, fin, glit)`, `STYLES`, `SWATCHES`, `FINISHES`.
+Colour values: `null` (factory), `'#rrggbb'`, `'rainbow'` or `'candy'`, plus an optional finish `.metal` | `.chrome` | `.pearl`
+(iridescent) and `.glitter`, e.g. `'candy.pearl.glitter'`. Webs take plain colours only.
 Accessories are drawn in `look.js` (`hat`, `face`, `chels`, `sock`, `shoe`) in the spider's body frame.
 
-**Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)`, `g.draw(mesh, matrix, colour, {e, spec, chk, alpha})`,
+**Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)`, `g.draw(mesh, matrix, colour, {e, spec, chk, alpha, fin, glit})`
+(`fin` 0 glossy · 1 metal · 2 mirror · 3 iridescent, `glit` 1 = glitter; both default to tags `YS.look.colour` puts on the colour array;
+metal and mirror reflect a cube map generated at startup),
 `YS.palette`.

@@ -41,6 +41,7 @@ const ITEMS = {
   face: [['googly', 'Googly eyes'], ['shades', 'Shades'], ['stache', 'Mustache'], ['bowtie', 'Bow tie']],
 };
 const CHEERS = ['Fancy!', 'Ooh la la!', 'So stylish!', 'Looking good!', 'Fabulous!', 'Wow!', 'Snazzy!', 'Dashing!'];
+const FINISH_LABELS = [['', 'Glossy'], ['metal', 'Metal'], ['chrome', 'Mirror'], ['pearl', 'Iridescent']];
 const UI = { tab: 'paint', paint: '#ff4fa3', sock2: false };
 window.__dress = { UI, spider, world, web, LK, get cam() { return cam; } };
 
@@ -121,6 +122,15 @@ function tabTarget() { // the colour the swatch row currently shows as picked
   const L = LK.current;
   return { paint: UI.paint, socks: UI.sock2 ? L.socks.col2 : L.socks.col, shoes: L.shoes.col, hat: L.hat.col, face: L.face.col, web: L.web }[UI.tab];
 }
+// a swatch keeps the current finish and sparkle; the finish row keeps the current colour (webs stay plain)
+function pickSwatch(base) {
+  const p = LK.parse(tabTarget());
+  pickColour(UI.tab === 'web' ? base : LK.join(base, p.fin, p.glit));
+}
+function pickFinish(fin, glit) {
+  const p = LK.parse(tabTarget());
+  pickColour(LK.join(p.base || UI.paint.split('.')[0], fin, glit));
+}
 function pickColour(c) {
   if (UI.tab === 'paint') { UI.paint = c; renderDock(); return; }
   change(L => {
@@ -160,13 +170,18 @@ function renderDock() {
     }
   }
   items.replaceChildren(...row);
-  const cur = tabTarget();
+  const cur = LK.parse(tabTarget()), plainWeb = T === 'web';
+  sw.className = 'swatches' + (cur.fin ? ' fin-' + cur.fin : '') + (cur.glit ? ' glit' : '');
   sw.replaceChildren(...LK.SWATCHES.map(c => {
-    const b = document.createElement('button'); b.className = 'sw' + (c === 'rainbow' ? ' rainbow' : '');
-    if (c !== 'rainbow') b.style.background = c;
-    b.setAttribute('aria-label', NAMES[c] || c); b.setAttribute('aria-pressed', cur === c ? 'true' : 'false'); b.title = NAMES[c] || c;
-    b.onclick = () => pickColour(c); return b;
+    const b = document.createElement('button'); b.className = 'sw' + (c === 'rainbow' || c === 'candy' ? ' ' + c : '');
+    if (c[0] === '#') b.style.backgroundColor = c;
+    b.setAttribute('aria-label', NAMES[c] || c); b.setAttribute('aria-pressed', cur.base === c ? 'true' : 'false'); b.title = NAMES[c] || c;
+    b.onclick = () => pickSwatch(c); return b;
   }));
+  $('fin').hidden = plainWeb;
+  if (!plainWeb) $('fin').replaceChildren(
+    ...FINISH_LABELS.map(([k, label]) => btn(label, () => pickFinish(k, cur.glit), cur.fin === k)),
+    Object.assign(btn('✨ Sparkles', () => pickFinish(cur.fin, !cur.glit), cur.glit), { className: 'spark' }));
   if ($('name') !== document.activeElement) $('name').value = L.name;
 }
 LK.onChange(() => { if (!$('items').contains(document.activeElement)) renderDock(); });
@@ -175,9 +190,12 @@ $('name').addEventListener('input', e => { clearTimeout(nameT); const v = e.targ
 $('name').addEventListener('change', () => celebrate());
 
 // ---- surprise me: a random goofy outfit and a big show-off jump ----
-function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+function pick0(a) { return a[Math.floor(Math.random() * a.length)]; }
 $('surprise').onclick = () => {
-  const cols = LK.SWATCHES, R = Math.random;
+  const R = Math.random, cols = LK.SWATCHES, web = cols;
+  // most parts plain, some metal, mirror or iridescent, a few sparkly
+  const fancy = c => LK.join(c, R() < 0.3 ? pick(LK.FINISHES.slice(1)) : '', R() < 0.15);
+  const pick = a => a === cols ? fancy(pick0(cols)) : pick0(a);
   change(L => {
     L.body = R() < 0.25 ? null : pick(cols); L.plate = pick(cols); L.eyes = R() < 0.5 ? null : pick(cols);
     L.chels = R() < 0.3 ? null : pick(cols);
@@ -188,7 +206,7 @@ $('surprise').onclick = () => {
     L.shoes = { style: pick(LK.STYLES.shoes.slice(1)), col: pick(cols) };
     L.hat = { style: pick(LK.STYLES.hat.slice(1)), col: pick(cols) };
     L.face = { googly: R() < 0.45, shades: R() < 0.25, stache: R() < 0.35, bowtie: R() < 0.35, col: pick(cols) };
-    L.web = R() < 0.35 ? 'rainbow' : pick(cols);
+    L.web = R() < 0.35 ? 'rainbow' : pick0(web);
   }, false);
   celebrate(true);
 };
@@ -213,7 +231,8 @@ const shelf = (() => {
 })();
 // two outfits are the same spider-look if everything but the save time matches
 const sameLook = (a, b) => JSON.stringify({ ...a, t: 0 }) === JSON.stringify({ ...b, t: 0 });
-const dotCol = (v, def) => v === 'rainbow' ? null : v || def;
+const dotCol = (v, def) => { const b = LK.parse(v).base; return b === 'rainbow' || b === 'candy' ? null : b || def; };
+const dotKind = (v, def) => { const b = LK.parse(v || def).base; return b === 'rainbow' || b === 'candy' ? ' ' + b : ''; };
 const DEF = { body: '#3b4049', plate: '#ff761a', eyes: '#59ffeb' };
 let delArm = null;
 function shelfNote(msg) { $('snote').textContent = msg; }
@@ -227,7 +246,7 @@ function renderShelf() {
     const wear = btn('', () => wearSpider(e)); wear.className = 'wear';
     const dots = document.createElement('span'); dots.className = 'dots';
     for (const [v, d] of [[L.body, DEF.body], [L.plate, DEF.plate], [L.chels, L.plate || DEF.plate], [L.eyes, DEF.eyes]]) {
-      const dd = document.createElement('i'); dd.className = 'dot' + (v === 'rainbow' || (v === null && d === 'rainbow') ? ' rainbow' : '');
+      const dd = document.createElement('i'); dd.className = 'dot' + dotKind(v, d);
       const c = dotCol(v, d); if (c && c !== 'rainbow') dd.style.background = c; dots.append(dd);
     }
     const name = document.createElement('span'); name.textContent = L.name || 'Spider';
