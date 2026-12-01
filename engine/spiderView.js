@@ -8,10 +8,11 @@
     const eyeC = opts.eye || P.eye, eyeE = opts.eyeGlow ?? (0.25 + 0.75 * spider.st.tone);
     out.push([M.ico1, inFrame(f, [0.62, 0.3, 0.74], [0, 0.02, 0.05]), metal, { spec: 1 }]);   // thorax
     out.push([M.oct, inFrame(f, [0.5, 0.1, 0.62], [0, 0.29, 0.05]), accent, { spec: 0.6 }]);  // armour plate
+    out.push([M.oct, inFrame(f, [0.34, 0.06, 0.44], [0, 0.36, 0.03]), accent, { spec: 0.6 }]); // its raised middle, so it reads as domed
     out.push([M.ico1, inFrame(f, [0.52, 0.42, 0.66], [0, 0.16, -1.02]), metal, { spec: 1 }]); // abdomen
     out.push([M.box, inFrame(f, [0.62, 0.1, 0.22], [0, 0.5, -1.0]), accent, { spec: 0.5 }]);  // stripe
-    out.push([M.ico0, inFrame(f, [0.18, 0.18, 0.18], [0, 0.62, -0.88]), P.joint, { spec: 1 }]);
-    out.push([M.box, inFrame(f, [0.36, 0.24, 0.34], [0, 0.06, 0.88]), P.dark, { spec: 0.8 }]); // head
+    out.push([M.box, inFrame(f, [0.4, 0.07, 0.22], [0, 0.57, -1.0]), accent, { spec: 0.5 }]);   // stripe's raised middle: covers the abdomen's crown and reads as a curve
+    out.push([M.box, inFrame(f, [0.36, 0.32, 0.34], [0, 0.1, 0.88]), P.dark, { spec: 0.8 }]); // head: tall enough to hold its eyes
     const squint = opts.squint || 0; // 0 open .. 1 slits (angry/happy squint)
     [[-0.1, 0.12], [0.1, 0.12], [-0.17, 0.0], [0.17, 0.0]].forEach(([x, y], i) => {
       const r = i < 2 ? 0.065 : 0.045;
