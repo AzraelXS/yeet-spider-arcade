@@ -982,10 +982,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
     } else if (st === 'propeller') {
       // the dome sits down on the head (PY) but is a bit shallower front-to-back and nudged back (PZ), so its
-      // front stops short of the eyes and glasses; the visor rides just above googly eyes
-      const PY = 0.03, PZ = -0.05;
+      // front stops short of the eyes and glasses; the visor (VY) rests on the head's top edge, just above googly eyes
+      const PY = 0.03, PZ = -0.05, VY = 0.023;
       out.push([M.ico1, inFrame(f, [0.2, 0.13, 0.17], at(PY, PZ)), c, sp]);
-      out.push([M.box, inFrame(f, [0.26, 0.025, 0.16], at(0.07 + PY, 0.2 + PZ)), shade(c, 0.7), sp]);
+      out.push([M.box, inFrame(f, [0.26, 0.025, 0.16], at(VY, 0.2 + PZ)), shade(c, 0.7), sp]);
       out.push([M.hex, inFrame(f, [0.015, 0.14, 0.015], at(0.18 + PY, PZ)), D, sp]);
       const r = spun(F, t * 14), hub = add(f.o, add(mul(f.y, 0.25 + PY), mul(f.z, PZ))), B = 0.46 * HS;
       out.push([M.box, piece(hub, r.x, r.y, r.z, [B, 0.025, 0.1], [0, 0, 0]), [1, 0.3, 0.3], sp]);
@@ -1016,7 +1016,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (l > 0.08) { dx /= l; dy /= l; } else { dx = 0; dy = 0; }
       const wob = Math.sin(t * 11) * 0.006;
       for (const s of [-1, 1]) {
-        const x = s * 0.1, y = 0.2;
+        const x = s * 0.1, y = 0.17; // tops level with the top of the head
         out.push([M.ico1, inFrame(f, [0.095, 0.095, 0.04], [x, y, 1.07]), W, { spec: 0.6 }]);
         out.push([M.ico1, inFrame(f, [0.05, 0.05, 0.03], [x + dx * 0.04 + wob, y + dy * 0.04, 1.1]), D, { spec: 1 }]);
       }
