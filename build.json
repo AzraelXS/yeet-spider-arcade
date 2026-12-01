@@ -48,6 +48,14 @@
         "@arcade-link",
         "game.js"
       ]
+    },
+    "crossing.html": {
+      "src": "crossing",
+      "scripts": [
+        "@arcade-link",
+        "vehicles.js",
+        "game.js"
+      ]
     }
   }
 }

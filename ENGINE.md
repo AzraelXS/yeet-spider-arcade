@@ -28,7 +28,7 @@ games/<src>/         one folder per page
   *.js               the game's own scripts (listed in build.json)
 build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
 build.py             the build
-play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, starter.html.
+play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, starter.html.
                      Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
@@ -37,6 +37,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf |
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
 | golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
+| crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, junk, blocky vehicle models (`vehicles.js`), endless levels |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 

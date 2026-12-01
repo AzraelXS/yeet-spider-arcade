@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Spider crossing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a cheeky dash across a busy night town; getting bonked is part of the fun, never a game over.
+   IDEA: the robot spider hops cell by cell over roads, rail lines and grass strips full of junk.
+   PICTURE: full-bleed live WebGL scene from behind and above; headlights glow, chequered finish banners.
+   LAYOUT: score card top right, status top left, four big hop buttons in the bottom dock. */
+/*BASE_CSS*/
+
+.row>#fwd{flex:2;font-size:18px}
+.row>button{min-height:56px;font-size:20px}
+
+#ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
+#ys-wardrobe:hover{background:rgba(255,255,255,.14)}#ys-wardrobe:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Lanes of traffic seen from above; a robot spider hops across them"></canvas>
+<div class="top">
+  <div><h1>Spider <b>crossing</b></h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Warming up servos</div></div>
+  <div class="card"><div>Level<strong id="lvl">1</strong></div><div>Rows<strong id="rows">0</strong></div><div>Best<strong id="best">0</strong></div><div>Bonks<strong id="bonks">0</strong></div></div>
+</div>
+<div id="hint">Tap to hop forward, swipe to hop sideways or back. Arrow keys work too.</div>
+<div id="toast"></div>
+<div class="dock"><div class="row">
+  <button id="left" aria-label="Hop left">&#9664;</button>
+  <button id="back" aria-label="Hop back">&#9660;</button>
+  <button id="fwd" class="primary" aria-label="Hop forward">Hop &#9650;</button>
+  <button id="right" aria-label="Hop right">&#9654;</button>
+</div></div>
+<script>
+/*SCRIPTS*/
+</script>
+</body>
+</html>
