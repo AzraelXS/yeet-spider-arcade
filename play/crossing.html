@@ -1338,7 +1338,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // that move with time; touching one yeets the spider, and it drops back onto the last grass strip it stood on.
 // Levels are made a few groups of lanes at a time and stack end to end; each ends on a finish line.
 {
-const { add, sub, mul, dot, norm, model, lerp, clamp, boxM } = YS.math, P = YS.palette, X = YS.cross;
+const { add, sub, mul, dot, cross, norm, model, lerp, clamp, boxM } = YS.math, P = YS.palette, X = YS.cross;
 const canvas = document.getElementById('c');
 const g = YS.Gfx(canvas, { fogK: 0.016 });
 if (!g) { document.getElementById('status').textContent = 'WebGL is not available in this browser.'; throw 0; }
@@ -1445,9 +1445,22 @@ world.on('pre', () => {
     }
   }
 });
-// keep facing forward (-z): a gentle twist on the head and tail, with a little damping so it doesn't wobble
+// keep it upright and facing forward (-z). Each hop's spin does most of it (see hop); on the ground, a gentle twist on
+// the head and tail with a little damping holds the heading. It stays off in the air so the damping can't eat the hop's spin.
+// fixSpin(T): the angular velocity that turns the body from its current orientation to upright-facing-forward in T seconds
+const GOAL = { x: [-1, 0, 0], y: [0, 1, 0], z: [0, 0, -1] };
+function fixSpin(T) {
+  const f = spider.frame();
+  let v = [0, 0, 0], tr = 0;
+  for (const k of ['x', 'y', 'z']) { v = add(v, mul(cross(f[k], GOAL[k]), 0.5)); tr += dot(f[k], GOAL[k]); }
+  const s = Math.hypot(v[0], v[1], v[2]);   // |v| = sin(angle), trace = 1 + 2 cos(angle)
+  return s < 1e-6 ? [0, 0, 0] : mul(v, Math.atan2(s, (tr - 1) / 2) / s / T);
+}
+const LET_GO = 0.12; // s after a launch when the feet don't grip, so a foot still pressed down can't pivot it into a nose-dive
 world.on('mid', DT => {
   if (bonked || spider.held()) return;
+  if (world.t - hopAt < LET_GO) { for (const i of spider.legParts) world.P[i].frMul = 0; return; }
+  if (!spider.st.contacts) return;
   const F = world.P[spider.FRONT], B = world.P[spider.BACK], f = spider.frame();
   const fz = norm([f.z[0], 0, f.z[2]]), fx = norm([f.x[0], 0, f.x[2]]), err = sub([0, 0, -1], fz), k = 14 * DT * DT;
   for (let a = 0; a < 3; a++) { F.p[a] += err[a] * k; B.p[a] -= err[a] * k; }
@@ -1479,11 +1492,12 @@ function hop(dc, dr) {
   if (!ready()) { queued = [dc, dr]; return; }
   const c = cur.col + dc, r = cur.row + dr, ctr = spider.centroid();
   if (Math.abs(c) > COLS || r < 0 || !rows[r] || blocked(c, r)) { // can't go there: a little hop on the spot
-    spider.launch([(cellX(cur.col) - ctr[0]) * 2, 3.5, (rowZ(cur.row) - ctr[2]) * 2]);
+    spider.launch([(cellX(cur.col) - ctr[0]) * 2, 3.5, (rowZ(cur.row) - ctr[2]) * 2], fixSpin(0.32));  // ~0.32 s in the air
     YS.ui.toast(blocked(c, r) ? 'Junk in the way!' : Math.abs(c) > COLS ? 'Edge of the road!' : 'No going back!', 900);
   } else {
     cur = { col: c, row: r };
-    spider.launch([(cellX(c) - ctr[0]) / HOP_T, GRAV * HOP_T / 2, (rowZ(r) - ctr[2]) / HOP_T]);
+    // with a spin that lands it upright and facing forward: whatever it drifted or tipped by is undone in the flight
+    spider.launch([(cellX(c) - ctr[0]) / HOP_T, GRAV * HOP_T / 2, (rowZ(r) - ctr[2]) / HOP_T], fixSpin(HOP_T));
   }
   hopAt = world.t; landed = false;
 }
