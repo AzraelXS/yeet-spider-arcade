@@ -1079,7 +1079,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   }
 
   // chelicerae ("chels"): two ice-cream cones hanging under the eyes, scoop on top, fang tip pointing down and
-  // a little inward. They default to the stripe colour and swing apart while the feeding spike is out.
+  // a little inward. They default to the stripe colour and swing apart while the spider is eating (opts.fang 0..1).
   function chels(out, M, f, L, t, accent, fang) {
     const c = colour(L.chels, 0.6, accent, t), hi = c.map(v => Math.min(1, v * 1.2 + 0.08)), sp = { spec: 0.7 };
     const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
@@ -1093,7 +1093,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // pedipalps ("palps"): two little feeler arms either side of the chels, each a jointed arm ending in a round
   // bulb. Colour 1 paints the arm, colour 2 the bulb. They are drawn, not simulated: they waggle when idle, pump
   // along while walking, flap when the spider is held or flipping, droop when it is dizzy and reach in to hold
-  // the snack while the feeding spike is out.
+  // the snack while the spider is eating.
   function palps(out, M, f, L, t, metal, accent, spider, fang) {
     const st = spider.st, c1 = colour(L.palps.col, 0.7, metal, t), c2 = colour(L.palps.col2, 0.9, accent, t), J = YS.palette.joint;
     const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
@@ -1134,11 +1134,6 @@ gl_FragColor=vec4(col,uAlpha);}`;
     chels(out, M, f, L, t, accent, opts.fang || 0);
     palps(out, M, f, L, t, metal, accent, spider, opts.fang || 0);
     hat(out, M, f, L, t);
-    if (opts.fang) { // feeding spike: 0 retracted .. 1 fully out
-      const a = opts.fang, base = add(f.o, add(mul(f.z, 1.02), mul(f.y, -0.1)));
-      const tip = add(base, add(mul(f.z, 0.15 + 0.55 * a), mul(f.y, -0.05 * a)));
-      out.push([M.hex, seg(base, tip, 0.035), P.joint, { spec: 1 }]);
-    }
     spider.legs.forEach((Lg, l) => {
       const h = R[Lg.hip], k = R[Lg.knee], a = R[Lg.ankle], ft = R[Lg.foot], lc = L.legs[l];
       const up = lc ? colour(lc, l / 8, metal, t) : metal, mid = lc ? shade(colour(lc, l / 8 + 0.04, accent, t), 0.8) : accent;
