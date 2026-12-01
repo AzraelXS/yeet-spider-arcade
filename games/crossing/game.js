@@ -202,9 +202,9 @@ function respawn() {
 
 // ---- hopping ----
 const blocked = (c, r) => rows[r] && rows[r].type === 'grass' && rows[r].junk.some(j => j.col === c);
-// rafts: the physics deck reaches RAFT_EXT past each drawn end; the body is kept RAFT_FEET in from the drawn ends (legs reach ~2.4,
+// rafts: the physics deck reaches RAFT_EXT past each drawn end; the body is kept RAFT_FEET in from the drawn ends (legs reach ~1.9,
 // so feet stay on the deck); a landing up to RAFT_GRACE past the deck still counts
-const RAFT_EXT = 1, RAFT_FEET = 1.5, RAFT_GRACE = 0.6;
+const RAFT_EXT = 1, RAFT_FEET = 1.2, RAFT_GRACE = 0.6;
 const floatUnder = (row, x) => row.floats.find(f => x > f.box.min[0] - RAFT_GRACE && x < f.box.max[0] + RAFT_GRACE);
 // what a hop to x on row r lands on, at time t: a raft's deck, the water, or the ground
 function surfaceAt(r, x, t) {
@@ -213,7 +213,7 @@ function surfaceAt(r, x, t) {
   const f = row.floats.find(f => Math.abs(vehX(row, f, t) - x) < f.m.len / 2 + RAFT_EXT);
   return f ? WATER_Y + f.m.deck : WATER_Y;
 }
-const STAND_H = 0.9; // the body's height above what it stands on, give or take
+const STAND_H = 0.77; // the body's height above what it stands on, give or take
 const ready = () => landed && !bonked && !dropping && world.t - hopAt > HOP_T * 0.8;
 function hop(dc, dr) {
   hideHint();

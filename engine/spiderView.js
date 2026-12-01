@@ -24,13 +24,13 @@
     }
     for (const L of spider.legs) {
       const h = R[L.hip], k = R[L.knee], a = R[L.ankle], ft = R[L.foot];
-      out.push([M.ico0, ball(h, .15), P.joint, { spec: 1 }]);
-      out.push([M.hex, seg(h, k, 0.085), metal, { spec: 1 }]);
-      out.push([M.ico0, ball(k, .11), P.joint, { spec: 1 }]);
-      out.push([M.hex, seg(k, a, 0.07), accent, { spec: 0.6 }]);
-      out.push([M.ico0, ball(a, .09), P.joint, { spec: 1 }]);
-      out.push([M.hex, seg(a, ft, 0.05), P.dark, { spec: 0.8 }]);
-      out.push([M.ico0, ball(ft, .085), P.dark, { spec: 0.8 }]);
+      out.push([M.ico0, ball(h, .16), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(h, k, 0.12), metal, { spec: 1 }]);
+      out.push([M.ico0, ball(k, .13), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(k, a, 0.1), accent, { spec: 0.6 }]);
+      out.push([M.ico0, ball(a, .11), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(a, ft, 0.075), P.dark, { spec: 0.8 }]);
+      out.push([M.ico0, ball(ft, .1), P.dark, { spec: 0.8 }]);
     }
     return out;
   };

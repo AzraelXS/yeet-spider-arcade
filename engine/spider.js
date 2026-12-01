@@ -6,10 +6,12 @@
   const { v3, add, sub, mul, dot, cross, len, norm } = YS.math;
   const LEG_Z = [0.55, 0.2, -0.15, -0.5], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
   const FLIP_W = 7, FLIP_V = 7, TENDON_K = 0.22;
-  // vision / obstacle avoidance tuning. Measured: walks ~1.6 u/s, turns ~0.55 rad/s at turn=1 (~0.9 at 1.6 on the spot),
-  // feet reach ~2.0 ahead of / ~2.3 beside the body centre, which stands ~0.8 above the ground.
-  const VIS_RANGE = 7, VIS_HALF = 1.35, VIS_RAYS = 11, BODY_H = 0.8;
-  const REACH_FWD = 2.0, REACH_SIDE = 2.3, CORRIDOR = 2.1, AVOID_START = 3.2, AVOID_STOP = 3.8;
+  // leg shape (jumping spider: short and stocky): each joint's rest spot as [out along the leg's direction, up] from its hip
+  const LEG = { knee: [0.6, 0.45], ankle: [1.15, 0.05], foot: [1.35, -0.6] };
+  // vision / obstacle avoidance tuning. Measured: walks ~1.5 u/s, turns ~0.55 rad/s at turn=1 (~0.9 at 1.6 on the spot),
+  // feet reach ~1.6 ahead of / ~1.85 beside the body centre, which stands ~0.68 above the ground (re-measure after changing LEG).
+  const VIS_RANGE = 7, VIS_HALF = 1.35, VIS_RAYS = 11, BODY_H = 0.68;
+  const REACH_FWD = 1.6, REACH_SIDE = 1.85, CORRIDOR = 1.7, AVOID_START = 3.2, AVOID_STOP = 3.8;
 
   // ray (o + t*d, t in [0,range]) vs axis-aligned box slab test; returns hit distance or Infinity
   function rayBox(o, d, range, b) {
@@ -53,9 +55,8 @@
     const R = i => rest[idx.indexOf(i)];
     for (let l = 0; l < 8; l++) {
       const s = l < 4 ? 1 : -1, k = l % 4, h = R(hips[l]), d = v3(s * Math.cos(LEG_YAW[k]), 0, Math.sin(LEG_YAW[k]));
-      const knee = part(add(add(h, mul(d, 0.75)), v3(0, 0.6, 0)), 4, 0.07, 0.5);
-      const ankle = part(add(add(h, mul(d, 1.55)), v3(0, 0.15, 0)), 4, 0.07, 0.5);
-      const foot = part(add(add(h, mul(d, 1.85)), v3(0, -0.75, 0)), 4, 0.08, 0.92);
+      const at = ([o, y]) => add(add(h, mul(d, o)), v3(0, y, 0));
+      const knee = part(at(LEG.knee), 4, 0.09, 0.5), ankle = part(at(LEG.ankle), 4, 0.09, 0.5), foot = part(at(LEG.foot), 4, 0.08, 0.92);
       legs.push({ hip: hips[l], knee, ankle, foot, side: s, k, dir: d });
     }
     const legParts = idx.filter(i => !body.includes(i));
