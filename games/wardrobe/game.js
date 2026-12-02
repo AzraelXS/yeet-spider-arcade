@@ -190,24 +190,8 @@ $('name').addEventListener('input', e => { clearTimeout(nameT); const v = e.targ
 $('name').addEventListener('change', () => celebrate());
 
 // ---- surprise me: a random goofy outfit and a big show-off jump ----
-function pick0(a) { return a[Math.floor(Math.random() * a.length)]; }
 $('surprise').onclick = () => {
-  const R = Math.random, cols = LK.SWATCHES, web = cols;
-  // most parts plain, some metal, mirror or iridescent, a few sparkly
-  const fancy = c => LK.join(c, R() < 0.3 ? pick(LK.FINISHES.slice(1)) : '', R() < 0.15);
-  const pick = a => a === cols ? fancy(pick0(cols)) : pick0(a);
-  change(L => {
-    L.body = R() < 0.25 ? null : pick(cols); L.plate = pick(cols); L.eyes = R() < 0.5 ? null : pick(cols);
-    L.chels = R() < 0.3 ? null : pick(cols);
-    L.palps = { col: R() < 0.3 ? null : pick(cols), col2: R() < 0.2 ? null : pick(cols) };
-    const legMode = R(); const one = pick(cols), two = pick(cols);
-    L.legs = L.legs.map((_, i) => legMode < 0.3 ? one : legMode < 0.6 ? (i % 2 ? one : two) : legMode < 0.85 ? cols[i % 8] : 'rainbow');
-    L.socks = { style: pick(LK.STYLES.socks), col: pick(cols), col2: pick(cols) };
-    L.shoes = { style: pick(LK.STYLES.shoes.slice(1)), col: pick(cols) };
-    L.hat = { style: pick(LK.STYLES.hat.slice(1)), col: pick(cols) };
-    L.face = { googly: R() < 0.45, shades: R() < 0.25, stache: R() < 0.35, bowtie: R() < 0.35, col: pick(cols) };
-    L.web = R() < 0.35 ? 'rainbow' : pick0(web);
-  }, false);
+  change(L => LK.randomize(L), false);
   celebrate(true);
 };
 

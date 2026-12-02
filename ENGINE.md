@@ -28,7 +28,7 @@ games/<src>/         one folder per page
   *.js               the game's own scripts (listed in build.json)
 build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
 build.py             the build
-play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, starter.html.
+play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, starter.html.
                      Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
@@ -38,6 +38,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
 | golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
+| school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
@@ -84,7 +85,11 @@ YS.loop(dt => {
 `grab / moveGrab / release(vel)`, `setVelocity(idxs, fn)`, `step(dt)`, `renderPos()`.
 Options: `gravity` (-22), `maxSpeed`, `damping`, `bounce`. 120 substeps per second.
 
-**Spider**: `place(pos, yaw, curled)`, `goTo(x, z, onArrive)` (walks straight there: obstacle avoidance is for wandering only), `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,
+**Spider**: options `scale` (a smaller or bigger spider: build, gait and reach shrink with it, and `YS.spiderParts` draws it
+to match; the vision tuning is full-size only), `home`, `walk`, `pose`, `groundY`, `avoidKinds`.
+`poseHook(tgt, restLocal)`: set it to bend the legs further each substep: `tgt` holds each particle's body-local target
+(x = right, y = up, z = forward; `restLocal` is the standing pose), see `games/school/emotes.js`.
+`place(pos, yaw, curled)`, `goTo(x, z, onArrive)` (walks straight there: obstacle avoidance is for wandering only), `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,
 `yeet()`, `frame() / frameOf(R)`, `centroid(R?)`, `velocity()`, `held()`.
 State (`spider.st`): `pose` ('stand' | 'ball' | 'flail'), `walk`, `fwd`, `turn`, `wander`, `tone`, `stun`, `air`,
 `lastYeet`, `best`, `home`, `gaitFreq`, `stride`, `lift`.
@@ -99,7 +104,7 @@ Spiders on a web need `groundY` set to its height.
 `holding()`, `frameOf(R)`, `centroid()`, `scale`.
 
 **Look**: `YS.look.current` (the outfit), `set(L)`, `reset()`, `onChange(fn)`, `href(page)` (link carrying the outfit),
-`clean(x)` (validates outfits from storage/URLs), `colour(v, phase, def)`, `parse(v)` / `join(base, fin, glit)`, `STYLES`, `SWATCHES`, `FINISHES`.
+`clean(x)` (validates outfits from storage/URLs), `randomize(L, rng?)` (a random goofy outfit, in place), `colour(v, phase, def)`, `parse(v)` / `join(base, fin, glit)`, `STYLES`, `SWATCHES`, `FINISHES`.
 Colour values: `null` (factory), `'#rrggbb'`, `'rainbow'` or `'candy'`, plus an optional finish `.metal` | `.chrome` | `.pearl`
 (iridescent) and `.glitter`, e.g. `'candy.pearl.glitter'`. Webs take plain colours only.
 Accessories are drawn in `look.js` (`hat`, `face`, `chels`, `sock`, `shoe`) in the spider's body frame.

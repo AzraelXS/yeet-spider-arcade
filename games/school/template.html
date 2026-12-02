@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Spider school</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* SPIDER SCHOOL: a sunny kindergarten instead of the night lab. Cream paper panels, crayon-coloured buttons,
+   a round friendly font. LAYOUT: title + status top-left, stars + sound top-right, emote buttons at the bottom. */
+/*BASE_CSS*/
+:root{color-scheme:light;--bg:#fcf0d9;--ink:#3b2a1c;--dim:#7a5f45;--acc:#f0483e;--panel:rgba(255,251,240,.9)}
+html,body{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif}
+h1{font-size:26px;font-weight:800;letter-spacing:.3px}
+h1 b{color:#3a8ee8}
+#status{font-weight:600;color:var(--dim)}
+#ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:800;font-size:15px;color:var(--ink);text-decoration:none;background:#fff;border:2px solid #f6c445;border-radius:12px;padding:3px 12px}
+#ys-wardrobe:hover{background:#fff6d6}#ys-wardrobe:focus-visible{outline:3px solid #3a8ee8;outline-offset:2px}
+.tr{display:flex;gap:8px;align-items:flex-start;pointer-events:auto}
+#starcard{background:var(--panel);border:2px solid #f6c445;border-radius:14px;padding:4px 14px;text-align:center;font-weight:800;font-size:14px;color:var(--dim);line-height:1.1}
+#starcard strong{display:block;font-size:24px;color:#e8a000}
+#starcard.pop{animation:pop .5s}
+@keyframes pop{40%{transform:scale(1.25) rotate(-4deg)}}
+#mute{min-width:48px;font-size:22px;background:var(--panel);border:2px solid #9ad38a}
+.dock{background:var(--panel);border:2px solid rgba(0,0,0,.06);box-shadow:0 6px 20px rgba(120,80,30,.15);width:min(640px,calc(100% - 20px))}
+#emotes{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;transition:opacity .2s}
+#emotes.busy{opacity:.55}
+button{font-weight:800;color:var(--ink);background:#fff;border:2px solid #ddd;border-radius:14px}
+button:hover:not(:disabled){background:#fff8e8}
+button:focus-visible{outline:3px solid #3a8ee8}
+#emotes button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-height:58px;font-size:14px;line-height:1.05;padding:4px 2px}
+#emotes .ic{font-size:24px;line-height:1.1}
+#emotes button:nth-child(6n+1){border-color:#f0483e}#emotes button:nth-child(6n+2){border-color:#ff9a2e}#emotes button:nth-child(6n+3){border-color:#f6c445}
+#emotes button:nth-child(6n+4){border-color:#5cc45a}#emotes button:nth-child(6n+5){border-color:#3a8ee8}#emotes button:nth-child(6n+6){border-color:#a073f0}
+#emotes button.circle{background:#fff3c4;border-color:#e8a000}
+#emotes button:active{transform:scale(.94)}
+#hint{--hint-gap:150px;background:var(--panel);font-weight:600;border:2px solid #f6c445}
+#toast{color:#f0483e;text-shadow:0 3px 0 #fff,0 0 18px rgba(255,255,255,.9);font-weight:800}
+@media (max-width:520px){#emotes{grid-template-columns:repeat(4,1fr)}#hint{--hint-gap:210px}}
+@media (max-width:420px){h1{font-size:21px}#emotes button{min-height:52px;font-size:13px}#emotes .ic{font-size:21px}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A 3D kindergarten classroom: the teacher spider stands in a gold circle in front of a class of little spiders"></canvas>
+<div class="top">
+  <div><h1>Spider <b>school</b></h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Ringing the bell</div></div>
+  <div class="tr"><div id="starcard" title="Gold stars">⭐<strong id="stars">0</strong></div><button id="mute" aria-label="Sound on or off" aria-pressed="false">🔊</button></div>
+</div>
+<div id="hint">You're the teacher! Tap a button and the class copies you. Tap the floor to walk, tap a little spider to boop it.</div>
+<div id="toast"></div>
+<div class="dock"><div id="emotes" role="group" aria-label="Things to do"></div></div>
+<script>
+/*SCRIPTS*/
+</script>
+</body>
+</html>

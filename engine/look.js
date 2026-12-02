@@ -78,9 +78,28 @@
   };
   const shade = (c, k) => keep(c, [c[0] * k, c[1] * k, c[2] * k]);
 
+  // ---- a random goofy outfit (the wardrobe's Surprise button, and the school's class): changes L in place ----
+  function randomize(L, R = Math.random) {
+    const cols = SWATCHES, pick0 = a => a[Math.floor(R() * a.length)];
+    // most parts plain, some metal, mirror or iridescent, a few sparkly
+    const fancy = c => join(c, R() < 0.3 ? pick0(FINISHES.slice(1)) : '', R() < 0.15);
+    const pick = a => a === cols ? fancy(pick0(cols)) : pick0(a);
+    L.body = R() < 0.25 ? null : pick(cols); L.plate = pick(cols); L.eyes = R() < 0.5 ? null : pick(cols);
+    L.chels = R() < 0.3 ? null : pick(cols);
+    L.palps = { col: R() < 0.3 ? null : pick(cols), col2: R() < 0.2 ? null : pick(cols) };
+    const legMode = R(); const one = pick(cols), two = pick(cols);
+    L.legs = L.legs.map((_, i) => legMode < 0.3 ? one : legMode < 0.6 ? (i % 2 ? one : two) : legMode < 0.85 ? cols[i % 8] : 'rainbow');
+    L.socks = { style: pick(STYLES.socks), col: pick(cols), col2: pick(cols) };
+    L.shoes = { style: pick(STYLES.shoes.slice(1)), col: pick(cols) };
+    L.hat = { style: pick(STYLES.hat.slice(1)), col: pick(cols) };
+    L.face = { googly: R() < 0.45, shades: R() < 0.25, stache: R() < 0.35, bowtie: R() < 0.35, col: pick(cols) };
+    L.web = R() < 0.35 ? 'rainbow' : pick0(cols);
+    return L;
+  }
+
   // ---- state: hash > storage > defaults ----
   const listeners = [];
-  const look = { STYLES, FACE, SWATCHES, FINISHES, NAMES, KEY, fresh, clean, colour, hsv, parse, join, current: fresh() };
+  const look = { STYLES, FACE, SWATCHES, FINISHES, NAMES, KEY, fresh, clean, colour, hsv, parse, join, randomize, current: fresh() };
   function fromHash() {
     const m = /[#&]look=([^&]+)/.exec(location.hash || ''); if (!m) return null;
     try { return clean(JSON.parse(decodeURIComponent(m[1]))); } catch (e) { return null; }
@@ -314,6 +333,17 @@
   // opts as before (metal, accent, eye, eyeGlow, squint, fang) plus look: an outfit to draw instead of the saved one.
   // A game's mood eye colours win over the outfit; passing the plain default eye colour means "no mood".
   YS.spiderParts = (g, spider, R, opts = {}) => {
+    // a scaled spider (YS.Spider scale option) is drawn at full size around its own centre, then shrunk to fit
+    const sc = spider.scale || 1, o = sc !== 1 ? spider.frameOf(R).o : null;
+    if (o) { R = R.slice(); for (const i of spider.idx) R[i] = add(o, mul(sub(R[i], o), 1 / sc)); }
+    const out = dressed(g, spider, R, opts);
+    if (o) for (const it of out) {
+      const m = it[1]; for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) m[k] *= sc;
+      for (let a = 0; a < 3; a++) m[12 + a] = o[a] + (m[12 + a] - o[a]) * sc;
+    }
+    return out;
+  };
+  function dressed(g, spider, R, opts) {
     const P = YS.palette, L = opts.look || look.current, f = spider.frameOf(R), M = g.M, out = [], t = now();
     const metal = opts.metal || colour(L.body, 0, P.metal, t), accent = opts.accent || colour(L.plate, 0.5, P.orange, t);
     const eyeC = opts.eye && opts.eye !== P.eye ? opts.eye : colour(L.eyes, 0.25, P.eye, t);
@@ -341,7 +371,7 @@
       if (!shoe(out, M, L, h, a, ft, l, t, f.z, th)) out.push([M.ico0, ball(ft, LEG_J[2] * th), L.socks.style !== 'none' ? colour(L.socks.col, l / 8, P.white, t) : P.dark, { spec: 0.8 }]);
     });
     return out;
-  };
+  }
 
   // ---- webs in the outfit's colour (rainbow = concentric bands drifting outward) ----
   const baseWeb = YS.Web;

@@ -44,18 +44,21 @@
   }
 
   YS.Spider = function (w, opt = {}) {
+    // scale: a smaller (or bigger) spider. Its whole build, gait and reach shrink with it; YS.spiderParts draws it to match.
+    // (The vision / avoidance tuning above is for full size: keep scaled spiders in levels without rims or crates.)
+    const SC = opt.scale || 1, sv = (x, y, z) => v3(x * SC, y * SC, z * SC);
     const rest = [], idx = [], legs = [], T = [], C = [];
-    const S = { w, legs, T, C, rest, idx };
-    const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r, fr, owner: S }); idx.push(i); return i; };
-    const TOP = part(v3(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(v3(0, -0.3, 0), 1, 0.25, 0.4);
-    const FRONT = part(v3(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(v3(0, 0.05, -1.25), 1, 0.3, 0.4);
+    const S = { w, legs, T, C, rest, idx, scale: SC };
+    const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
+    const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
+    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.05, -1.25), 1, 0.3, 0.4);
     const hips = [];
-    for (let l = 0; l < 8; l++) hips.push(part(v3((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
+    for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
     const body = idx.slice(); // body particle indices
     const R = i => rest[idx.indexOf(i)];
     for (let l = 0; l < 8; l++) {
       const s = l < 4 ? 1 : -1, k = l % 4, h = R(hips[l]), d = v3(s * Math.cos(LEG_YAW[k]), 0, Math.sin(LEG_YAW[k]));
-      const at = ([o, y]) => add(add(h, mul(d, o)), v3(0, y, 0));
+      const at = ([o, y]) => add(add(h, mul(d, o * SC)), v3(0, y * SC, 0));
       const knee = part(at(LEG.knee), 4, 0.09, 0.5), ankle = part(at(LEG.ankle), 4, 0.09, 0.5), foot = part(at(LEG.foot), 4, 0.08, 0.92);
       legs.push({ hip: hips[l], knee, ankle, foot, side: s, k, dir: d });
     }
@@ -77,7 +80,7 @@
       segs.forEach((pi, j) => {
         const L = len(sub(restLocal[pi], restLocal[j ? segs[j - 1] : g.hip])), z = z0 * (1 - 0.14 * (j + 1));
         let pt = prev;
-        for (let it = 0; it < 600; it++) { th += 0.01; pt = [g.side * 0.95 * Math.cos(th), dir * 0.8 * Math.sin(th), z]; if (len(sub(pt, prev)) >= L) break; }
+        for (let it = 0; it < 600; it++) { th += 0.01; pt = [g.side * 0.95 * SC * Math.cos(th), dir * 0.8 * SC * Math.sin(th), z]; if (len(sub(pt, prev)) >= L) break; }
         tuck[pi] = pt; prev = pt;
       });
     });
@@ -88,9 +91,10 @@
       walk: opt.walk ?? true, tone: 1, stun: 0, turn: 0, wander: 0, invT: 0, inverted: false, flips: 0,
       air: 0, maxH: 0, startH: 0, lastYeet: null, best: 0, contacts: 0, bodyContact: false,
       home: opt.home || null, target: null, look: null, fwd: 1, avoidDir: 0, groundY: opt.groundY || 0,       // {x, z, r, soft}: wander steering keeps it inside
-      gaitFreq: 1.6, stride: 0.32, lift: 0.38,
+      gaitFreq: 1.6, stride: 0.32 * SC, lift: 0.38 * SC,
     };
     S.TOP = TOP; S.BOT = BOT; S.FRONT = FRONT; S.BACK = BACK; S.hips = hips; S.body = body; S.legParts = legParts;
+    S.restLocal = restLocal; // the standing pose, body-local (x = right, y = up, z = forward), for poseHook
     S.held = () => w.grabbed >= 0 && idx.includes(w.grabbed);
     S.avoidKinds = opt.avoidKinds ? new Set(opt.avoidKinds) : new Set(['rim', 'crate']);
 
@@ -129,7 +133,7 @@
     // face a point (null to stop); it turns on the spot and stands still once facing it
     S.lookAt = p => { st.look = p ? p.slice() : null; if (!p) { st.walk = false; st.fwd = 1; st.turn = 0; } };
     // where food goes: just in front of the head
-    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.18), mul(f.y, 0.02))); };
+    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.18 * SC), mul(f.y, 0.02 * SC))); };
     S.yeet = () => {
       const spin = (Math.random() - 0.5) * 8;
       S.launch([(Math.random() - 0.5) * 6, 16 + Math.random() * 6, (Math.random() - 0.5) * 6], [0, spin, 0]);
@@ -147,11 +151,12 @@
         if (u < Math.PI) { sPos = 1 - 2 * u / Math.PI; lift = 0; } else { sPos = -Math.cos(u - Math.PI); lift = Math.sin(u - Math.PI); }
         const f = restLocal[g.foot], tang = v3(f[2], 0, -f[0]);
         const stride = add(mul(v3(0, 0, 1), st.stride * st.fwd), mul(norm(tang), st.stride * st.turn));
-        const off = mul(stride, sPos * walk * (held ? 1.6 : 1)), up = (held ? 0.5 : st.lift) * lift * walk;
+        const off = mul(stride, sPos * walk * (held ? 1.6 : 1)), up = (held ? 0.5 * SC : st.lift) * lift * walk;
         tgt[g.foot] = add(add(restLocal[g.foot], off), v3(0, up, 0));
         tgt[g.ankle] = add(add(restLocal[g.ankle], mul(off, 0.8)), v3(0, up * 0.9, 0));
         tgt[g.knee] = add(add(restLocal[g.knee], mul(off, 0.35)), v3(0, up * 0.6, 0));
       });
+      if (S.poseHook) S.poseHook(tgt, restLocal); // a game can bend the legs further (emotes: wave, clap, bow...)
       for (const td of T) td.L = len(sub(tgt[td.a], restLocal[td.b]));
     }
     w.on('pre', () => {
@@ -165,7 +170,7 @@
       const legFr = st.pose === 'ball' ? 0.45 : st.tone < 0.5 ? 0.6 : 1;
       for (const i of legParts) w.P[i].frMul = legFr;
       // self-righting: gentle couple, plus a kick-flip hop when stuck on its back
-      if (st.pose === 'stand' && !held && st.air < 0.35 && S.centroid()[1] < 2.2 + st.groundY) {
+      if (st.pose === 'stand' && !held && st.air < 0.35 && S.centroid()[1] < 2.2 * SC + st.groundY) {
         const f = S.frame(), err = sub(v3(0, 1, 0), f.y), g = 6 * st.tone * DT * DT;
         for (let a = 0; a < 3; a++) { w.P[TOP].p[a] += err[a] * g; w.P[BOT].p[a] -= err[a] * g; }
         if (f.y[1] < 0.35 && st.tone > 0.8) st.invT += DT; else st.invT = 0;

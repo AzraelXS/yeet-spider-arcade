@@ -56,6 +56,15 @@
         "vehicles.js",
         "game.js"
       ]
+    },
+    "school.html": {
+      "src": "school",
+      "scripts": [
+        "@arcade-link",
+        "sounds.js",
+        "emotes.js",
+        "game.js"
+      ]
     }
   }
 }
