@@ -210,7 +210,7 @@ YS.loop(dt => {
   pollPad(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
   sp.step(dt, inp);
-  const Fr = sp.drawFrame(), mouth = add(Fr.o, add(mul(Fr.z, 0.62 * T.SIZE * 2), mul(Fr.y, -0.05)));
+  const Fr = sp.drawFrame(), M = YS.spiderShape.MOUTH, mouth = add(Fr.o, add(mul(Fr.z, M[2] * T.SIZE), mul(Fr.y, M[1] * T.SIZE)));
   for (const e of flies.update(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth }, world_t)) {
     caught += e.fly.gold ? 3 : 1; eatT = 0.9; sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
@@ -227,7 +227,7 @@ YS.loop(dt => {
   g.drawAll(scenery);
   for (const s of sdf.strands) g.draw(g.M.hex, seg(s.a, s.b, s.r), web, { e: 0.5 });
   if (sp.line) {
-    const F = sp.drawFrame(), tip = sp.hanging() ? add(F.o, mul(F.z, 1.1 * T.SIZE)) : add(F.o, mul(F.z, -1.6 * T.SIZE)), q = [...sp.line.pts, tip];
+    const q = [...sp.line.pts, ...sp.lineEnd()];
     for (let i = 1; i < q.length; i++) g.draw(g.M.hex, seg(q[i - 1], q[i], 0.03), web, { e: 0.6 });
     g.draw(g.M.ico0, ball(q[0], 0.14), web, { e: 0.6 });
   }

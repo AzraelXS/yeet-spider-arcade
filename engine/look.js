@@ -149,7 +149,8 @@
   const piece = (o, X, Y, Z, s, off) => model(mul(X, s[0]), mul(Y, s[1]), mul(Z, s[2]), add(o, add(add(mul(X, off[0]), mul(Y, off[1])), mul(Z, off[2]))));
   const spun = (f, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return { o: f.o, x: add(mul(f.x, c), mul(f.z, s)), y: f.y, z: add(mul(f.x, -s), mul(f.z, c)) }; };
 
-  const HZ = 0.8, HY = 0.25, HS = 1.55; // top of the head, where hats sit, and how oversized they are (bigger = sillier)
+  // where hats sit: on the flat top of the carapace, just behind the eyes, and how oversized they are (bigger = sillier)
+  const HZ = 0.7, HY = YS.spiderShape.TOP(0.7) - 0.01, HS = 1.7;
   function hat(out, M, F, L, t) {
     const st = L.hat.style; if (st === 'none') return;
     const c = colour(L.hat.col, 0.1, YS.palette.orange, t), W = YS.palette.white, D = YS.palette.dark, sp = { spec: 0.5 };
@@ -198,50 +199,55 @@
 
   function face(out, M, f, L, t, eyeC, eyeE, squint) {
     const F = L.face, c = colour(F.col, 0.3, YS.palette.dark, t), D = YS.palette.dark, W = YS.palette.white;
-    // the four glowing eyes (googly eyes replace the top pair)
-    [[-0.1, 0.12], [0.1, 0.12], [-0.17, 0.0], [0.17, 0.0]].forEach(([x, y], i) => {
-      if (F.googly && i < 2) return;
-      const r = i < 2 ? 0.065 : 0.045;
-      out.push([M.ico0, inFrame(f, [r, r * (1 - 0.7 * squint), 0.04], [x, 0.06 + y, 1.06]), eyeC, { e: eyeE }]);
-    });
+    const { EYES, FACE_Z: Z } = YS.spiderShape, sq = 1 - 0.7 * squint;
+    // the front four: two big glowing headlights (googly eyes replace them) and a smaller pair beside them,
+    // each a dome on the flat face with a little shine
+    for (const [k, [x, y, r]] of [['AME', EYES.AME], ['ALE', EYES.ALE]]) for (const s of [-1, 1]) {
+      if (F.googly && k === 'AME') continue;
+      out.push([M.ico1, inFrame(f, [r, r * sq, r * 0.5], [s * x, y, Z]), eyeC, { e: eyeE }]);
+      if (squint < 0.5) out.push([M.ico0, inFrame(f, [r * 0.22, r * 0.22, 0.02], [s * x - r * 0.38, y + r * 0.38 * sq, Z + r * 0.46]), W, { e: 1 }]);
+    }
     sideEyes(out, M, f, eyeC, eyeE, squint);
+    // white tufts over the big eyes (Phidippus "eyebrows"): they come down when it squints
+    for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.15, 0.035, 0.075], [s * 0.17, 0.43 - 0.06 * squint, Z - 0.06]), W, { spec: 0.2 }]);
     if (F.googly) {
       // pupils fall toward the ground, so they roll around when the spider tumbles
       let dx = -f.x[1], dy = -f.y[1]; const l = Math.hypot(dx, dy);
       if (l > 0.08) { dx /= l; dy /= l; } else { dx = 0; dy = 0; }
-      const wob = Math.sin(t * 11) * 0.006;
+      const wob = Math.sin(t * 11) * 0.006, [x, y] = EYES.AME;
       for (const s of [-1, 1]) {
-        const x = s * 0.1, y = 0.17; // tops level with the top of the head
-        out.push([M.ico1, inFrame(f, [0.095, 0.095, 0.04], [x, y, 1.07]), W, { spec: 0.6 }]);
-        out.push([M.ico1, inFrame(f, [0.05, 0.05, 0.03], [x + dx * 0.04 + wob, y + dy * 0.04, 1.1]), D, { spec: 1 }]);
+        out.push([M.ico1, inFrame(f, [0.145, 0.145, 0.05], [s * x, y, Z + 0.01]), W, { spec: 0.6 }]);
+        out.push([M.ico1, inFrame(f, [0.075, 0.075, 0.035], [s * x + dx * 0.06 + wob, y + dy * 0.06, Z + 0.05]), D, { spec: 1 }]);
       }
     }
     if (F.shades) {
-      for (const s of [-1, 1]) out.push([M.box, inFrame(f, [0.15, 0.09, 0.025], [s * 0.1, 0.14, 1.13]), [0.04, 0.04, 0.06], { spec: 1.4 }]);
-      out.push([M.box, inFrame(f, [0.36, 0.025, 0.025], [0, 0.18, 1.13]), c, { spec: 0.8 }]);
+      const [x, y] = EYES.AME;
+      for (const s of [-1, 1]) out.push([M.box, inFrame(f, [0.26, 0.2, 0.03], [s * x, y, Z + 0.08]), [0.04, 0.04, 0.06], { spec: 1.4 }]);
+      out.push([M.box, inFrame(f, [0.68, 0.035, 0.03], [0, y + 0.085, Z + 0.08]), c, { spec: 0.8 }]);
+      for (const s of [-1, 1]) out.push([M.box, inFrame(f, [0.03, 0.035, 0.2], [s * 0.34, y + 0.085, Z - 0.02]), c, { spec: 0.8 }]); // hinges into the face
     }
     if (F.stache) for (const s of [-1, 1]) {
-      out.push([M.ico1, inFrame(f, [0.1, 0.035, 0.035], [s * 0.075, -0.05, 1.07]), c, { spec: 0.2 }]);
-      out.push([M.ico1, inFrame(f, [0.04, 0.03, 0.03], [s * 0.16, -0.025, 1.06]), c, { spec: 0.2 }]);
+      out.push([M.ico1, inFrame(f, [0.12, 0.045, 0.045], [s * 0.09, -0.01, Z + 0.04]), c, { spec: 0.2 }]);
+      out.push([M.ico1, inFrame(f, [0.05, 0.04, 0.04], [s * 0.2, 0.02, Z + 0.03]), c, { spec: 0.2 }]);
     }
     if (F.bowtie) {
-      // tucked just behind the chelicerae, which hang in front of it
-      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.08, 0.06, 0.03], [s * 0.075, -0.13, 0.93]), c, { spec: 0.5 }]);
-      out.push([M.ico1, inFrame(f, [0.035, 0.035, 0.035], [0, -0.13, 0.95]), shade(c, 0.7), { spec: 0.5 }]);
+      // a chin bow under the face, its wings poking out either side of the chelicerae
+      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.11, 0.08, 0.035], [s * 0.2, -0.32, 0.99]), c, { spec: 0.5 }]);
+      out.push([M.ico1, inFrame(f, [0.045, 0.045, 0.045], [0, -0.32, 1.0]), shade(c, 0.7), { spec: 0.5 }]);
     }
   }
 
-  // the rest of a jumping spider's eight: a small eye on each side of the head, and two on the back corners of the head
-  // looking out and backwards. They glow and squint with the front four.
-  const SIDE_EYE = { x: 0.185, y: 0.1, z: 0.93, r: 0.04 }, BACK_EYE = { x: 0.17, y: 0.2, z: 0.73, r: 0.05 };
+  // the rest of a jumping spider's eight: a tiny eye on each side of the head (PME), and the two big rear ones (PLE)
+  // on the top corners behind them, looking out and backwards. They glow and squint with the front four.
+  const SIDE_EYE = { x: 0.548, y: 0.3, z: 0.84, r: 0.04 }, BACK_EYE = { x: 0.5, y: 0.46, z: 0.5, r: 0.065 };
   function sideEyes(out, M, f, eyeC, eyeE, squint) {
     const sq = 1 - 0.7 * squint, E = SIDE_EYE, B = BACK_EYE;
     for (const s of [-1, 1]) {
       out.push([M.ico0, inFrame(f, [0.03, E.r * sq, E.r], [s * E.x, E.y, E.z]), eyeC, { e: eyeE }]);
-      // tipped out and back so they peek over the shoulders
-      const X = norm(add(mul(f.x, 0.8), mul(f.y, s * 0.6))), Y = norm(add(mul(f.y, 0.8), mul(f.x, -s * 0.6)));
+      // tipped out so they peek over the shoulders
+      const X = norm(add(mul(f.x, 0.7), mul(f.y, s * 0.7))), Y = norm(add(mul(f.y, 0.7), mul(f.x, -s * 0.7)));
       const o = add(f.o, add(add(mul(f.x, s * B.x), mul(f.y, B.y)), mul(f.z, B.z)));
-      out.push([M.ico0, model(mul(X, B.r), mul(Y, B.r * 0.55 * sq + 0.01), mul(f.z, B.r * 0.9), o), eyeC, { e: eyeE }]);
+      out.push([M.ico1, model(mul(X, B.r * 0.5), mul(Y, B.r * sq), mul(f.z, B.r), o), eyeC, { e: eyeE }]);
     }
   }
 
@@ -287,13 +293,15 @@
     return true;
   }
 
-  // chelicerae ("chels"): two ice-cream cones hanging under the eyes, scoop on top, fang tip pointing down and
-  // a little inward. They default to the stripe colour and swing apart while the spider is eating (opts.fang 0..1).
+  // chelicerae ("chels"): two fat ice-cream cones hanging under the face, scoop on top, fang tip pointing down and a
+  // little inward. Like a real Phidippus they come in shiny green by default; they swing apart and forward while the
+  // spider is eating (opts.fang 0..1).
+  const CHEL_DEF = '#2fd08a.pearl';
   function chels(out, M, f, L, t, accent, fang) {
-    const c = colour(L.chels, 0.6, accent, t), hi = keep(c, c.map(v => Math.min(1, v * 1.2 + 0.08))), sp = { spec: 0.7 };
+    const c = colour(L.chels || CHEL_DEF, 0.6, accent, t), hi = keep(c, c.map(v => Math.min(1, v * 1.2 + 0.08))), sp = { spec: 0.7 };
     const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
     for (const s of [-1, 1]) {
-      const B = at([s * CHEL.x, CHEL.y, CHEL.z]), T = at([s * (CHEL.tx + 0.07 * fang), CHEL.ty, CHEL.tz + 0.05 * fang]);
+      const B = at([s * CHEL.x, CHEL.y, CHEL.z]), T = at([s * (CHEL.tx + 0.08 * fang), CHEL.ty + 0.12 * fang, CHEL.tz + 0.14 * fang]);
       const Y = norm(sub(T, B)), X = norm(cross(Y, f.z)), Z = cross(X, Y), Lc = len(sub(T, B));
       out.push([M.cone, piece(lerp(B, T, 0.5), X, Y, Z, [CHEL.r, Lc, CHEL.r], [0, 0, 0]), shade(c, 0.82), sp]); // the cone, apex = fang tip
       out.push([M.ico1, piece(B, X, Y, Z, [CHEL.r * 1.25, CHEL.r * 1.05, CHEL.r * 1.25], [0, -CHEL.r * 0.35, 0]), hi, sp]); // the scoop
@@ -314,20 +322,35 @@
       if (walking) { const u = t * Math.PI * 2 * st.gaitFreq + (s > 0 ? 0 : Math.PI); reach += 0.07 * Math.sin(u); lift += 0.05 * Math.max(0, Math.cos(u)); }
       if (flail) { lift += 0.09 * Math.sin(t * 19 + ph * 1.7); reach += 0.05 * Math.sin(t * 13 + ph); }
       lift -= 0.12 * droop; reach -= 0.05 * droop;
-      const B = at([s * 0.165, -0.07, 0.99]);
-      const K = at([s * (0.27 - 0.03 * fang), 0.05 + lift * 0.6 + 0.07 * fang, 1.17 + reach * 0.5 + 0.06 * fang]);
-      const T = at([s * (0.24 - 0.13 * fang), -0.18 + lift + 0.17 * fang, 1.3 + reach + 0.15 * fang]); // fang out: hug the snack
-      out.push([M.hex, seg(B, K, 0.04), c1, { spec: 0.8 }]);
-      out.push([M.ico0, ball(K, 0.05), J, { spec: 1 }]);
-      out.push([M.hex, seg(K, T, 0.035), c1, { spec: 0.8 }]);
-      out.push([M.ico1, ball(T, 0.07), c2, { spec: 0.7 }]); // the bulb
+      const B = at([s * 0.29, -0.2, 0.98]);
+      const K = at([s * (0.38 - 0.04 * fang), -0.02 + lift * 0.6 + 0.06 * fang, 1.19 + reach * 0.5 + 0.08 * fang]);
+      const T = at([s * (0.33 - 0.15 * fang), -0.34 + lift + 0.18 * fang, 1.35 + reach + 0.2 * fang]); // fang out: hug the snack
+      out.push([M.hex, seg(B, K, 0.055), c1, { spec: 0.8 }]);
+      out.push([M.ico0, ball(K, 0.065), J, { spec: 1 }]);
+      out.push([M.hex, seg(K, T, 0.05), c1, { spec: 0.8 }]);
+      out.push([M.ico1, ball(T, 0.09), c2, { spec: 0.7 }]); // the bulb
     }
   }
-  const CHEL = { x: 0.085, y: -0.05, z: 1.0, tx: 0.065, ty: -0.24, tz: 1.05, r: 0.065 };
+  const CHEL = { x: 0.12, y: -0.17, z: 1.02, tx: 0.085, ty: -0.5, tz: 1.1, r: 0.1 };
 
   // stocky legs: segment radii (upper, middle, lower), joint ball radii (knee, ankle, foot), and a thickness per leg
   // pair from front to back; the front pair is the beefiest, like a jumping spider's
   const LEG_R = [0.12, 0.1, 0.075], LEG_J = [0.13, 0.11, 0.1], LEG_TH = [1.2, 1, 0.95, 1];
+
+  // the two body parts: the boxy carapace (body colour, dark face, a plate-coloured band round its lower edge) and the
+  // oval abdomen (body colour, with a plate-coloured saddle on top, a white band across its front and spots that
+  // stand out from the saddle: dark on a light saddle, white on a dark one)
+  function body(out, g, f, L, t, metal, accent, bodySp) {
+    const P = YS.palette, M = YS.spiderMeshes(g), S = YS.spiderShape;
+    // each item gets its own matrix: a scaled spider's items are shrunk in place afterwards
+    const id = () => inFrame(f, [1, 1, 1], [0, 0, 0]), ab = () => inFrame(f, S.ABDO.s, S.ABDO.c);
+    out.push([M.cara, id(), metal, { spec: bodySp }]);
+    out.push([M.caraFace, id(), P.dark, { spec: 0.8 }]);
+    out.push([M.caraBand, id(), accent, { spec: 0.6 }]);
+    const lum = 0.3 * accent[0] + 0.59 * accent[1] + 0.11 * accent[2];
+    out.push([M.abBase, ab(), metal, { spec: bodySp }], [M.abSaddle, ab(), accent, { spec: 0.5 }]);
+    out.push([M.abSpots, ab(), lum > 0.42 ? P.dark : P.white, { spec: 0.3 }], [M.abBand, ab(), P.white, { spec: 0.2 }]);
+  }
 
   // ---- the dressed spider: drop-in replacement for the engine's YS.spiderParts ----
   // opts as before (metal, accent, eye, eyeGlow, squint, fang) plus look: an outfit to draw instead of the saved one.
@@ -348,13 +371,7 @@
     const metal = opts.metal || colour(L.body, 0, P.metal, t), accent = opts.accent || colour(L.plate, 0.5, P.orange, t);
     const eyeC = opts.eye && opts.eye !== P.eye ? opts.eye : colour(L.eyes, 0.25, P.eye, t);
     const eyeE = opts.eyeGlow ?? (0.25 + 0.75 * spider.st.tone), bodySp = L.body ? 0.7 : 1;
-    out.push([M.ico1, inFrame(f, [0.62, 0.3, 0.74], [0, 0.02, 0.05]), metal, { spec: bodySp }]);   // thorax
-    out.push([M.oct, inFrame(f, [0.5, 0.1, 0.62], [0, 0.29, 0.05]), accent, { spec: 0.6 }]);  // armour plate
-    out.push([M.oct, inFrame(f, [0.34, 0.06, 0.44], [0, 0.36, 0.03]), accent, { spec: 0.6 }]); // its raised middle, so it reads as domed
-    out.push([M.ico1, inFrame(f, [0.52, 0.42, 0.66], [0, 0.16, -1.02]), metal, { spec: bodySp }]); // abdomen
-    out.push([M.box, inFrame(f, [0.62, 0.1, 0.22], [0, 0.5, -1.0]), accent, { spec: 0.5 }]);  // stripe
-    out.push([M.box, inFrame(f, [0.4, 0.07, 0.22], [0, 0.57, -1.0]), accent, { spec: 0.5 }]);   // stripe's raised middle: covers the abdomen's crown and reads as a curve
-    out.push([M.box, inFrame(f, [0.36, 0.32, 0.34], [0, 0.1, 0.88]), P.dark, { spec: 0.8 }]); // head: tall enough to hold its eyes
+    body(out, g, f, L, t, metal, accent, bodySp);
     face(out, M, f, L, t, eyeC, eyeE, opts.squint || 0);
     chels(out, M, f, L, t, accent, opts.fang || 0);
     palps(out, M, f, L, t, metal, accent, spider, opts.fang || 0);

@@ -1,26 +1,107 @@
-// YS engine · spider view: the robot spider's look, built on its (interpolated) particle positions.
-// Returns draw items; games can recolour via opts and add accessories in the body frame.
+// YS engine · spider view: the robot spider's body shape, and its plain look (look.js replaces the look with the
+// dressed spider, but builds on the same shape). Modelled on a jumping spider (Phidippus audax): two body parts, a
+// big boxy cephalothorax ("carapace": the eyes sit on its flat front face, the legs, palps and chelicerae hang off it)
+// and an oval abdomen behind. Draw items are built on the (interpolated) particle positions, in the body frame
+// (x = right, y = up, z = forward, origin between the TOP and BOT particles).
 (function (YS) {
-  const { inFrame, seg, ball } = YS.math;
+  const { inFrame, seg, ball, add, mul } = YS.math;
+
+  // The carapace is lofted through these stations, front to back: [z, half width, top y, bottom y]. Tall and
+  // square at the face, flat over the eyes, a little dip behind them (the fovea), then sloping down to the waist.
+  const CARA = [
+    [1.07, 0.46, 0.42, -0.2],
+    [1.0, 0.52, 0.5, -0.25],
+    [0.62, 0.57, 0.54, -0.28],
+    [0.3, 0.6, 0.5, -0.29],
+    [0.02, 0.6, 0.46, -0.29],
+    [-0.3, 0.53, 0.3, -0.26],
+    [-0.56, 0.42, 0.15, -0.2],
+    [-0.68, 0.3, 0.05, -0.13],
+  ];
+  // where things sit on it (body frame), shared with look.js and the games
+  const FACE_Z = CARA[0][0];                                     // the flat front face, where the eyes are
+  const TOP = (z) => {                                           // the carapace's top height at z (along the middle)
+    for (let i = 1; i < CARA.length; i++) if (z >= CARA[i][0]) { const a = CARA[i - 1], b = CARA[i], t = (z - b[0]) / (a[0] - b[0]); return b[2] + (a[2] - b[2]) * t; }
+    return CARA[CARA.length - 1][2];
+  };
+  const ABDO = { c: [0, 0.14, -1.13], s: [0.56, 0.44, 0.66] };    // abdomen: centre and radii
+  // the eyes: AME = the two big headlights, ALE = the smaller pair beside them (all on the face, [x, y, r])
+  const EYES = { AME: [0.155, 0.15, 0.13], ALE: [0.355, 0.2, 0.072] };
+  YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, 1.24] };
+
+  // chamfered rectangle cross-section; a little hand-carved wonk (mirror symmetric) so it reads as sculpted, not boxed
+  function ring(st, out = 0, onlyBelow = null) {
+    let [z, w, top, bot] = st;
+    if (onlyBelow !== null) top = Math.min(top, bot + onlyBelow);
+    w += out; top += out * (onlyBelow === null ? 1 : 0); bot -= out;
+    const ct = Math.min(0.15, (top - bot) * 0.32), cb = Math.min(0.1, (top - bot) * 0.25);
+    const wob = (k, a) => a * (1 + 0.035 * Math.sin(z * 7.3 + k * 2.1));
+    return [
+      [wob(0, w - ct), top, z], [w, wob(1, top - ct), z], [w, bot + cb, z], [wob(2, w - cb), bot, z],
+      [-wob(2, w - cb), bot, z], [-w, bot + cb, z], [-w, wob(1, top - ct), z], [-wob(0, w - ct), top, z],
+    ];
+  }
+  // a closed loft through rings; the front cap is returned separately (the face gets its own paint).
+  // only: which faces round the ring to keep (k = from ring point k to k + 1), all by default
+  function loft(rings, only = null) {
+    const sides = [], cap = (r, c) => r.map((p, k) => [c, p, r[(k + 1) % r.length]]);
+    const mid = r => r.reduce((a, p) => add(a, mul(p, 1 / r.length)), [0, 0, 0]);
+    for (let i = 0; i + 1 < rings.length; i++) {
+      const a = rings[i], b = rings[i + 1], n = a.length;
+      for (let k = 0; k < n; k++) { if (only && !only.includes(k)) continue; const k2 = (k + 1) % n; sides.push([a[k], a[k2], b[k2]], [a[k], b[k2], b[k]]); }
+    }
+    const last = rings[rings.length - 1];
+    sides.push(...cap(last, mid(last)));
+    return { sides, front: cap(rings[0], mid(rings[0])) };
+  }
+  // The abdomen: one egg (unit size, front = +z, narrower toward the waist) cut into paint regions along its own
+  // triangles, so the colours meet cleanly: a white band across the front, a saddle on top, and on the saddle the
+  // spots of a Phidippus (a big one in the middle, pairs behind it), everything else the body colour.
+  const SPOTS = [[0, 0.12, 0.34], [0.44, -0.36, 0.2], [-0.44, -0.36, 0.2], [0.27, -0.72, 0.15], [-0.27, -0.72, 0.15]]; // [x, z, size] seen from above
+  function abdomen() {
+    const NR = 16, NS = 24, V = (i, j) => {
+      const th = i / NR * Math.PI, ph = j / NS * Math.PI * 2, z = Math.cos(th), r = Math.sin(th);
+      return [r * Math.cos(ph) * (1 - 0.1 * z), r * Math.sin(ph) * (1 - 0.06 * z), z];
+    };
+    const spots = SPOTS.map(([x, z, s]) => [YS.math.norm([x, Math.sqrt(Math.max(0, 1 - x * x - z * z)), z]), s]);
+    const R = { base: [], saddle: [], band: [], spots: [] }, region = c => {
+      const n = YS.math.norm(c);
+      if (n[2] > 0.74) return 'band';
+      if (n[1] > 0.3) return spots.some(([d, s]) => YS.math.len(YS.math.sub(n, d)) < s) ? 'spots' : 'saddle';
+      return 'base';
+    };
+    for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) {
+      const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1);
+      for (const t of i === 0 ? [[a, b, c]] : i === NR - 1 ? [[a, b, d]] : [[a, b, c], [a, c, d]]) R[region(add(add(t[0], t[1]), t[2]))].push(t);
+    }
+    return R;
+  }
+  // meshes built once per renderer: carapace (sides, top, back), its face, a band around its lower edge, the abdomen's regions
+  YS.spiderMeshes = g => g.M.cara ? g.M : Object.assign(g.M, (() => {
+    // the band keeps only its outer walls (and end strips), so the underside stays body colour
+    const body = loft(CARA.map(s => ring(s))), band = loft(CARA.map(s => ring(s, 0.022, 0.13)), [1, 2, 4, 5]), ab = abdomen();
+    return {
+      cara: g.mesh(body.sides), caraFace: g.mesh(body.front), caraBand: g.mesh([...band.sides, ...band.front]),
+      abBase: g.mesh(ab.base), abSaddle: g.mesh(ab.saddle), abBand: g.mesh(ab.band), abSpots: g.mesh(ab.spots),
+    };
+  })());
+
+  // ---- the plain robot look (used only when look.js is not loaded) ----
   YS.spiderParts = (g, spider, R, opts = {}) => {
-    const P = YS.palette, f = spider.frameOf(R), M = g.M, out = [];
+    const P = YS.palette, f = spider.frameOf(R), M = YS.spiderMeshes(g), out = [];
     const metal = opts.metal || P.metal, accent = opts.accent || P.orange;
     const eyeC = opts.eye || P.eye, eyeE = opts.eyeGlow ?? (0.25 + 0.75 * spider.st.tone);
-    out.push([M.ico1, inFrame(f, [0.62, 0.3, 0.74], [0, 0.02, 0.05]), metal, { spec: 1 }]);   // thorax
-    out.push([M.oct, inFrame(f, [0.5, 0.1, 0.62], [0, 0.29, 0.05]), accent, { spec: 0.6 }]);  // armour plate
-    out.push([M.oct, inFrame(f, [0.34, 0.06, 0.44], [0, 0.36, 0.03]), accent, { spec: 0.6 }]); // its raised middle, so it reads as domed
-    out.push([M.ico1, inFrame(f, [0.52, 0.42, 0.66], [0, 0.16, -1.02]), metal, { spec: 1 }]); // abdomen
-    out.push([M.box, inFrame(f, [0.62, 0.1, 0.22], [0, 0.5, -1.0]), accent, { spec: 0.5 }]);  // stripe
-    out.push([M.box, inFrame(f, [0.4, 0.07, 0.22], [0, 0.57, -1.0]), accent, { spec: 0.5 }]);   // stripe's raised middle: covers the abdomen's crown and reads as a curve
-    out.push([M.box, inFrame(f, [0.36, 0.32, 0.34], [0, 0.1, 0.88]), P.dark, { spec: 0.8 }]); // head: tall enough to hold its eyes
-    const squint = opts.squint || 0; // 0 open .. 1 slits (angry/happy squint)
-    [[-0.1, 0.12], [0.1, 0.12], [-0.17, 0.0], [0.17, 0.0]].forEach(([x, y], i) => {
-      const r = i < 2 ? 0.065 : 0.045;
-      out.push([M.ico0, inFrame(f, [r, r * (1 - 0.7 * squint), 0.04], [x, 0.06 + y, 1.06]), eyeC, { e: eyeE }]);
-    });
-    if (opts.fang) { // feeding spike: 0 retracted .. 1 fully out
-      const a = opts.fang, base = YS.math.add(f.o, YS.math.add(YS.math.mul(f.z, 1.02), YS.math.mul(f.y, -0.1)));
-      const tip = YS.math.add(base, YS.math.add(YS.math.mul(f.z, 0.15 + 0.55 * a), YS.math.mul(f.y, -0.05 * a)));
+    out.push([M.cara, inFrame(f, [1, 1, 1], [0, 0, 0]), metal, { spec: 1 }]);
+    out.push([M.caraFace, inFrame(f, [1, 1, 1], [0, 0, 0]), P.dark, { spec: 0.8 }]);
+    out.push([M.caraBand, inFrame(f, [1, 1, 1], [0, 0, 0]), accent, { spec: 0.6 }]);
+    const ab = () => inFrame(f, ABDO.s, ABDO.c);
+    out.push([M.abBase, ab(), metal, { spec: 1 }], [M.abSaddle, ab(), accent, { spec: 0.6 }], [M.abSpots, ab(), P.dark, { spec: 0.6 }], [M.abBand, ab(), P.white, { spec: 0.3 }]);
+    const squint = opts.squint || 0;
+    for (const [x, y, r] of [EYES.AME, EYES.ALE]) for (const s of [-1, 1])
+      out.push([M.ico1, inFrame(f, [r, r * (1 - 0.7 * squint), r * 0.45], [s * x, y, FACE_Z]), eyeC, { e: eyeE }]);
+    if (opts.fang) {
+      const a = opts.fang, base = add(f.o, add(mul(f.z, 1.05), mul(f.y, -0.3)));
+      const tip = add(base, add(mul(f.z, 0.15 + 0.55 * a), mul(f.y, -0.05 * a)));
       out.push([M.hex, seg(base, tip, 0.035), P.joint, { spec: 1 }]);
     }
     for (const L of spider.legs) {

@@ -185,6 +185,8 @@
 
     // ---- legs: only for show. Feet stay planted and step when the body leaves them behind ----
     const FOOT = 0.08 * SIZE; // foot ball radius: feet rest this far off the surface
+    // the line's points on the body (body frame, full-size units): front feet's grip above the head, under the belly, spinnerets
+    const GRIP = [0, 0.05, 1.62], BELLY = [0, -0.4, 0.3], SPINNERETS = [0, -0.12, -1.74];
     const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
     function stepFeet(dt) {
       const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
@@ -193,7 +195,7 @@
         const ft = feet[l], base = rest[g.foot];
         if (C.state === 'air') { // tucked in flight; gripping the line when hanging
           let loc = [base[0] * 0.8, base[1] * 1.2 + 0.1 * SIZE * Math.sin(C.airT * 9 + l), base[2] * 0.9 - (g.k < 2 ? 0 : 0.15 * SIZE)];
-          if (C.hanging()) loc = g.k === 0 ? [g.side * 0.12 * SIZE, (1.15 + 0.12 * g.side * Math.sin(C.airT * 6)) * SIZE, 0.75 * SIZE] : [base[0] * 0.6, -0.75 * SIZE, base[2] * 0.8];
+          if (C.hanging()) loc = g.k === 0 ? [g.side * 0.07 * SIZE, GRIP[1] * SIZE, (GRIP[2] - 0.08 + 0.12 * g.side * Math.sin(C.airT * 6)) * SIZE] : [base[0] * 0.6, -0.75 * SIZE, base[2] * 0.8];
           ft.p = lerp(ft.p, toWorld(F, loc), damp(22, dt)); ft.t = 1; ft.from = null; ft.n = C.up;
           return;
         }
@@ -216,6 +218,13 @@
       return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
     }
     C.drawFrame = drawFrame;
+    // where the line meets the spider, as points after the line's last fixed point: it leaves from the spinnerets at
+    // the tip of the abdomen; hanging, the front feet hold it above the head (hand over hand) and the dragline runs
+    // from there down under the belly to the spinnerets
+    C.lineEnd = () => {
+      const F = drawFrame(), at = l => toWorld(F, mul(l, SIZE));
+      return C.hanging() ? [at(GRIP), at(BELLY), at(SPINNERETS)] : [at(SPINNERETS)];
+    };
     // joint positions, indexed like a YS.Spider's particles
     C.pose = () => {
       const F = drawFrame(), R = [];

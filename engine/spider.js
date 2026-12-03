@@ -132,8 +132,8 @@
     S.goTo = (x, z, onArrive, r = 0.7) => { st.target = { x, z, r, onArrive }; st.walk = true; };
     // face a point (null to stop); it turns on the spot and stands still once facing it
     S.lookAt = p => { st.look = p ? p.slice() : null; if (!p) { st.walk = false; st.fwd = 1; st.turn = 0; } };
-    // where food goes: just in front of the head
-    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.18 * SC), mul(f.y, 0.02 * SC))); };
+    // where food goes: just in front of the chelicerae, under the face
+    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.24 * SC), mul(f.y, -0.22 * SC))); };
     S.yeet = () => {
       const spin = (Math.random() - 0.5) * 8;
       S.launch([(Math.random() - 0.5) * 6, 16 + Math.random() * 6, (Math.random() - 0.5) * 6], [0, spin, 0]);
