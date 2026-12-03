@@ -41,7 +41,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
 | school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
-| climb.html | games/climb | Fly hunt: walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly |
+| climb.html | games/climb | Fly hunt: walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble) |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow

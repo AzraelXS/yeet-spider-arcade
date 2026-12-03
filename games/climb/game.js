@@ -74,13 +74,44 @@ YS.Pointers(canvas, {
 const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => { charge = -1; }); } };
 btn('leap', aimDown, aimUp); btn('snd', () => toggleSound()); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
 
+// ---- game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
+// X or RB glues a web, B or LB snips, LT sneaks, View resets, Menu mutes. Xbox pads report the 'standard' layout in
+// Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5) is handled too.
+const pad = { move: [0, 0], sneak: false, held: {}, on: false };
+const dead = (x, y, d = 0.16) => { const l = Math.hypot(x, y); if (l < d) return [0, 0]; const k = Math.min(1, (l - d) / (1 - d)) / l; return [x * k, y * k]; };
+function pollPad(dt) {
+  const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(p => p && p.connected);
+  if (!gp) { pad.move = [0, 0]; pad.sneak = false; pad.on = false; return; }
+  pad.on = true; pad.gp = gp;
+  const std = gp.mapping === 'standard', ax = i => gp.axes[i] || 0, bt = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+  const trig = (b, a) => std ? (gp.buttons[b] ? gp.buttons[b].value : 0) : (ax(a) + 1) / 2;
+  const LT = trig(6, 2), RT = trig(7, 5), L = dead(ax(0), ax(1)), R = dead(ax(std ? 2 : 3), ax(std ? 3 : 4), 0.14);
+  pad.move = [L[0], -L[1]];
+  const lm = Math.hypot(L[0], L[1]);
+  pad.sneak = LT > 0.35 || lm > 0 && lm < 0.55;
+  const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed
+  if (rl > 0) lookBy(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
+  const now = {
+    leap: bt(0) || RT > 0.5, glue: bt(2) || bt(5), snip: bt(1) || bt(4),
+    reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7),
+  };
+  const press = k => now[k] && !pad.held[k], release = k => !now[k] && pad.held[k];
+  if (press('leap')) aimDown(); if (release('leap')) aimUp();
+  if (press('glue')) glue(); if (press('snip')) cutLine(); if (press('reset')) reset(); if (press('sound')) toggleSound();
+  pad.held = now;
+}
+// a little rumble, where the pad and browser support it
+const rumble = (strong, weak, ms) => { const a = pad.gp && pad.gp.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); };
+addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim, let go to leap. X webs, B snips, LT sneaks.'; });
+addEventListener('gamepaddisconnected', () => YS.ui.toast('Controller gone', 1200));
+
 const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
 function input() {
-  const ax = clamp(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + stickV[0], -1, 1), ay = clamp(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + stickV[1], -1, 1);
+  const ax = clamp(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + stickV[0] + pad.move[0], -1, 1), ay = clamp(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + stickV[1] + pad.move[1], -1, 1);
   const h = turn(view.up, sp.n, view.h)(view.h), right = cross(h, sp.n);   // "ahead" carried onto the surface underfoot
   let move = add(mul(h, ay), mul(right, ax)); const l = len(move); if (l > 1) move = mul(move, 1 / l);
   const sneakKey = keys.has('ShiftLeft') || keys.has('ShiftRight'), stickL = Math.hypot(stickV[0], stickV[1]);
-  return { move: charge >= 0 || sneakKey ? mul(move, 0.3) : move, sneak: sneakKey || stickL > 0 && stickL < 0.55, reel: ay, swing: mul(cross(view.h, view.up), ax) };
+  return { move: charge >= 0 || sneakKey ? mul(move, 0.3) : move, sneak: sneakKey || pad.sneak || stickL > 0 && stickL < 0.55, reel: ay, swing: mul(cross(view.h, view.up), ax) };
 }
 
 function hud() {
@@ -164,16 +195,17 @@ $('snd').setAttribute('aria-pressed', String(sfx.on));
 YS.loop(dt => {
   if (charge >= 0) { charge += dt; if (sp.state !== 'stick') charge = -1; }
   if (charge >= 0) sp.face(viewFwd(), 8, dt);
+  pollPad(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
   sp.step(dt, inp);
   const Fr = sp.drawFrame(), mouth = add(Fr.o, add(mul(Fr.z, 0.62 * T.SIZE * 2), mul(Fr.y, -0.05)));
   for (const e of flies.update(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth }, world_t)) {
-    caught += e.fly.gold ? 3 : 1; eatT = 0.9; sfx.crunch();
+    caught += e.fly.gold ? 3 : 1; eatT = 0.9; sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
   }
   eatT = Math.max(0, eatT - dt); world_t += dt;
-  if (sp.caught) { sp.caught = false; YS.ui.toast('The line caught you', 1000); }
-  if (sp.hit > 20) { cam.shake(0.25, 0.6); YS.ui.toast('Thud', 700); }
+  if (sp.caught) { sp.caught = false; YS.ui.toast('The line caught you', 1000); rumble(0.5, 0.2, 150); }
+  if (sp.hit > 20) { cam.shake(0.25, 0.6); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
   sp.hit = 0;
   moveCamera(dt);
   const parts = YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 });
@@ -202,5 +234,5 @@ YS.loop(dt => {
   hud();
 });
 if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line.';
-YS.climbGame = { sp, sdf, view, cam, keys, reset, flies, caught: () => caught };
+YS.climbGame = { pad, sp, sdf, view, cam, keys, reset, flies, caught: () => caught };
 }
