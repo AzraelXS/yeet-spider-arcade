@@ -1,0 +1,240 @@
+// climb · climber: a spider that sticks to anything. Sticking is a state, not a force:
+//   'stick'  no gravity; the body is put back at its riding height above the surface every substep, up = surface normal
+//   'air'    thrown by a leap, falling, or (line.taut) hanging and swinging on its safety line
+// It borrows YS.Spider's build (in a world that is never stepped) so YS.spiderParts draws it dressed as usual.
+(function (YS) {
+  const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp } = YS.math;
+  const SIZE = 0.5; // the spider's size against the kitchen (1 = the arcade spider); its build, gait and reach follow
+  const T = YS.CLIMB = {
+    SIZE, RIDE: 0.68 * SIZE, SPEED: 5.5, ACCEL: 12, GRAV: 22, DT: 1 / 120, MAXV: 45,
+    LEAP_MIN: 9, LEAP_MAX: 26, CHARGE: 0.9,         // leap speed and seconds to full power
+    LINE: 34, CATCH: 3, REEL: 5, SWING: 9,          // line length, fall below take-off before it catches, climb speed, swing push
+    STRANDS: 24,
+  };
+  // rotate v about unit axis a
+  const rot = (v, a, t) => { const c = Math.cos(t), s = Math.sin(t); return add(add(mul(v, c), mul(cross(a, v), s)), mul(a, dot(a, v) * (1 - c))); };
+  // the rotation carrying direction a to b, as a function on vectors; `axis` is used when they are opposite
+  function turn(a, b, axis, part = 1) {
+    const x = cross(a, b), s = len(x), c = dot(a, b);
+    if (s < 1e-6 && c > 0) return v => v;
+    const ax = s > 0.02 || c > 0 ? mul(x, 1 / (s || 1)) : norm(sub(axis, mul(a, dot(axis, a))));
+    const t = Math.atan2(s, c) * part;
+    return v => rot(v, ax, t);
+  }
+  const flat = (v, n) => sub(v, mul(n, dot(v, n)));
+  YS.climbMath = { rot, turn, flat };
+
+  YS.Climber = function (sdf) {
+    const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
+    const C = { rig, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
+    const lens = legs.map(g => [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].map(([a, b]) => len(sub(rest[a], rest[b]))));
+    const feet = legs.map(() => ({ p: [0, 0, 0], n: [0, 1, 0], from: null, t: 1 }));
+    let acc = 0, landT = 0;
+
+    const frame = () => { const z = norm(flat(C.f, C.up)), y = C.up; return { o: C.p, x: cross(y, z), y, z }; };
+    const toWorld = (F, l) => add(F.o, add(add(mul(F.x, l[0]), mul(F.y, l[1])), mul(F.z, l[2])));
+    C.frame = frame;
+    C.contact = () => add(sdf.onSurface(C.p).p, mul(C.n, 0.05 * SIZE));
+
+    // put the body at riding height above the (rounded) surface
+    function settle(p) {
+      let e;
+      for (let i = 0; i < 5; i++) { e = sdf.smooth(p); const err = e.d - T.RIDE; if (Math.abs(err) < 1e-3) break; p = sub(p, mul(e.n, clamp(err / e.gl, -0.5, 0.5))); }
+      e = sdf.smooth(p);
+      return { p, n: e.n, off: Math.abs(e.d - T.RIDE) };
+    }
+    C.place = (p, f = [0, 0, 1]) => {
+      const s = settle(p);
+      C.p = s.p; C.n = C.up = s.n; C.f = norm(flat(f, s.n)); C.v = [0, 0, 0]; C.state = 'stick'; C.airT = 0; C.land = null; C.hit = C.squash = 0;
+      C.line = null;
+      const F = frame();
+      legs.forEach((g, l) => { const s2 = sdf.onSurface(toWorld(F, rest[g.foot]), FOOT); feet[l] = { p: s2.p, n: s2.n, from: null, t: 1 }; });
+    };
+
+    // ---- the safety line: anchor, then any corners it is bent around, then the spider ----
+    const fixedLen = () => { const q = C.line.pts; let s = 0; for (let i = 1; i < q.length; i++) s += len(sub(q[i], q[i - 1])); return s; };
+    const tail = () => C.line.pts[C.line.pts.length - 1];
+    C.lineLen = () => C.line ? fixedLen() + len(sub(C.p, tail())) : 0;
+    function wrap() {
+      const q = C.line.pts;
+      if (q.length > 1 && !sdf.cut(q[q.length - 2], C.p)) q.pop();
+      const at = sdf.cut(tail(), C.p);
+      if (at && q.length < 10) {
+        const s = sdf.solid(at), bend = add(at, mul(s.n, 0.06 - s.d));
+        if (len(sub(bend, tail())) > 0.1) q.push(bend);
+      }
+    }
+    // glue: start a line here, or (with a line out) fix its end here, leaving a strand to walk on
+    C.glue = () => {
+      if (C.state === 'air') { if (C.line && !C.line.taut) { C.line.taut = true; C.line.L = C.lineLen(); return 'clamp'; } return null; }
+      const at = C.contact();
+      if (!C.line) { C.line = { pts: [at], taut: false, L: T.LINE }; return 'anchor'; }
+      const q = [...C.line.pts, at];
+      C.line = null;
+      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4) sdf.strands.push({ type: 'cap', a: q[i - 1], b: q[i], r: 0.05 });
+      while (sdf.strands.length > T.STRANDS) sdf.strands.shift();
+      return 'strand';
+    };
+    C.cut = () => { const had = !!C.line; C.line = null; return had; };
+    // the placed strand closest to the spider, if one is within reach
+    C.nearStrand = () => {
+      let best = null, bd = T.RIDE + 0.9 * SIZE;
+      for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(C.p, s.a), ab) / dot(ab, ab), 0, 1), d = len(sub(C.p, add(s.a, mul(ab, t)))); if (d < bd) { bd = d; best = s; } }
+      return best;
+    };
+    // snip: the line being trailed, else the nearest strand (anything standing on it drops)
+    C.snip = () => {
+      if (C.line) { const hung = C.hanging(); C.line = null; if (hung) C.leap(C.v); return 'line'; }
+      const s = C.nearStrand(); if (!s) return null;
+      sdf.strands.splice(sdf.strands.indexOf(s), 1);
+      return 'strand';
+    };
+
+    // ---- leaping ----
+    C.leapV = (dir, power) => { // dir is tilted off the surface so a leap never digs in
+      let d = norm(add(dir, mul(C.n, 0.55)));
+      const off = dot(d, C.n); if (off < 0.2) d = norm(add(d, mul(C.n, 0.2 - off)));
+      return mul(d, T.LEAP_MIN + (T.LEAP_MAX - T.LEAP_MIN) * power);
+    };
+    C.leap = v => { C.state = 'air'; C.v = v.slice(); C.airT = 0; C.y0 = C.p[1]; C.f = len(flat(v, C.up)) > 0.5 ? norm(flat(v, C.up)) : C.f; landT = 0; C.land = null; };
+    const touching = (e, v, t) => e.d < T.RIDE + 0.03 && (dot(v, e.n) < 0.5 && t > 0.15 || dot(v, e.n) < -1);
+    // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}
+    C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5) => {
+      const pts = [p], dt = 1 / 60, li = C.line, room = li ? T.LINE - fixedLen() : 0;
+      for (let t = dt; t < secs; t += dt) {
+        v = add(v, [0, -T.GRAV * dt, 0]); p = add(p, mul(v, dt)); pts.push(p);
+        const e = sdf.smooth(p);
+        if (touching(e, v, airT + t)) return { pts, end: p, n: e.n, t, kind: 'land' };
+        if (li && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, tail())) > room)) return { pts, end: p, n: [0, 1, 0], t, kind: 'catch' };
+      }
+      return { pts, end: p, n: [0, 1, 0], t: secs, kind: 'none' };
+    };
+
+    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector} ----
+    function stick(dt, inp) {
+      const want = mul(flat(inp.move, C.n), T.SPEED);
+      C.v = lerp(flat(C.v, C.n), want, damp(T.ACCEL, dt));
+      const before = C.p, s = settle(add(C.p, mul(C.v, dt)));
+      if (s.off > 0.4 * SIZE) { C.leap([0, 0, 0]); return; } // what it stood on is gone
+      const q = turn(C.n, s.n, C.f);
+      C.full = false;
+      if (C.line) {
+        const was = C.lineLen(); C.p = s.p;
+        if (C.lineLen() > T.LINE && C.lineLen() > was) { C.p = before; C.v = [0, 0, 0]; C.full = true; return; }
+      }
+      C.p = s.p; C.n = s.n; C.v = q(C.v);
+      if (len(inp.move) > 0.05) face(C.v, 10, dt);
+    }
+    function face(dir, rate, dt) {
+      const d = flat(dir, C.up); if (len(d) < 0.1) return;
+      const z = norm(flat(C.f, C.up)), nd = norm(d), a = Math.atan2(dot(cross(z, nd), C.up), dot(z, nd));
+      C.f = rot(z, C.up, a * damp(rate, dt));
+    }
+    C.face = face;
+    function air(dt, inp) {
+      const li = C.line;
+      C.airT += dt;
+      C.v[1] -= T.GRAV * dt;
+      if (li && !li.taut && (C.p[1] < C.y0 - T.CATCH && C.v[1] < 0 || C.lineLen() >= T.LINE)) { li.taut = true; li.L = Math.min(T.LINE, C.lineLen()); C.caught = true; }
+      if (li && li.taut) {
+        li.L = clamp(li.L - inp.reel * T.REEL * dt, fixedLen() + 0.3, T.LINE);
+        C.v = add(C.v, mul(inp.swing, T.SWING * dt));
+        const d = sub(C.p, tail()), l = len(d) || 1e-6, dir = mul(d, 1 / l), over = l - (li.L - fixedLen());
+        if (over > 0) { // springy when stretched, never pushes
+          const vr = dot(C.v, dir);
+          C.v = sub(C.v, mul(dir, Math.max(0, 70 * over + 13 * vr) * dt));
+        }
+        C.v = mul(C.v, Math.exp(-0.3 * dt));
+      }
+      const sp = len(C.v); if (sp > T.MAXV) C.v = mul(C.v, T.MAXV / sp);
+      C.p = add(C.p, mul(C.v, dt));
+      const e = sdf.smooth(C.p);
+      // reeled up to where the line is glued: grab on (the line's own stretch would hold it just short)
+      const home = li && li.taut && inp.reel > 0 && e.d < T.RIDE * 2.5 && len(sub(C.p, tail())) < T.RIDE * 3;
+      if (home || touching(e, C.v, C.airT)) {
+        const s = settle(C.p);
+        C.hit = Math.max(0, -dot(C.v, e.n)); C.squash = Math.min(0.3, C.hit * 0.012) * SIZE;
+        C.p = s.p; C.n = s.n; C.v = mul(flat(C.v, s.n), 0.3); C.state = 'stick'; C.land = null;
+        if (li) li.taut = false;
+        return;
+      }
+      if (e.d < T.RIDE) C.p = add(C.p, mul(e.n, (T.RIDE - e.d) * 0.5)); // leaving a corner: slide out of it
+    }
+    C.hanging = () => C.state === 'air' && !!C.line && C.line.taut;
+
+    C.step = (frameDt, inp) => {
+      acc = Math.min(acc + frameDt, 0.1);
+      while (acc >= T.DT) { acc -= T.DT; C.state === 'stick' ? stick(T.DT, inp) : air(T.DT, inp); }
+      if (C.line) wrap();
+      // which way up: the surface; in flight, the surface it will land on (so it lands feet first); on the line, upright
+      let want = C.n, rate = 14;
+      if (C.state === 'air') {
+        landT -= frameDt;
+        if (C.hanging()) { C.land = null; want = [0, 1, 0]; rate = 5; }
+        else {
+          if (landT <= 0 || !C.land) { C.land = C.predict(C.p, C.v, C.y0, C.airT); landT = 0.1; }
+          want = C.land.n; rate = 5;
+        }
+      }
+      const q = turn(C.up, want, C.f, damp(rate, frameDt));
+      C.up = norm(q(C.up)); C.f = norm(flat(q(C.f), C.up));
+      if (C.state === 'air' && !C.hanging()) face(C.v, 4, frameDt);
+      C.squash *= Math.exp(-9 * frameDt);
+      stepFeet(frameDt);
+    };
+
+    // ---- legs: only for show. Feet stay planted and step when the body leaves them behind ----
+    const FOOT = 0.08 * SIZE; // foot ball radius: feet rest this far off the surface
+    const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
+    function stepFeet(dt) {
+      const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
+      const busy = [0, 1].map(k => feet.some((ft, l) => grp(l) === k && ft.t < 1));
+      legs.forEach((g, l) => {
+        const ft = feet[l], base = rest[g.foot];
+        if (C.state === 'air') { // tucked in flight; gripping the line when hanging
+          let loc = [base[0] * 0.8, base[1] * 1.2 + 0.1 * SIZE * Math.sin(C.airT * 9 + l), base[2] * 0.9 - (g.k < 2 ? 0 : 0.15 * SIZE)];
+          if (C.hanging()) loc = g.k === 0 ? [g.side * 0.12 * SIZE, (1.15 + 0.12 * g.side * Math.sin(C.airT * 6)) * SIZE, 0.75 * SIZE] : [base[0] * 0.6, -0.75 * SIZE, base[2] * 0.8];
+          ft.p = lerp(ft.p, toWorld(F, loc), damp(22, dt)); ft.t = 1; ft.from = null; ft.n = C.up;
+          return;
+        }
+        const goal = sdf.onSurface(toWorld(F, base), FOOT);
+        const gap = len(sub(goal.p, ft.p));
+        if (ft.t >= 1 && (gap > 1.1 * SIZE || gap > 0.5 * SIZE && !busy[1 - grp(l)])) { ft.from = ft.p; ft.t = 0; busy[grp(l)] = true; }
+        if (ft.t < 1) {
+          ft.t = Math.min(1, ft.t + dt / 0.11);
+          const aim = sdf.onSurface(add(goal.p, mul(B, 0.06)), FOOT);
+          ft.p = add(lerp(ft.from, aim.p, ft.t), mul(C.up, 0.38 * SIZE * Math.sin(Math.PI * ft.t))); ft.n = aim.n;
+        }
+      });
+    }
+    function drawFrame() {
+      const F = frame();
+      if (C.hanging()) { // climb the line head up: nose toward the last point that holds it
+        const z = norm(sub(tail(), C.p)), back = norm(flat(mul(F.z, -1), z));
+        if (len(flat(F.z, z)) > 0.05) return { o: C.p, x: cross(back, z), y: back, z };
+      }
+      return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
+    }
+    C.drawFrame = drawFrame;
+    // joint positions, indexed like a YS.Spider's particles
+    C.pose = () => {
+      const F = drawFrame(), R = [];
+      for (const i of rig.body) R[i] = toWorld(F, rest[i]);
+      legs.forEach((g, l) => {
+        const L = lens[l], total = L[0] + L[1] + L[2], hip = R[g.hip];
+        let tip = feet[l].p; const d = sub(tip, hip), dl = len(d);
+        if (dl > total * 0.98) tip = add(hip, mul(d, total * 0.98 / dl));
+        const j = [hip, toWorld(F, rest[g.knee]), toWorld(F, rest[g.ankle]), tip];
+        for (let it = 0; it < 8; it++) { // FABRIK from the resting bend, so knees stay up
+          j[3] = tip; for (let i = 2; i >= 1; i--) j[i] = add(j[i + 1], mul(norm(sub(j[i], j[i + 1])), L[i]));
+          j[0] = hip; for (let i = 1; i <= 3; i++) j[i] = add(j[i - 1], mul(norm(sub(j[i], j[i - 1])), L[i - 1]));
+        }
+        R[g.knee] = j[1]; R[g.ankle] = j[2]; R[g.foot] = j[3];
+      });
+      const st = rig.st; st.tone = 1; st.walk = C.state === 'stick' && len(C.v) > 0.6; st.air = C.state === 'air' && !C.hanging() ? C.airT : 0;
+      return R;
+    };
+    C.feet = feet;
+    return C;
+  };
+})(globalThis.YS = globalThis.YS || {});

@@ -65,6 +65,16 @@
         "emotes.js",
         "game.js"
       ]
+    },
+    "climb.html": {
+      "src": "climb",
+      "scripts": [
+        "@arcade-link",
+        "sdf.js",
+        "kitchen.js",
+        "climber.js",
+        "game.js"
+      ]
     }
   }
 }

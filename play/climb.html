@@ -1,0 +1,1806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Built by build.py from engine/ + games/climb/ - edit those, then run: python3 build.py -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Robo-spider climb</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* CLIMB: test bench for the climbing game (see ENGINE.md). */
+/* YS engine · base styles shared by every minigame: night lab palette, HUD, buttons, toast */
+:root{color-scheme:dark;--bg:#131b29;--ink:#eef2f6;--dim:#a3b3c5;--acc:#ff761a;--glow:#59ffeb;--panel:rgba(13,19,30,.76)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 "Chakra Petch",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));pointer-events:none}
+h1{font-size:21px;line-height:1.05;margin:0 0 4px;font-weight:700}
+h1 b{color:var(--acc);font-weight:700}
+#status{font-size:15px;color:var(--dim);min-height:1.4em}
+.card{display:flex;gap:14px;background:var(--panel);padding:8px 12px;border-radius:10px;backdrop-filter:blur(6px);font-size:13px;color:var(--dim);text-align:right}
+.card strong{display:block;color:var(--ink);font-size:18px;white-space:nowrap}
+.dock{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));width:min(560px,calc(100% - 24px));background:var(--panel);border-radius:14px;padding:8px;backdrop-filter:blur(6px);display:grid;gap:8px}
+.row{display:flex;gap:6px}.row>button{flex:1}
+button{font:inherit;font-size:15px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:10px;min-height:44px;padding:0 8px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:rgba(255,255,255,.13)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);background:rgba(255,118,26,.12)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
+#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + var(--hint-gap,74px));font-size:14px;background:var(--panel);padding:8px 14px;border-radius:10px;text-align:center;width:max-content;max-width:calc(100% - 32px);pointer-events:none;transition:opacity .6s}
+#hint.gone{opacity:0}
+#toast{position:fixed;left:50%;top:22%;transform:translate(-50%,8px);font-size:clamp(26px,7vw,44px);font-weight:700;color:var(--acc);text-shadow:0 3px 18px rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;white-space:nowrap}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:22px 26px;text-align:center;min-width:240px}
+.modal h2{font-size:38px;line-height:1.05;margin:0 0 6px;color:var(--acc)}
+.modal p{margin:0 0 16px;color:var(--dim)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#toast,#hint{transition:none}}
+@media (max-width:420px){h1{font-size:18px}.card{gap:10px;padding:6px 10px}button{font-size:14px;padding:0 4px}}
+
+h1,#status{text-shadow:0 1px 6px rgba(0,0,0,.8)}
+#leap,#glue,#cut{touch-action:none;user-select:none;-webkit-user-select:none}
+button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px solid currentColor;border-radius:5px;padding:0 5px}
+@media (pointer:coarse){button kbd{display:none}}
+#freed{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:13px;color:var(--dim);background:var(--panel);padding:6px 12px;border-radius:9px;pointer-events:none}
+
+#ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
+#ys-wardrobe:hover{background:rgba(255,255,255,.14)}#ys-wardrobe:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="3D kitchen a robot spider can climb all over"></canvas>
+<div class="top">
+  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div></div>
+  <div class="card"><div>Line<strong id="line">none</strong></div></div>
+</div>
+<div id="hint">Click to look around, WASD to walk on anything. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Esc frees the mouse.</div>
+<div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
+<div id="toast"></div>
+<div class="dock"><div class="row">
+  <button id="leap" class="primary">Leap<kbd>Space</kbd></button>
+  <button id="glue">Web<kbd>E</kbd></button>
+  <button id="cut">Snip<kbd>X</kbd></button>
+  <button id="reset">Reset<kbd>R</kbd></button>
+</div></div>
+<script>
+// YS engine · math: vectors (plain [x,y,z] arrays) and column-major 4x4 matrices
+(function (YS) {
+  const v3 = (x, y, z) => [x, y, z];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = a => Math.hypot(a[0], a[1], a[2]);
+  const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const damp = (rate, dt) => 1 - Math.exp(-rate * dt); // frame-rate independent smoothing factor
+
+  // ---- matrices ----
+  function persp(fy, a, n, f) { const t = 1 / Math.tan(fy / 2); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; }
+  function look(e, c, up = [0, 1, 0]) {
+    const z = norm(sub(e, c)), x = norm(cross(up, z)), y = cross(z, x);
+    return { m: [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1], x, y, z };
+  }
+  function mm(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+  // model matrix from three (scaled) orthogonal axis columns + translation
+  const model = (X, Y, Z, T) => [X[0], X[1], X[2], 0, Y[0], Y[1], Y[2], 0, Z[0], Z[1], Z[2], 0, T[0], T[1], T[2], 1];
+  // normal matrix for orthogonal-column models: column / |column|^2
+  function nmat(m) { const o = []; for (let c = 0; c < 3; c++) { const v = [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]], l2 = dot(v, v) || 1; o.push(v[0] / l2, v[1] / l2, v[2] / l2); } return o; }
+  // unit-height prism from a to b with radius r
+  function seg(a, b, r) {
+    const Y = sub(b, a), yn = norm(Y), ref = Math.abs(yn[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const X = norm(cross(ref, yn)), Z = cross(X, yn);
+    return model(mul(X, r), Y, mul(Z, r), lerp(a, b, 0.5));
+  }
+  // shape placed in a body frame {o,x,y,z}: scale s, offset off (both in frame axes)
+  const inFrame = (f, s, off) => model(mul(f.x, s[0]), mul(f.y, s[1]), mul(f.z, s[2]),
+    add(f.o, add(add(mul(f.x, off[0]), mul(f.y, off[1])), mul(f.z, off[2]))));
+  const boxM = b => model([b.max[0] - b.min[0], 0, 0], [0, b.max[1] - b.min[1], 0], [0, 0, b.max[2] - b.min[2]], lerp(b.min, b.max, 0.5));
+  const ball = (p, r) => model([r, 0, 0], [0, r, 0], [0, 0, r], p);
+  const scaled = (p, sx, sy, sz) => model([sx, 0, 0], [0, sy, 0], [0, 0, sz], p);
+
+  // deterministic RNG for decor
+  function rng(seed = 7) { let s = seed; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
+
+  YS.math = { v3, add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, persp, look, mm, model, nmat, seg, inFrame, boxM, ball, scaled, rng };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · world: Verlet particles + position-based constraints, box geometry,
+// kinematic face colliders, grabbing, fixed-step accumulator and render interpolation.
+// Creatures and props are just groups of particles + constraints that register hooks.
+(function (YS) {
+  const { add, sub, mul, dot, len } = YS.math;
+
+  YS.World = function (opt = {}) {
+    const SUB = opt.substeps || 120, DT = 1 / SUB, ITERS = opt.iterations || 10;
+    const w = {
+      DT, ITERS, gravity: opt.gravity ?? -22, damping: opt.damping ?? 0.99985, maxSpeed: opt.maxSpeed ?? 120,
+      bounce: opt.bounce ?? 0.3, maxSubsteps: opt.maxSubsteps || 8,
+      P: [], C: [], boxes: [], colliders: [], solvers: [], // solvers: custom per-iteration constraint passes (e.g. YS.Web)
+      hooks: { pre: [], mid: [], post: [] }, // pre: before integrate · mid: after integrate, before solve · post: after contacts
+      t: 0, acc: 0, snap: null,
+      grabbed: -1, gT: null, gT0: null,
+    };
+
+    // ---- building ----
+    w.addParticle = (p, o = {}) => {
+      w.P.push({ p: p.slice(), q: p.slice(), w: o.w ?? 1, w0: o.w ?? 1, r: o.r ?? 0.1, fr: o.fr ?? 0.5, frMul: 1, n: null, vin: [0, 0, 0], impact: 0, owner: o.owner || null });
+      return w.P.length - 1;
+    };
+    w.addConstraint = (a, b, o = {}) => {
+      const c = { a, b, L: o.L ?? len(sub(w.P[a].p, w.P[b].p)), k: o.k ?? 1 };
+      w.C.push(c); return c;
+    };
+    w.setBoxes = list => { w.boxes.length = 0; list.forEach(b => w.boxes.push(b)); };
+    w.on = (phase, fn) => { w.hooks[phase].push(fn); return fn; };
+    w.off = (phase, fn) => { const h = w.hooks[phase], i = h.indexOf(fn); if (i >= 0) h.splice(i, 1); };
+
+    // ---- core solver pieces ----
+    function solve(c) {
+      const A = w.P[c.a], B = w.P[c.b], ws = A.w + B.w;
+      if (!ws || !c.k) return;
+      const d = sub(B.p, A.p), l = len(d) || 1e-6, e = (l - c.L) / l * c.k / ws;
+      A.p[0] += d[0] * e * A.w; A.p[1] += d[1] * e * A.w; A.p[2] += d[2] * e * A.w;
+      B.p[0] -= d[0] * e * B.w; B.p[1] -= d[1] * e * B.w; B.p[2] -= d[2] * e * B.w;
+    }
+    function collide(pt) {
+      for (const b of w.boxes) {
+        const r = pt.r, p = pt.p;
+        if (p[0] < b.min[0] - r || p[0] > b.max[0] + r || p[1] < b.min[1] - r || p[1] > b.max[1] + r || p[2] < b.min[2] - r || p[2] > b.max[2] + r) continue;
+        let best = 1e9, ax = 0, sg = 1;
+        for (let a = 0; a < 3; a++) {
+          const lo = p[a] - (b.min[a] - r), hi = (b.max[a] + r) - p[a];
+          if (lo < best) { best = lo; ax = a; sg = -1; }
+          if (hi < best) { best = hi; ax = a; sg = 1; }
+        }
+        p[ax] += sg * best;
+        const n = [0, 0, 0]; n[ax] = sg; pt.n = n;
+      }
+    }
+    // kinematic face box (e.g. a club face) swept through the substep; pushes particles out along its normal
+    function sweepCollider(col) {
+      const pushed = new Set(), NS = 6;
+      for (let s = 1; s <= NS; s++) {
+        const cp = col.pose(w.t - DT + DT * s / NS);
+        if (!cp) continue;
+        const depth = len(cp.v) * DT / NS + 0.45;
+        for (let i = 0; i < w.P.length; i++) {
+          if (i === w.grabbed) continue;
+          const pt = w.P[i], d = sub(pt.p, cp.c);
+          const ln = dot(d, cp.n), ll = dot(d, cp.lat), lu = dot(d, cp.up);
+          if (Math.abs(ll) < cp.hw + pt.r && Math.abs(lu) < cp.hh + pt.r && ln < cp.ht + pt.r && ln > -(cp.ht + pt.r + depth)) {
+            pt.p = add(pt.p, mul(cp.n, cp.ht + pt.r - ln)); pushed.add(i);
+          }
+        }
+      }
+      if (!pushed.size) return;
+      if (col.onHit) { col.onHit([...pushed], w); return; }
+      const cp = col.pose(w.t), target = Math.max(0, dot(cp.v, cp.n)) * (col.smash ?? 1);
+      for (const i of pushed) { // default: give touched particles the face's normal speed
+        const pt = w.P[i], vp = mul(sub(pt.p, pt.q), 1 / DT), vpn = dot(vp, cp.n);
+        pt.q = sub(pt.p, mul(add(vp, mul(cp.n, target - vpn)), DT));
+      }
+    }
+
+    function substep(k, n) {
+      w.t += DT;
+      for (const f of w.hooks.pre) f(DT);
+      for (let i = 0; i < w.P.length; i++) {
+        const pt = w.P[i];
+        pt.n = null; pt.impact = 0;
+        if (i === w.grabbed) { pt.q = pt.p.slice(); pt.p = add(w.gT0, mul(sub(w.gT, w.gT0), (k + 1) / n)); continue; }
+        if (!pt.w) { pt.q = pt.p.slice(); continue; } // pinned / kinematic: never integrated
+        const v = mul(sub(pt.p, pt.q), w.damping), sp = len(v), cap = w.maxSpeed * DT;
+        if (sp > cap) { v[0] *= cap / sp; v[1] *= cap / sp; v[2] *= cap / sp; }
+        pt.vin = v; pt.q = pt.p.slice();
+        pt.p = [pt.p[0] + v[0], pt.p[1] + v[1] + w.gravity * DT * DT, pt.p[2] + v[2]];
+      }
+      for (const f of w.hooks.mid) f(DT);
+      for (const col of w.colliders) if (col.active(w.t)) sweepCollider(col);
+      for (let it = 0; it < ITERS; it++) {
+        for (const c of w.C) solve(c);
+        for (const s of w.solvers) s();
+        for (let i = 0; i < w.P.length; i++) if (i !== w.grabbed) collide(w.P[i]);
+      }
+      // contact response: friction, a little bounce, impact speed recorded per particle
+      for (let i = 0; i < w.P.length; i++) {
+        const pt = w.P[i]; if (!pt.n) continue;
+        const d = sub(pt.p, pt.q), dn = dot(d, pt.n), tg = sub(d, mul(pt.n, dn)), fr = pt.fr * pt.frMul;
+        pt.p = sub(pt.p, mul(tg, fr));
+        const vn = dot(pt.vin, pt.n);
+        if (vn < -3 * DT) {
+          pt.impact = -vn / DT;
+          pt.q = sub(add(pt.p, mul(pt.n, vn * w.bounce)), mul(tg, 1 - fr));
+        }
+      }
+      for (const f of w.hooks.post) f(DT);
+    }
+
+    // ---- stepping: fixed substeps, leftover time kept for render interpolation ----
+    w.step = frameDt => {
+      w.acc += frameDt;
+      const n = Math.min(w.maxSubsteps, Math.floor(w.acc / DT));
+      w.acc = Math.min(w.acc - n * DT, DT);
+      if (!n) return;
+      if (w.grabbed >= 0 && !w.gT0) w.gT0 = w.P[w.grabbed].p.slice();
+      for (let k = 0; k < n; k++) { if (k === n - 1) w.snap = w.P.map(x => x.p.slice()); substep(k, n); }
+      if (w.grabbed >= 0) w.gT0 = w.gT.slice();
+    };
+    const alpha = () => Math.max(0, Math.min(1, w.acc / DT));
+    w.renderPos = () => { const a = alpha(); return w.P.map((pt, i) => w.snap && w.snap[i] ? [0, 1, 2].map(k => w.snap[i][k] + (pt.p[k] - w.snap[i][k]) * a) : pt.p.slice()); };
+    w.renderTime = () => w.t - DT + alpha() * DT;
+    w.resetInterp = () => { w.snap = null; };
+
+    // ---- grabbing any particle (a finger, chopsticks, a claw...) ----
+    w.grab = (i, target) => { w.grabbed = i; w.P[i].w = 0; w.gT = target.slice(); w.gT0 = w.P[i].p.slice(); };
+    w.moveGrab = target => { w.gT = target.slice(); };
+    w.release = vel => {
+      const i = w.grabbed; if (i < 0) return;
+      const pt = w.P[i]; pt.w = pt.w0; pt.q = sub(pt.p, mul(vel || [0, 0, 0], DT));
+      w.grabbed = -1; w.gT = w.gT0 = null;
+    };
+    // set every particle in a list to a velocity field v(i, particle)
+    w.setVelocity = (idxs, fn) => { for (const i of idxs) { const pt = w.P[i]; pt.q = sub(pt.p, mul(fn(i, pt), DT)); } };
+    return w;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · spider: the robot spider as a creature in a YS.World.
+// Body = rigid particle cluster; 8 legs x 3 particles; soft "tendon" constraints whose rest lengths
+// come from an animated target pose each substep (gait, flail, curled ball). Includes muscle tone,
+// stun on hard impacts, self-righting with a kick-flip, wander steering, airtime tracking.
+(function (YS) {
+  const { v3, add, sub, mul, dot, cross, len, norm } = YS.math;
+  const LEG_Z = [0.55, 0.2, -0.15, -0.5], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
+  const FLIP_W = 7, FLIP_V = 7, TENDON_K = 0.22;
+  // leg shape (jumping spider: short and stocky): each joint's rest spot as [out along the leg's direction, up] from its hip
+  const LEG = { knee: [0.6, 0.45], ankle: [1.15, 0.05], foot: [1.35, -0.6] };
+  // vision / obstacle avoidance tuning. Measured: walks ~1.5 u/s, turns ~0.55 rad/s at turn=1 (~0.9 at 1.6 on the spot),
+  // feet reach ~1.6 ahead of / ~1.85 beside the body centre, which stands ~0.68 above the ground (re-measure after changing LEG).
+  const VIS_RANGE = 7, VIS_HALF = 1.35, VIS_RAYS = 11, BODY_H = 0.68;
+  const REACH_FWD = 1.6, REACH_SIDE = 1.85, CORRIDOR = 1.7, AVOID_START = 3.2, AVOID_STOP = 3.8;
+
+  // ray (o + t*d, t in [0,range]) vs axis-aligned box slab test; returns hit distance or Infinity
+  function rayBox(o, d, range, b) {
+    let lo = 0, hi = range;
+    for (let a = 0; a < 3; a++) {
+      if (Math.abs(d[a]) < 1e-9) { if (o[a] < b.min[a] || o[a] > b.max[a]) return Infinity; continue; }
+      let t0 = (b.min[a] - o[a]) / d[a], t1 = (b.max[a] - o[a]) / d[a];
+      if (t0 > t1) { const tmp = t0; t0 = t1; t1 = tmp; }
+      if (t0 > lo) lo = t0; if (t1 < hi) hi = t1;
+      if (lo > hi) return Infinity;
+    }
+    return lo >= 0 ? lo : Infinity;
+  }
+  // casts a fan of rays from the spider's eye point into a forward cone; returns per-ray hit distance (or range)
+  function visionCone(boxes, o, fwd, right, range, halfAngle, rays, kinds) {
+    const out = [];
+    for (let i = 0; i < rays; i++) {
+      const t = rays === 1 ? 0 : (i / (rays - 1)) * 2 - 1, ang = t * halfAngle;
+      const c = Math.cos(ang), s = Math.sin(ang);
+      const d = norm(add(mul(fwd, c), mul(right, s)));
+      let best = range;
+      for (const b of boxes) {
+        if (kinds && !kinds.has(b.kind)) continue;
+        const hit = rayBox(o, d, range, b);
+        if (hit < best) best = hit;
+      }
+      out.push({ ang, dist: best });
+    }
+    return out;
+  }
+
+  YS.Spider = function (w, opt = {}) {
+    // scale: a smaller (or bigger) spider. Its whole build, gait and reach shrink with it; YS.spiderParts draws it to match.
+    // (The vision / avoidance tuning above is for full size: keep scaled spiders in levels without rims or crates.)
+    const SC = opt.scale || 1, sv = (x, y, z) => v3(x * SC, y * SC, z * SC);
+    const rest = [], idx = [], legs = [], T = [], C = [];
+    const S = { w, legs, T, C, rest, idx, scale: SC };
+    const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
+    const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
+    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.05, -1.25), 1, 0.3, 0.4);
+    const hips = [];
+    for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
+    const body = idx.slice(); // body particle indices
+    const R = i => rest[idx.indexOf(i)];
+    for (let l = 0; l < 8; l++) {
+      const s = l < 4 ? 1 : -1, k = l % 4, h = R(hips[l]), d = v3(s * Math.cos(LEG_YAW[k]), 0, Math.sin(LEG_YAW[k]));
+      const at = ([o, y]) => add(add(h, mul(d, o * SC)), v3(0, y * SC, 0));
+      const knee = part(at(LEG.knee), 4, 0.09, 0.5), ankle = part(at(LEG.ankle), 4, 0.09, 0.5), foot = part(at(LEG.foot), 4, 0.08, 0.92);
+      legs.push({ hip: hips[l], knee, ankle, foot, side: s, k, dir: d });
+    }
+    const legParts = idx.filter(i => !body.includes(i));
+    const restDist = (a, b) => len(sub(R(a), R(b)));
+    for (let i = 0; i < body.length; i++) for (let j = i + 1; j < body.length; j++) C.push(w.addConstraint(body[i], body[j], { L: restDist(body[i], body[j]) }));
+    legs.forEach((g, l) => {
+      [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].forEach(([a, b]) => C.push(w.addConstraint(a, b, { L: restDist(a, b) })));
+      const nb = hips[l % 4 < 3 ? l + 1 : l - 1];
+      [g.knee, g.ankle, g.foot].forEach(a => [g.hip, nb, TOP, BOT].forEach(b => T.push(w.addConstraint(a, b, { L: restDist(a, b), k: TENDON_K }))));
+    });
+
+    // ---- poses (local, body-centred). Targets are per particle; tendon lengths follow them ----
+    const restLocal = {}; idx.forEach((i, n) => restLocal[i] = rest[n]);
+    const tuck = Object.assign({}, restLocal); // curled ball: legs wrap the body (even over, odd under)
+    legs.forEach(g => {
+      const segs = [g.knee, g.ankle, g.foot], z0 = restLocal[g.hip][2], dir = g.k % 2 === 0 ? 1 : -1;
+      let prev = restLocal[g.hip], th = 0;
+      segs.forEach((pi, j) => {
+        const L = len(sub(restLocal[pi], restLocal[j ? segs[j - 1] : g.hip])), z = z0 * (1 - 0.14 * (j + 1));
+        let pt = prev;
+        for (let it = 0; it < 600; it++) { th += 0.01; pt = [g.side * 0.95 * SC * Math.cos(th), dir * 0.8 * SC * Math.sin(th), z]; if (len(sub(pt, prev)) >= L) break; }
+        tuck[pi] = pt; prev = pt;
+      });
+    });
+    const tgt = Object.assign({}, restLocal);
+
+    const st = S.st = {
+      pose: opt.pose || 'stand',   // 'stand' | 'ball' | 'flail'
+      walk: opt.walk ?? true, tone: 1, stun: 0, turn: 0, wander: 0, invT: 0, inverted: false, flips: 0,
+      air: 0, maxH: 0, startH: 0, lastYeet: null, best: 0, contacts: 0, bodyContact: false,
+      home: opt.home || null, target: null, look: null, fwd: 1, avoidDir: 0, groundY: opt.groundY || 0,       // {x, z, r, soft}: wander steering keeps it inside
+      gaitFreq: 1.6, stride: 0.32 * SC, lift: 0.38 * SC,
+    };
+    S.TOP = TOP; S.BOT = BOT; S.FRONT = FRONT; S.BACK = BACK; S.hips = hips; S.body = body; S.legParts = legParts;
+    S.restLocal = restLocal; // the standing pose, body-local (x = right, y = up, z = forward), for poseHook
+    S.held = () => w.grabbed >= 0 && idx.includes(w.grabbed);
+    S.avoidKinds = opt.avoidKinds ? new Set(opt.avoidKinds) : new Set(['rim', 'crate']);
+
+    // ---- queries (pass render positions R to use interpolated state) ----
+    S.frameOf = pp => {
+      const o = mul(add(pp[TOP], pp[BOT]), 0.5), z = norm(sub(pp[FRONT], pp[BACK]));
+      const x = norm(cross(sub(pp[TOP], pp[BOT]), z)), y = cross(z, x);
+      return { o, x, y, z };
+    };
+    const live = () => { const a = []; for (const i of idx) a[i] = w.P[i].p; return a; };
+    S.frame = () => S.frameOf(live());
+    S.centroid = pp => { pp = pp || live(); let c = [0, 0, 0]; for (const i of body) c = add(c, pp[i]); return mul(c, 1 / body.length); };
+    S.velocity = () => { let v = [0, 0, 0]; for (const i of body) v = add(v, sub(w.P[i].p, w.P[i].q)); return mul(v, 1 / (body.length * w.DT)); };
+
+    // ---- actions ----
+    S.place = (pos, yaw = 0, curled = false) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw), src = curled ? tuck : restLocal;
+      for (const i of idx) {
+        const r = src[i], pt = w.P[i];
+        pt.p = [pos[0] + r[0] * c + r[2] * s, pos[1] + r[1], pos[2] - r[0] * s + r[2] * c]; pt.q = pt.p.slice(); pt.w = pt.w0;
+      }
+      if (S.held()) { w.grabbed = -1; w.gT = w.gT0 = null; }
+      st.stun = 0; st.tone = 1; st.air = 0; w.resetInterp();
+    };
+    // launch the whole body: linear velocity V, angular velocity W (rad/s), random leg jiggle
+    S.launch = (V, W = [0, 0, 0], jiggle = 0) => {
+      const c = S.centroid();
+      w.setVelocity(idx, (i, pt) => {
+        let v = add(V, cross(W, sub(pt.p, c)));
+        if (jiggle && !body.includes(i)) v = add(v, [(Math.random() - .5) * jiggle, (Math.random() - .5) * jiggle, (Math.random() - .5) * jiggle]);
+        return v;
+      });
+    };
+    // walk to a point on the ground; onArrive fires once when it gets there
+    S.goTo = (x, z, onArrive, r = 0.7) => { st.target = { x, z, r, onArrive }; st.walk = true; };
+    // face a point (null to stop); it turns on the spot and stands still once facing it
+    S.lookAt = p => { st.look = p ? p.slice() : null; if (!p) { st.walk = false; st.fwd = 1; st.turn = 0; } };
+    // where food goes: just in front of the head
+    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.18 * SC), mul(f.y, 0.02 * SC))); };
+    S.yeet = () => {
+      const spin = (Math.random() - 0.5) * 8;
+      S.launch([(Math.random() - 0.5) * 6, 16 + Math.random() * 6, (Math.random() - 0.5) * 6], [0, spin, 0]);
+    };
+
+    // ---- hooks ----
+    function updatePose() {
+      if (st.pose === 'ball') { for (const td of T) td.L = len(sub(tuck[td.a], restLocal[td.b])); return; }
+      const held = S.held() || st.pose === 'flail' || (st.inverted && st.tone > 0.5);
+      const freq = held ? 4.5 : st.gaitFreq, walk = held ? 1 : (st.walk && st.tone > 0.7 ? 1 : 0);
+      legs.forEach((g, l) => {
+        const grp = (l + (l < 4 ? 0 : 1)) % 2;
+        const u = ((w.t * freq + grp * 0.5 + (held ? l * 0.13 : 0)) % 1) * Math.PI * 2;
+        let sPos, lift;
+        if (u < Math.PI) { sPos = 1 - 2 * u / Math.PI; lift = 0; } else { sPos = -Math.cos(u - Math.PI); lift = Math.sin(u - Math.PI); }
+        const f = restLocal[g.foot], tang = v3(f[2], 0, -f[0]);
+        const stride = add(mul(v3(0, 0, 1), st.stride * st.fwd), mul(norm(tang), st.stride * st.turn));
+        const off = mul(stride, sPos * walk * (held ? 1.6 : 1)), up = (held ? 0.5 * SC : st.lift) * lift * walk;
+        tgt[g.foot] = add(add(restLocal[g.foot], off), v3(0, up, 0));
+        tgt[g.ankle] = add(add(restLocal[g.ankle], mul(off, 0.8)), v3(0, up * 0.9, 0));
+        tgt[g.knee] = add(add(restLocal[g.knee], mul(off, 0.35)), v3(0, up * 0.6, 0));
+      });
+      if (S.poseHook) S.poseHook(tgt, restLocal); // a game can bend the legs further (emotes: wave, clap, bow...)
+      for (const td of T) td.L = len(sub(tgt[td.a], restLocal[td.b]));
+    }
+    w.on('pre', () => {
+      st.inverted = S.frame().y[1] < 0.1 && st.air < 0.35;
+      updatePose();
+    });
+    w.on('mid', DT => {
+      const held = S.held();
+      // muscles: tendon stiffness follows tone; curled or limp legs grip the ground less
+      for (const td of T) td.k = TENDON_K * st.tone;
+      const legFr = st.pose === 'ball' ? 0.45 : st.tone < 0.5 ? 0.6 : 1;
+      for (const i of legParts) w.P[i].frMul = legFr;
+      // self-righting: gentle couple, plus a kick-flip hop when stuck on its back
+      if (st.pose === 'stand' && !held && st.air < 0.35 && S.centroid()[1] < 2.2 * SC + st.groundY) {
+        const f = S.frame(), err = sub(v3(0, 1, 0), f.y), g = 6 * st.tone * DT * DT;
+        for (let a = 0; a < 3; a++) { w.P[TOP].p[a] += err[a] * g; w.P[BOT].p[a] -= err[a] * g; }
+        if (f.y[1] < 0.35 && st.tone > 0.8) st.invT += DT; else st.invT = 0;
+        if (st.invT > 0.9) {
+          st.invT = 0; st.flips++;
+          let ax = cross(f.y, v3(0, 1, 0)); ax = len(ax) < 0.2 ? f.z : norm(ax);
+          S.launch([0, FLIP_V, 0], mul(ax, FLIP_W));
+        }
+      } else st.invT = 0;
+      // wander steering, turning back toward home when far
+      if (st.pose === 'stand' && !held) {
+        const f = S.frame();
+        st.wander += (Math.random() - 0.5) * 0.04; st.wander *= 0.995;
+        let want = st.wander;
+        if (!st.target && st.look) { // lookAt(): turn on the spot to face a point
+          const dx = st.look[0] - f.o[0], dz = st.look[2] - f.o[2], ang = Math.atan2(dot([dx, 0, dz], f.x), dot([dx, 0, dz], f.z));
+          const turning = Math.abs(ang) > (st.lookTurning ? 0.12 : 0.3);
+          st.lookTurning = turning; st.walk = turning; st.fwd = 0; want = turning ? Math.max(-1, Math.min(1, ang * 2.5)) : 0;
+        } else if (st.target) { // goTo(): steer by heading error, stop and fire onArrive when close
+          const dx = st.target.x - f.o[0], dz = st.target.z - f.o[2], dist = Math.hypot(dx, dz);
+          if (dist < (st.target.r || 0.7)) { const cb = st.target.onArrive; st.target = null; st.walk = false; st.turn = 0; st.fwd = 1; if (cb) cb(); }
+          else { const toT = [dx / dist, 0, dz / dist], ang = Math.atan2(dot(toT, f.x), dot(toT, f.z)); want = ang * 2; st.walk = true; st.fwd = Math.max(0.05, Math.min(1, Math.cos(ang) * 1.3 - 0.1)); } // side-on: turn more on the spot, so it can't orbit the target
+        } else if (st.home) {
+          const dx = f.o[0] - st.home.x, dz = f.o[2] - st.home.z, dist = Math.hypot(dx, dz);
+          if (dist > st.home.r) {
+            const toC = norm(v3(-dx, 0, -dz)), side = dot(toC, f.x), ahead = dot(toC, f.z);
+            want = (side > 0 ? 1 : -1) * Math.min(1, (dist - st.home.r) / (st.home.soft || 2.5) + (ahead < 0 ? 0.6 : 0));
+          }
+        }
+        // obstacle avoidance: a wide fan of flat rays cast low over the ground (so short crates register and body
+        // tilt doesn't aim them at the floor/sky). Only hits inside the leg-wide corridor ahead count as blocking.
+        // It brakes as the gap closes, turns on the spot when blocked, and commits to one turn direction until clear
+        // so it doesn't dither. Overrides wander/home; yields to an explicit look/target.
+        // Only levels with something to avoid (S.avoidKinds, default rims + crates) switch it on; elsewhere the
+        // spider steers exactly as it did before it had eyes (games that drive st.fwd themselves stay in charge).
+        let urgency = 0, turnLim = 1;
+        if (!st.look && !st.target && w.boxes.some(b => S.avoidKinds.has(b.kind))) {
+          const fz = norm(v3(f.z[0], 0, f.z[2])), fx = norm(v3(f.x[0], 0, f.x[2]));
+          const eye = v3(f.o[0], f.o[1] - BODY_H + 0.3, f.o[2]);
+          const hits = visionCone(w.boxes, eye, fz, fx, VIS_RANGE, VIS_HALF, VIS_RAYS, S.avoidKinds);
+          let front = VIS_RANGE, openL = 0, openR = 0, push = 0, nearL = VIS_RANGE, nearR = VIS_RANGE;
+          for (const h of hits) {
+            const ahead = h.dist * Math.cos(h.ang), lat = h.dist * Math.sin(h.ang);
+            if (h.dist < VIS_RANGE && ahead > 0 && Math.abs(lat) < CORRIDOR) front = Math.min(front, ahead);
+            if (h.ang < 0) openL += h.dist; else if (h.ang > 0) openR += h.dist;
+            if (h.ang < -0.25) nearL = Math.min(nearL, h.dist); else if (h.ang > 0.25) nearR = Math.min(nearR, h.dist);
+            if (h.dist < REACH_SIDE + 0.8) push -= Math.sign(lat) * (REACH_SIDE + 0.8 - h.dist); // shy away from things brushing the legs
+          }
+          // wander/home must not swing the legs into something close on the side it wants to turn toward
+          const sideRoom = d => Math.max(0, Math.min(1, (d - REACH_SIDE) / 1.5));
+          if (want > 0) want *= sideRoom(nearR); else if (want < 0) want *= sideRoom(nearL);
+          const gap = front - REACH_FWD; // clearance left in front of the front feet
+          if (!st.avoidDir && gap < AVOID_START) st.avoidDir = openR >= openL ? 1 : -1;
+          else if (st.avoidDir && gap > AVOID_STOP) { st.avoidDir = 0; st.wander = 0; }
+          if (st.avoidDir) {
+            urgency = Math.max(0, Math.min(1, 1 - gap / AVOID_START));
+            want = want * (1 - urgency) + st.avoidDir * (0.6 + 0.9 * urgency) * Math.max(urgency, 0.5);
+            turnLim = 1.6;
+          }
+          want += Math.max(-0.8, Math.min(0.8, push * 0.9));
+          const fwdWant = Math.max(0, Math.min(1, (gap - 0.4) / (AVOID_START - 0.4)));
+          st.fwd += (fwdWant - st.fwd) * (fwdWant < st.fwd ? 0.08 : 0.01); // brake fast, pick up speed gently
+        }
+        const rate = st.target ? 0.03 : 0.01 + urgency * 0.06;
+        st.turn += (Math.max(-turnLim, Math.min(turnLim, want)) - st.turn) * rate;
+      }
+    });
+    w.on('post', DT => {
+      let contacts = 0, bodyC = false, impact = 0;
+      for (const i of idx) { const pt = w.P[i]; if (!pt.n) continue; contacts++; if (body.includes(i)) { bodyC = true; impact = Math.max(impact, pt.impact); } }
+      st.contacts = contacts; st.bodyContact = bodyC;
+      if (impact > 14 && !S.held()) st.stun = Math.min(2.2, 0.4 + (impact - 14) * 0.08);
+      if (st.stun > 0) { st.stun -= DT; st.tone = Math.max(0.12, st.tone - DT * 6); } else st.tone = Math.min(1, st.tone + DT * 0.9);
+      const cy = S.centroid()[1];
+      if (!S.held() && contacts === 0) { if (st.air === 0) st.startH = cy; st.air += DT; st.maxH = Math.max(st.maxH, cy); }
+      else if (st.air > 0) {
+        if (st.air > 0.45 && !S.held()) { const h = Math.max(0, st.maxH - 0.9); st.lastYeet = { air: st.air, h, at: w.t }; st.best = Math.max(st.best, h); }
+        st.air = 0; st.maxH = 0;
+      }
+    });
+    return S;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · web: a springy polar net (spokes + rings) pinned at its rim. Anything landing on it
+// sinks in and bounces: a two-way height-field contact pushes the particle up and the web nodes down.
+(function (YS) {
+  const { add, mul, seg, ball } = YS.math;
+  YS.Web = function (w, o = {}) {
+    const c = o.center || [0, 2.5, 0], R = o.radius || 4, NR = o.rings || 7, NS = o.spokes || 12, k = o.k ?? 0.6, wn = o.nodeW ?? 2;
+    const web = { center: c, R, NR, NS, ring: [], threads: [], idx: [] };
+    const node = (p, wt) => { const i = w.addParticle(p, { w: wt, r: 0.05, fr: 0.8, owner: web }); web.idx.push(i); return i; };
+    const ctr = node(c, wn);
+    web.ring.push(Array(NS).fill(ctr));
+    for (let i = 1; i <= NR; i++) web.ring.push([...Array(NS)].map((_, j) => { const a = j / NS * Math.PI * 2, r = R * i / NR; return node([c[0] + Math.cos(a) * r, c[1], c[2] + Math.sin(a) * r], i === NR ? 0 : wn); }));
+    for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) web.threads.push(w.addConstraint(web.ring[i][j], web.ring[i + 1][j], { k }));
+    for (let i = 1; i <= NR; i++) for (let j = 0; j < NS; j++) web.threads.push(w.addConstraint(web.ring[i][j], web.ring[i][(j + 1) % NS], { k }));
+    const mine = new Set(web.idx);
+    // surface under (x, z): 4 nodes + bilinear weights in polar coordinates
+    web.cell = (x, z) => {
+      const dx = x - c[0], dz = z - c[2], r = Math.hypot(dx, dz);
+      if (r >= R * 0.999) return null;
+      const u = r / R * NR, i0 = Math.floor(u), a = u - i0;
+      let th = Math.atan2(dz, dx); if (th < 0) th += Math.PI * 2;
+      const v = th / (Math.PI * 2) * NS, j0 = Math.floor(v) % NS, j1 = (j0 + 1) % NS, b = v - Math.floor(v);
+      const n = [web.ring[i0][j0], web.ring[i0][j1], web.ring[i0 + 1][j0], web.ring[i0 + 1][j1]], wt = [(1 - a) * (1 - b), (1 - a) * b, a * (1 - b), a * b];
+      let h = 0; for (let q = 0; q < 4; q++) h += wt[q] * w.P[n[q]].p[1];
+      return { h, n, wt };
+    };
+    w.solvers.push(() => {
+      for (let i = 0; i < w.P.length; i++) {
+        if (mine.has(i)) continue;
+        const pt = w.P[i]; if (!pt.w || i === w.grabbed) continue; // pinned, kinematic and hand-held things pass through
+        const cell = web.cell(pt.p[0], pt.p[2]); if (!cell) continue;
+        const pen = cell.h + pt.r - pt.p[1];
+        if (pen <= 0 || pen > 0.7) continue; // only catch things arriving from above
+        let den = pt.w; for (let q = 0; q < 4; q++) den += cell.wt[q] * cell.wt[q] * w.P[cell.n[q]].w;
+        const lam = pen / den;
+        pt.p[1] += pt.w * lam;
+        // near the pinned rim almost all the push can land on one light node: cap it so the net never tears
+        for (let q = 0; q < 4; q++) w.P[cell.n[q]].p[1] -= Math.min(pen, cell.wt[q] * w.P[cell.n[q]].w * lam);
+        pt.n = [0, 1, 0];
+      }
+    });
+    // draw items: glowing threads + node beads
+    web.parts = (g, Rp, col = YS.palette.eye, glow = 0.35) => {
+      const out = [];
+      for (const t of web.threads) out.push([g.M.hex, seg(Rp[t.a], Rp[t.b], 0.022), col, { e: glow }]);
+      for (const i of web.idx) out.push([g.M.ico0, ball(Rp[i], 0.045), YS.palette.white, { e: 0.5 }]);
+      return out;
+    };
+    return web;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · prop: a small rigid object (4 particles, all linked) that can be grabbed, thrown,
+// bounced, carried kinematically (e.g. stuck on a fang), hidden and respawned. Games draw it in its frame.
+(function (YS) {
+  const { add, sub, mul, dot, cross, norm } = YS.math;
+  YS.Prop = function (w, o = {}) {
+    const s = o.size || 0.3, locs = [[-s, 0, 0], [s, 0, 0], [0, s, 0], [0, 0, s]];
+    const p = { locs, idx: [], kin: null, hidden: false, scale: 1, data: o.data || {} };
+    p.idx = locs.map(l => w.addParticle(add(o.pos || [0, 0, 0], l), { w: o.w ?? 3, r: o.r ?? 0.14, fr: o.fr ?? 0.6, owner: p }));
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) w.addConstraint(p.idx[i], p.idx[j]);
+    const live = () => { const a = []; for (const i of p.idx) a[i] = w.P[i].p; return a; };
+    p.frameOf = pp => {
+      const A = pp[p.idx[0]], B = pp[p.idx[1]], C = pp[p.idx[2]], o2 = mul(add(A, B), 0.5), x = norm(sub(B, A));
+      let y = sub(C, o2); y = norm(sub(y, mul(x, dot(y, x))));
+      return { o: o2, x, y, z: cross(x, y) };
+    };
+    p.frame = () => p.frameOf(live());
+    p.centroid = pp => p.frameOf(pp || live()).o;
+    p.velocity = () => { let v = [0, 0, 0]; for (const i of p.idx) v = add(v, sub(w.P[i].p, w.P[i].q)); return mul(v, 1 / (4 * w.DT)); };
+    p.place = (pos, keepHidden) => {
+      p.idx.forEach((i, n) => { const pt = w.P[i]; pt.p = add(pos, locs[n]); pt.q = pt.p.slice(); pt.w = pt.w0; });
+      p.kin = null; if (!keepHidden) { p.hidden = false; p.scale = 1; }
+    };
+    p.launch = V => w.setVelocity(p.idx, () => V);
+    // follow a target point every substep (fn returns the point), frozen so nothing else moves it
+    p.kinematic = fn => {
+      p.kin = fn;
+      for (const i of p.idx) { const pt = w.P[i]; pt.w = fn ? 0 : pt.w0; pt.q = pt.p.slice(); }
+    };
+    p.hide = () => { p.hidden = true; p.place([0, -500, 0], true); p.kinematic(() => [0, -500, 0]); };
+    p.holding = () => p.idx.includes(w.grabbed);
+    w.on('mid', () => {
+      if (!p.kin) return;
+      const t = p.kin(), d = sub(t, p.frame().o);
+      for (const i of p.idx) { const pt = w.P[i]; pt.p = add(pt.p, d); pt.q = pt.p.slice(); }
+    });
+    return p;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · gfx: raw WebGL1 renderer. One flat-shaded lit shader with fog, emissive,
+// floor materials, paint finishes (metal, mirror via a generated cube map, iridescent, glitter), planar stencil shadows. Low-poly meshes are generated from code.
+(function (YS) {
+  const { add, sub, mul, dot, cross, norm, lerp, nmat } = YS.math;
+
+  // vO: the vertex in the part's own frame, scaled to world size, so glitter flakes stick to the part as it moves
+  const VS = `attribute vec3 aP,aN;uniform mat4 uM,uVP;uniform mat3 uNM;uniform float uShadow;uniform vec3 uL;
+varying vec3 vN,vW,vO;void main(){vec4 w=uM*vec4(aP,1.);if(uShadow>.5){w.xyz-=uL*((w.y-.015)/uL.y);}
+vO=aP*vec3(length(uM[0].xyz),length(uM[1].xyz),length(uM[2].xyz));
+vW=w.xyz;vN=uNM*aN;gl_Position=uVP*w;}`;
+  // uChk: 0 plain · 1 lab grid checker · 2 mowed turf stripes with a lighter green disc (uGreen = x,z,radius), dark below y=0
+  // uFin (paint finish): 0 glossy · 1 metal (colour-tinted, soft reflections) · 2 mirror (sharp chrome reflections)
+  // · 3 iridescent (thin-film hue shift with viewing angle, pearly). uGlit 1 = glitter flakes that twinkle.
+  const FS = `precision highp float;varying vec3 vN,vW,vO;uniform vec3 uC,uCam,uFog,uL,uGreen;uniform float uE,uChk,uShadow,uSpec,uFogK,uAlpha,uFin,uGlit,uT;
+uniform samplerCube uEnv;
+vec3 h3(vec3 p){return fract(sin(vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6))))*43758.5453);}
+void main(){if(uShadow>.5){gl_FragColor=vec4(.02,.03,.05,.3);return;}
+vec3 n=normalize(vN);vec3 b=uC;
+if(uChk>.5&&uChk<1.5&&n.y>.5){float c=mod(floor(vW.x*.5)+floor(vW.z*.5),2.);b*=mix(.88,1.,c);vec2 g=abs(fract(vW.xz*.5)-.5);b=mix(b,b*.72,step(.485,max(g.x,g.y)));}
+if(uChk>1.5){if(vW.y<-.05){b*=.32;}else if(n.y>.5){float g=length(vW.xz-uGreen.xy);if(g<uGreen.z){b*=1.18;}else{b*=mix(.9,1.,mod(floor(vW.z*.25),2.));}}}
+float d=max(dot(n,-uL),0.);float hemi=.5+.5*n.y;
+vec3 lit=vec3(.16,.2,.28)+hemi*vec3(.22,.24,.27)+d*vec3(1.,.93,.82)*.8;
+vec3 v=normalize(uCam-vW);vec3 h=normalize(v-uL);float nv=max(dot(n,v),0.);float fr=pow(1.-nv,3.);
+float sp=pow(max(dot(n,h),0.),36.);vec3 r=reflect(-v,n);
+vec3 col;
+if(uFin<.5){col=b*lit+uSpec*sp*vec3(.9,.9,.85)*.55+uSpec*.12*fr*vec3(.5,.7,1.);}
+else if(uFin<1.5){vec3 env=textureCube(uEnv,r,2.5).rgb;
+col=b*lit*.3+b*env*1.5+b*pow(max(dot(n,h),0.),18.)*1.4+mix(b,vec3(1.),.5)*fr*.25;}
+else if(uFin<2.5){vec3 env=textureCube(uEnv,r).rgb;
+vec3 tn=b/max(max(b.r,max(b.g,b.b)),.05);col=env*mix(vec3(1.),tn,.75)*1.1+b*lit*.08+sp*vec3(1.2);}
+else{float a=1.-nv;vec3 ir=.5+.5*cos(6.2832*(a*1.5+dot(vO,vec3(.9,.6,.3))+vec3(0.,.33,.67)));
+ir=mix(ir,vec3(1.),.3);vec3 pb=mix(mix(b,ir,.35+.3*a),vec3(1.),.1);vec3 env=textureCube(uEnv,r,1.5).rgb;
+col=pb*(lit*.85+.3)+env*ir*(.1+.45*fr)+sp*vec3(.9)*.8;}
+if(uGlit>.5){vec3 q=vO*42.;vec3 c=floor(q);vec3 k=h3(c);
+float dd=length(fract(q)-(.25+.5*k));vec3 gn=normalize(n+(h3(c+17.)-.5)*1.8);
+float tw=.45+pow(max(dot(reflect(-v,gn),-uL),0.),10.)+pow(max(dot(gn,v),0.),30.)*.8+pow(.5+.5*sin(uT*4.+k.x*60.),24.);
+col+=smoothstep(.36,.14,dd)*step(.3,k.y)*tw*mix(vec3(1.),b+.3,.35)*1.5;}
+col=mix(col,uC*1.25,uE);
+float f=1.-exp(-pow(length(vW-uCam)*uFogK,1.7));col=mix(col,uFog,clamp(f,0.,1.)*(1.-uE*.6));
+gl_FragColor=vec4(col,uAlpha);}`;
+
+  // a made-up photo studio for shiny paint to reflect: bright sky, a hot sun where the scene light comes from,
+  // an orange and a cyan softbox in the arcade colours, a horizon glow and a dark floor in the scene's fog colour.
+  function envColour(D, light, fog) {
+    const y = D[1], s = Math.max(0, -dot(D, light));
+    let c = y > 0 ? lerp([0.5, 0.62, 0.8], [0.2, 0.32, 0.62], Math.pow(y, 0.6)) : lerp([0.34, 0.36, 0.42], lerp(fog, [0.1, 0.1, 0.12], 0.5), Math.min(1, -y * 3));
+    c = add(c, mul([1, 0.95, 0.85], Math.pow(s, 60) * 3 + Math.pow(s, 6) * 0.35));
+    const box = (dir, col, w) => { const k = dot(D, norm(dir)); return k > w ? mul(col, Math.min(1, (k - w) / 0.03) * 1.4) : [0, 0, 0]; };
+    c = add(c, box([1, 0.25, -0.6], [1, 0.55, 0.2], 0.93));
+    c = add(c, box([-0.9, 0.3, 0.7], [0.3, 1, 0.92], 0.94));
+    c = add(c, mul([1, 0.9, 0.95], Math.exp(-y * y * 140) * 0.45));
+    return c;
+  }
+  function envCube(gl, light, fog, S = 128) {
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+    // face direction from pixel (u, v in -1..1, v down), in the cube map's own conventions
+    const faces = [u => [1, -u[1], -u[0]], u => [-1, -u[1], u[0]], u => [u[0], 1, u[1]], u => [u[0], -1, -u[1]], u => [u[0], -u[1], 1], u => [-u[0], -u[1], -1]];
+    faces.forEach((fd, i) => {
+      const px = new Uint8Array(S * S * 4);
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const c = envColour(norm(fd([(x + 0.5) / S * 2 - 1, (y + 0.5) / S * 2 - 1])), light, fog), o = (y * S + x) * 4;
+        for (let j = 0; j < 3; j++) px[o + j] = Math.max(0, Math.min(255, Math.round(c[j] / (1 + c[j] * 0.25) * 255)));
+        px[o + 3] = 255;
+      }
+      gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    });
+    gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return tex;
+  }
+
+  // ---- mesh generators (all convex & centred, so face normals point away from the origin) ----
+  function boxTris() { const v = i => [(i & 1) - .5, ((i >> 1) & 1) - .5, ((i >> 2) & 1) - .5]; return [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [[v(a), v(b), v(c)], [v(a), v(c), v(d)]]); }
+  function prismTris(n) { const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]; for (let i = 0; i < n; i++) { const [x0, z0] = r(i), [x1, z1] = r(i + 1), a = [x0, -.5, z0], b = [x1, -.5, z1], c = [x1, .5, z1], d = [x0, .5, z0]; t.push([a, b, c], [a, c, d], [[0, .5, 0], d, c], [[0, -.5, 0], a, b]); } return t; }
+  function coneTris(n) { const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]; for (let i = 0; i < n; i++) { const [x0, z0] = r(i), [x1, z1] = r(i + 1); t.push([[0, .5, 0], [x0, -.5, z0], [x1, -.5, z1]], [[0, -.5, 0], [x1, -.5, z1], [x0, -.5, z0]]); } return t; }
+  function icoTris(subd) {
+    const p = (1 + Math.sqrt(5)) / 2, V = [[-1, p, 0], [1, p, 0], [-1, -p, 0], [1, -p, 0], [0, -1, p], [0, 1, p], [0, -1, -p], [0, 1, -p], [p, 0, -1], [p, 0, 1], [-p, 0, -1], [-p, 0, 1]].map(norm);
+    let F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]].map(f => f.map(i => V[i]));
+    for (let s = 0; s < subd; s++) F = F.flatMap(([a, b, c]) => { const ab = norm(lerp(a, b, .5)), bc = norm(lerp(b, c, .5)), ca = norm(lerp(c, a, .5)); return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]; });
+    return F;
+  }
+  YS.meshData = { boxTris, prismTris, coneTris, icoTris };
+
+  // shared palette: games may add their own colours
+  YS.palette = {
+    fog: [0.075, 0.105, 0.16], metal: [0.23, 0.25, 0.29], orange: [1.0, 0.46, 0.1], joint: [0.62, 0.66, 0.7], dark: [0.12, 0.13, 0.15],
+    eye: [0.35, 1.0, 0.92], eyeAngry: [1.0, 0.22, 0.18], eyeHappy: [1.0, 0.85, 0.3], white: [1, 1, 1], rock: [0.17, 0.2, 0.27],
+    concrete: [0.74, 0.76, 0.79], turf: [0.36, 0.6, 0.34], crate: [0.36, 0.44, 0.55], under: [0.2, 0.23, 0.3], pole: [0.85, 0.87, 0.9],
+  };
+
+  YS.Gfx = function (canvas, opt = {}) {
+    const gl = canvas.getContext('webgl', { antialias: true, stencil: true });
+    if (!gl) return null;
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(o); return o; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
+    const U = {}; ['uM', 'uVP', 'uNM', 'uShadow', 'uL', 'uC', 'uCam', 'uFog', 'uE', 'uChk', 'uSpec', 'uGreen', 'uFogK', 'uAlpha', 'uFin', 'uGlit', 'uT', 'uEnv'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+    const aP = gl.getAttribLocation(prog, 'aP'), aN = gl.getAttribLocation(prog, 'aN');
+    gl.enableVertexAttribArray(aP); gl.enableVertexAttribArray(aN);
+
+    const g = { gl, canvas, W: 1, H: 1, light: norm(opt.light || [-0.45, -1, -0.3]), fog: opt.fog || YS.palette.fog, fogK: opt.fogK ?? 0.021, green: [0, 0, 0] };
+    g.mesh = tris => {
+      const d = [];
+      for (const [a, b, c] of tris) { let n = norm(cross(sub(b, a), sub(c, a))); if (dot(n, add(add(a, b), c)) < 0) n = mul(n, -1); for (const v of [a, b, c]) d.push(...v, ...n); }
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
+      return { buf, n: tris.length * 3 };
+    };
+    gl.activeTexture(gl.TEXTURE0); envCube(gl, g.light, g.fog); gl.uniform1i(U.uEnv, 0);
+    g.M = { box: g.mesh(boxTris()), hex: g.mesh(prismTris(6)), oct: g.mesh(prismTris(8)), ring: g.mesh(prismTris(16)), cone: g.mesh(coneTris(8)), ico0: g.mesh(icoTris(0)), ico1: g.mesh(icoTris(1)) };
+
+    g.resize = () => {
+      const d = Math.min(2, window.devicePixelRatio || 1);
+      g.W = Math.round(canvas.clientWidth * d); g.H = Math.round(canvas.clientHeight * d);
+      if (canvas.width !== g.W || canvas.height !== g.H) { canvas.width = g.W; canvas.height = g.H; }
+      return g.W / g.H;
+    };
+    // a draw item: [mesh, modelMatrix, colour, {e: emissive 0..1, spec, chk, alpha, fin, glit}]
+    // fin/glit (paint finish, glitter) default to the colour's own: YS.look tags painted colours with them
+    g.draw = (mesh, m, c, o = {}) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+      gl.vertexAttribPointer(aP, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(aN, 3, gl.FLOAT, false, 24, 12);
+      gl.uniformMatrix4fv(U.uM, false, m); gl.uniformMatrix3fv(U.uNM, false, nmat(m));
+      gl.uniform3fv(U.uC, c); gl.uniform1f(U.uE, o.e || 0); gl.uniform1f(U.uChk, o.chk || 0); gl.uniform1f(U.uSpec, o.spec || 0); gl.uniform1f(U.uAlpha, o.alpha ?? 1);
+      gl.uniform1f(U.uFin, o.fin ?? c.fin ?? 0); gl.uniform1f(U.uGlit, o.glit ?? c.glit ?? 0);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.n);
+    };
+    g.drawAll = items => { for (const it of items) g.draw(it[0], it[1], it[2], it[3]); };
+    // start a frame with a camera (from YS.Camera)
+    g.begin = cam => {
+      gl.viewport(0, 0, g.W, g.H);
+      gl.clearColor(g.fog[0], g.fog[1], g.fog[2], 1); gl.clearStencil(0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.uniformMatrix4fv(U.uVP, false, cam.VP); gl.uniform3fv(U.uCam, cam.eye); gl.uniform3fv(U.uFog, g.fog); gl.uniform3fv(U.uL, g.light);
+      gl.uniform3fv(U.uGreen, g.green); gl.uniform1f(U.uFogK, g.fogK); gl.uniform1f(U.uShadow, 0); gl.uniform1f(U.uT, performance.now() / 1000 % 1000);
+    };
+    // planar shadows on y=0 for a list of draw items (emissive items cast none); stencil stops double-darkening
+    g.shadows = items => {
+      gl.uniform1f(U.uShadow, 1); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR); gl.depthMask(false);
+      for (const it of items) if (!(it[3] && it[3].e)) g.draw(it[0], it[1], it[2], it[3]);
+      gl.depthMask(true); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.uniform1f(U.uShadow, 0);
+    };
+    // translucent pass helper
+    g.blended = fn => { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); fn(); gl.depthMask(true); gl.disable(gl.BLEND); };
+    return g;
+  };
+
+  // distant floating rocks for depth: returns draw items
+  YS.decorRocks = (g, { count = 14, rMin = 32, rMax = 54, size = [1.5, 5.5], cx = 0, cz = 0, y = [-6, 6], seed = 7 } = {}) => {
+    const R = YS.math.rng(seed), out = [];
+    for (let i = 0; i < count; i++) {
+      const a = i / count * Math.PI * 2 + R(), d = rMin + R() * (rMax - rMin), sc = size[0] + R() * (size[1] - size[0]);
+      out.push([g.M.ico0, YS.math.model([sc * (1 + R()), 0, 0], [0, sc * (0.6 + R()), 0], [0, 0, sc * (1 + R())], [cx + Math.cos(a) * d, y[0] + R() * (y[1] - y[0]), cz + Math.sin(a) * d]), YS.palette.rock, { spec: 0.3 }]);
+    }
+    return out;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · spider view: the robot spider's look, built on its (interpolated) particle positions.
+// Returns draw items; games can recolour via opts and add accessories in the body frame.
+(function (YS) {
+  const { inFrame, seg, ball } = YS.math;
+  YS.spiderParts = (g, spider, R, opts = {}) => {
+    const P = YS.palette, f = spider.frameOf(R), M = g.M, out = [];
+    const metal = opts.metal || P.metal, accent = opts.accent || P.orange;
+    const eyeC = opts.eye || P.eye, eyeE = opts.eyeGlow ?? (0.25 + 0.75 * spider.st.tone);
+    out.push([M.ico1, inFrame(f, [0.62, 0.3, 0.74], [0, 0.02, 0.05]), metal, { spec: 1 }]);   // thorax
+    out.push([M.oct, inFrame(f, [0.5, 0.1, 0.62], [0, 0.29, 0.05]), accent, { spec: 0.6 }]);  // armour plate
+    out.push([M.oct, inFrame(f, [0.34, 0.06, 0.44], [0, 0.36, 0.03]), accent, { spec: 0.6 }]); // its raised middle, so it reads as domed
+    out.push([M.ico1, inFrame(f, [0.52, 0.42, 0.66], [0, 0.16, -1.02]), metal, { spec: 1 }]); // abdomen
+    out.push([M.box, inFrame(f, [0.62, 0.1, 0.22], [0, 0.5, -1.0]), accent, { spec: 0.5 }]);  // stripe
+    out.push([M.box, inFrame(f, [0.4, 0.07, 0.22], [0, 0.57, -1.0]), accent, { spec: 0.5 }]);   // stripe's raised middle: covers the abdomen's crown and reads as a curve
+    out.push([M.box, inFrame(f, [0.36, 0.32, 0.34], [0, 0.1, 0.88]), P.dark, { spec: 0.8 }]); // head: tall enough to hold its eyes
+    const squint = opts.squint || 0; // 0 open .. 1 slits (angry/happy squint)
+    [[-0.1, 0.12], [0.1, 0.12], [-0.17, 0.0], [0.17, 0.0]].forEach(([x, y], i) => {
+      const r = i < 2 ? 0.065 : 0.045;
+      out.push([M.ico0, inFrame(f, [r, r * (1 - 0.7 * squint), 0.04], [x, 0.06 + y, 1.06]), eyeC, { e: eyeE }]);
+    });
+    if (opts.fang) { // feeding spike: 0 retracted .. 1 fully out
+      const a = opts.fang, base = YS.math.add(f.o, YS.math.add(YS.math.mul(f.z, 1.02), YS.math.mul(f.y, -0.1)));
+      const tip = YS.math.add(base, YS.math.add(YS.math.mul(f.z, 0.15 + 0.55 * a), YS.math.mul(f.y, -0.05 * a)));
+      out.push([M.hex, seg(base, tip, 0.035), P.joint, { spec: 1 }]);
+    }
+    for (const L of spider.legs) {
+      const h = R[L.hip], k = R[L.knee], a = R[L.ankle], ft = R[L.foot];
+      out.push([M.ico0, ball(h, .16), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(h, k, 0.12), metal, { spec: 1 }]);
+      out.push([M.ico0, ball(k, .13), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(k, a, 0.1), accent, { spec: 0.6 }]);
+      out.push([M.ico0, ball(a, .11), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(a, ft, 0.075), P.dark, { spec: 0.8 }]);
+      out.push([M.ico0, ball(ft, .1), P.dark, { spec: 0.8 }]);
+    }
+    return out;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · camera: a smoothed eye/target rig with shake, orbit helper, projection and picking rays
+(function (YS) {
+  const { add, sub, mul, norm, lerp, look, persp, mm, damp } = YS.math;
+  YS.Camera = function (opt = {}) {
+    const cam = { fov: (opt.fov || 50) * Math.PI / 180, near: opt.near || 0.1, far: opt.far || 300, e: null, t: null, up: [0, 1, 0], eye: [0, 5, 10], VP: null, basis: null, shakeT: 0, shakeAmp: 0.4, aspect: 1 };
+    // move toward a desired {e, t} at rate r (per second); r = Infinity snaps
+    cam.follow = (want, dt, rate = 5) => {
+      if (!cam.e || rate === Infinity) { cam.e = want.e.slice(); cam.t = want.t.slice(); return; }
+      const k = damp(rate, dt); cam.e = lerp(cam.e, want.e, k); cam.t = lerp(cam.t, want.t, k);
+    };
+    cam.shake = (sec, amp = 0.4) => { cam.shakeT = sec; cam.shakeAmp = amp; };
+    // call once per frame after follow(): builds VP for the renderer
+    cam.update = (aspect, dt = 0) => {
+      cam.aspect = aspect; cam.eye = cam.e.slice();
+      if (cam.shakeT > 0) { cam.shakeT -= dt; const s = cam.shakeT * cam.shakeAmp; cam.eye = add(cam.eye, [(Math.random() - .5) * s, (Math.random() - .5) * s, (Math.random() - .5) * s]); }
+      cam.basis = look(cam.eye, cam.t, cam.up);
+      cam.VP = mm(persp(cam.fov, aspect, cam.near, cam.far), cam.basis.m);
+      return cam;
+    };
+    // world point -> CSS pixel coords in an element of size (w, h); null if behind
+    cam.project = (p, w, h) => {
+      const m = cam.VP, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], ww = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+      return ww > 0 ? [(x / ww * 0.5 + 0.5) * w, (0.5 - y / ww * 0.5) * h, ww] : null;
+    };
+    // CSS pixel -> world ray direction from the eye
+    cam.ray = (px, py, w, h) => {
+      const nx = px / w * 2 - 1, ny = 1 - py / h * 2, t = Math.tan(cam.fov / 2), b = cam.basis;
+      return norm(add(add(mul(b.z, -1), mul(b.x, nx * t * cam.aspect)), mul(b.y, ny * t)));
+    };
+    // point on the camera-facing plane through p0 under a pixel
+    cam.planePoint = (px, py, w, h, p0) => {
+      const d = cam.ray(px, py, w, h), n = cam.basis.z, den = YS.math.dot(d, n) || 1e-6;
+      return add(cam.eye, mul(d, YS.math.dot(sub(p0, cam.eye), n) / den));
+    };
+    return cam;
+  };
+  // eye position for an orbit around a target
+  YS.orbit = (t, yaw, pitch, dist) => {
+    const cp = Math.cos(pitch);
+    return { e: add(t, [Math.sin(yaw) * cp * dist, Math.sin(pitch) * dist, Math.cos(yaw) * cp * dist]), t };
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · input: unified pointer handling (mouse, touch, pen) with pinch + wheel zoom
+// handlers: down(p) -> return true to claim the pointer · drag(p, dx, dy) · up(p) · zoom(factor) · tap(p)
+(function (YS) {
+  YS.Pointers = function (el, h = {}) {
+    const ptrs = new Map(); let pinch0 = 0;
+    const pos = e => { const r = el.getBoundingClientRect(); return { id: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
+    el.addEventListener('pointerdown', e => {
+      el.setPointerCapture(e.pointerId);
+      const p = pos(e); p.x0 = p.x; p.y0 = p.y; p.t0 = p.t;
+      ptrs.set(e.pointerId, p);
+      p.claimed = h.down ? !!h.down(p, ptrs.size) : false;
+      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); }
+    });
+    el.addEventListener('pointermove', e => {
+      const p = ptrs.get(e.pointerId); if (!p) return;
+      const n = pos(e), dx = n.x - p.x, dy = n.y - p.y; p.x = n.x; p.y = n.y; p.t = n.t;
+      if (ptrs.size === 2 && pinch0 && h.zoom && ![...ptrs.values()].some(q => q.claimed)) {
+        const [a, b] = [...ptrs.values()], d = Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
+        h.zoom(pinch0 / d); pinch0 = d;
+      } else if (h.drag) h.drag(p, dx, dy, ptrs.size);
+    });
+    const end = e => {
+      const p = ptrs.get(e.pointerId); if (!p) return;
+      ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
+      if (h.tap && !p.claimed && Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350) h.tap(p);
+      if (h.up) h.up(p);
+    };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('wheel', e => { e.preventDefault(); if (h.zoom) h.zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
+    return { count: () => ptrs.size };
+  };
+  // velocity of a dragged point from a short history (for flicks / throws)
+  YS.FlickTracker = function (windowMs = 110) {
+    let hist = [];
+    return {
+      reset(p) { hist = p ? [{ t: performance.now(), p }] : []; },
+      add(p) { const now = performance.now(); hist.push({ t: now, p }); hist = hist.filter(h => now - h.t < windowMs); },
+      velocity(maxSpeed = 80) {
+        const now = performance.now(), last = hist[hist.length - 1], first = hist[0];
+        if (!last || now - last.t > 70 || last.t - first.t < 12) return [0, 0, 0];
+        let v = YS.math.mul(YS.math.sub(last.p, first.p), 1000 / (last.t - first.t));
+        const s = YS.math.len(v); if (s > maxSpeed) v = YS.math.mul(v, maxSpeed / s);
+        return v;
+      },
+    };
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · ui: toast messages, text that only touches the DOM when it changes, and the main loop
+(function (YS) {
+  YS.ui = {
+    toast(msg, ms = 1500) {
+      const t = document.getElementById('toast'); if (!t) return;
+      t.textContent = msg; t.classList.add('on');
+      clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms);
+    },
+    text(id, s) { const el = document.getElementById(id); if (el && el._v !== s) { el._v = s; el.textContent = s; } },
+  };
+  // requestAnimationFrame loop with clamped dt (seconds)
+  YS.loop = fn => {
+    let last = performance.now();
+    const tick = now => { const dt = Math.min(0.05, (now - last) / 1000); last = now; fn(dt, now); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · look: the spider's outfit, shared by every minigame.
+// The outfit is one small plain object (YS.look.current). It is saved in localStorage and carried between
+// arcade pages in the URL hash (#look=...), so a page with blocked storage still gets the outfit.
+// Loading this module after the engine replaces YS.spiderParts (same signature, so games need no changes)
+// and wraps YS.Web so webs come out in the chosen colour. Colours: null = factory default, '#rrggbb', 'rainbow' or
+// 'candy' (cotton candy: drifts pink, lavender, sky blue), optionally followed by a finish ('.metal', '.chrome',
+// '.pearl' = iridescent) and '.glitter', e.g. 'candy.pearl.glitter'. Webs stay plain colours.
+(function (YS) {
+  const { add, sub, mul, dot, cross, norm, len, lerp, inFrame, seg, ball, model } = YS.math;
+  const KEY = 'ys.look.v1';
+
+  // ---- the catalogue: what the wardrobe offers ----
+  const STYLES = {
+    socks: ['none', 'plain', 'stripes', 'dots'],
+    shoes: ['none', 'sneaker', 'boot', 'flipper', 'clown'],
+    hat: ['none', 'top', 'party', 'beanie', 'crown', 'propeller', 'cowboy', 'bow'],
+  };
+  const FACE = ['googly', 'shades', 'stache', 'bowtie'];
+  const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow', 'candy'];
+  const FINISHES = ['', 'metal', 'chrome', 'pearl'];
+  const NAMES = { '#ff4f4f': 'Red', '#ff8a1f': 'Orange', '#ffd23f': 'Yellow', '#5ee36a': 'Green', '#3fe0c8': 'Aqua', '#4aa8ff': 'Blue', '#7b5cff': 'Purple', '#ff4fa3': 'Pink', '#ffffff': 'White', '#8a94a3': 'Silver', '#2a2d33': 'Black', '#8b5a2b': 'Brown', rainbow: 'Rainbow', candy: 'Cotton candy' };
+  const fresh = () => ({
+    v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null,
+    socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
+    hat: { style: 'none', col: '#7b5cff' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
+    web: null,
+  });
+
+  // outfits arrive from storage and URLs: keep only known fields with valid values
+  const okCol = v => v === null || (typeof v === 'string' && /^(#[0-9a-f]{6}|rainbow|candy)(\.(metal|chrome|pearl))?(\.glitter)?$/i.test(v));
+  const plainCol = v => (v === null || /^(#[0-9a-f]{6}|rainbow|candy)$/i.test(v) ? v : null);
+  const pickCol = (v, d) => (v !== undefined && okCol(v) ? v : d);
+  function clean(x) {
+    const L = fresh(); if (!x || typeof x !== 'object') return L;
+    if (typeof x.t === 'number' && isFinite(x.t)) L.t = x.t;
+    if (typeof x.name === 'string') L.name = x.name.replace(/[\u0000-\u001f]/g, '').slice(0, 18);
+    for (const k of ['body', 'plate', 'chels', 'eyes']) L[k] = pickCol(x[k], null);
+    L.web = plainCol(pickCol(x.web, null));
+    if (x.palps && typeof x.palps === 'object') { L.palps.col = pickCol(x.palps.col, null); L.palps.col2 = pickCol(x.palps.col2, null); }
+    if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
+    for (const k of ['socks', 'shoes', 'hat']) {
+      const s = x[k]; if (!s || typeof s !== 'object') continue;
+      if (STYLES[k].includes(s.style)) L[k].style = s.style;
+      L[k].col = pickCol(s.col, L[k].col) || L[k].col;
+      if (k === 'socks') L[k].col2 = pickCol(s.col2, L[k].col2) || L[k].col2;
+    }
+    if (x.face && typeof x.face === 'object') { for (const k of FACE) L.face[k] = !!x.face[k]; L.face.col = pickCol(x.face.col, L.face.col) || L.face.col; }
+    return L;
+  }
+
+  // ---- colours ----
+  const cache = {};
+  const hex = h => cache[h] || (cache[h] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
+  function hsv(h, s, v) {
+    h = ((h % 1) + 1) % 1; const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+    return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
+  }
+  const now = () => performance.now() / 1000;
+  // a colour value split into its base colour, finish and glitter (and joined back up)
+  const parsed = {};
+  const parse = v => !v ? { base: v, fin: '', glit: false } : parsed[v] || (parsed[v] = (() => {
+    const p = v.split('.'); return { base: p[0], fin: FINISHES.includes(p[1]) ? p[1] : '', glit: p.includes('glitter') };
+  })());
+  const join = (base, fin, glit) => !base ? base : base + (fin ? '.' + fin : '') + (glit ? '.glitter' : '');
+  // painted colours carry their finish to the renderer as tags on the colour array (see YS.Gfx draw)
+  const keep = (from, c) => { if (from.fin || from.glit) { c.fin = from.fin; c.glit = from.glit; } return c; };
+  const tagged = {};
+  const tag = (p, c) => !p.fin && !p.glit ? c : keep({ fin: FINISHES.indexOf(p.fin), glit: p.glit ? 1 : 0 }, c);
+  const CANDY = [[1, 0.62, 0.86], [0.8, 0.68, 1], [0.6, 0.82, 1], [0.8, 0.68, 1]];
+  const candy = x => { x = ((x % 1) + 1) % 1 * CANDY.length; const i = Math.floor(x), f = x - i, a = CANDY[i], b = CANDY[(i + 1) % CANDY.length], s = f * f * (3 - 2 * f); return lerp(a, b, s); };
+  // resolve a colour value; rainbow and cotton candy drift over time and `phase` offsets them per part
+  const colour = (v, phase = 0, def = YS.palette.metal, t = now()) => {
+    if (!v) return def;
+    const p = parse(v);
+    if (p.base === 'rainbow') return tag(p, hsv(t * 0.18 + phase, 0.78, 1));
+    if (p.base === 'candy') return tag(p, candy(t * 0.12 + phase));
+    return tagged[v] || (tagged[v] = tag(p, hex(p.base).slice()));
+  };
+  const shade = (c, k) => keep(c, [c[0] * k, c[1] * k, c[2] * k]);
+
+  // ---- a random goofy outfit (the wardrobe's Surprise button, and the school's class): changes L in place ----
+  function randomize(L, R = Math.random) {
+    const cols = SWATCHES, pick0 = a => a[Math.floor(R() * a.length)];
+    // most parts plain, some metal, mirror or iridescent, a few sparkly
+    const fancy = c => join(c, R() < 0.3 ? pick0(FINISHES.slice(1)) : '', R() < 0.15);
+    const pick = a => a === cols ? fancy(pick0(cols)) : pick0(a);
+    L.body = R() < 0.25 ? null : pick(cols); L.plate = pick(cols); L.eyes = R() < 0.5 ? null : pick(cols);
+    L.chels = R() < 0.3 ? null : pick(cols);
+    L.palps = { col: R() < 0.3 ? null : pick(cols), col2: R() < 0.2 ? null : pick(cols) };
+    const legMode = R(); const one = pick(cols), two = pick(cols);
+    L.legs = L.legs.map((_, i) => legMode < 0.3 ? one : legMode < 0.6 ? (i % 2 ? one : two) : legMode < 0.85 ? cols[i % 8] : 'rainbow');
+    L.socks = { style: pick(STYLES.socks), col: pick(cols), col2: pick(cols) };
+    L.shoes = { style: pick(STYLES.shoes.slice(1)), col: pick(cols) };
+    L.hat = { style: pick(STYLES.hat.slice(1)), col: pick(cols) };
+    L.face = { googly: R() < 0.45, shades: R() < 0.25, stache: R() < 0.35, bowtie: R() < 0.35, col: pick(cols) };
+    L.web = R() < 0.35 ? 'rainbow' : pick0(cols);
+    return L;
+  }
+
+  // ---- state: hash > storage > defaults ----
+  const listeners = [];
+  const look = { STYLES, FACE, SWATCHES, FINISHES, NAMES, KEY, fresh, clean, colour, hsv, parse, join, randomize, current: fresh() };
+  function fromHash() {
+    const m = /[#&]look=([^&]+)/.exec(location.hash || ''); if (!m) return null;
+    try { return clean(JSON.parse(decodeURIComponent(m[1]))); } catch (e) { return null; }
+  }
+  function fromStore() { try { const s = localStorage.getItem(KEY); return s ? clean(JSON.parse(s)) : null; } catch (e) { return null; } }
+  look.save = () => { try { localStorage.setItem(KEY, JSON.stringify(look.current)); } catch (e) { /* storage blocked: the hash still carries it */ } };
+  const apply = L => { look.current = L; look.save(); listeners.forEach(fn => fn(look.current)); };
+  look.set = L => { L = clean(L); L.t = Date.now(); apply(L); pushSoon(); };
+  look.reset = () => look.set(fresh());
+  look.onChange = fn => listeners.push(fn);
+  // a link to another arcade page that carries the outfit along
+  look.href = page => page + '#look=' + encodeURIComponent(JSON.stringify(look.current));
+  const h = fromHash(), s = fromStore();
+  look.current = h && (!s || h.t >= s.t) ? h : s || h || fresh();
+  if (h) look.save();
+  YS.look = look;
+
+  // ---- cloud copy: the viewer's own private db document, so the outfit survives a cleared browser and
+  // follows them to other devices. Optional: without the db capability everything above still works.
+  let ref = null, busy = false, again = false, timer = 0;
+  function pushSoon() { clearTimeout(timer); timer = setTimeout(push, 700); }
+  async function push() {
+    if (!ref) return; if (busy) { again = true; return; }
+    busy = true;
+    try { await ref.set({ look: look.current }); } catch (e) { /* offline or read-only: the local copy still holds it */ }
+    busy = false; if (again) { again = false; push(); }
+  }
+  async function connect() {
+    try {
+      const C = globalThis.claude; if (!C || !C.use) return false;
+      const [db, user] = await Promise.all([C.use('db'), C.use('user')]);
+      if (!db || !user) return true;
+      const id = await user.id(); if (!id) return true;
+      const r = db.doc('data/users/' + id + '/look'), snap = await r.get();
+      ref = r; look.cloud = true;
+      const remote = snap.exists && snap.data() ? clean(snap.data().look) : null;
+      if (remote && remote.t > look.current.t) apply(remote);
+      else if (look.current.t > (remote ? remote.t : 0)) push();
+    } catch (e) { /* no cloud copy this visit */ }
+    return true;
+  }
+  // the page runtime may attach window.claude a moment after this script runs
+  let tries = 0; (function tryConnect() { connect().then(ok => { if (!ok && ++tries < 8) setTimeout(tryConnect, 500); }); })();
+
+  // ---- drawing helpers ----
+  // shape in a local frame given by unit axes X, Y, Z around point o
+  const piece = (o, X, Y, Z, s, off) => model(mul(X, s[0]), mul(Y, s[1]), mul(Z, s[2]), add(o, add(add(mul(X, off[0]), mul(Y, off[1])), mul(Z, off[2]))));
+  const spun = (f, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return { o: f.o, x: add(mul(f.x, c), mul(f.z, s)), y: f.y, z: add(mul(f.x, -s), mul(f.z, c)) }; };
+
+  const HZ = 0.8, HY = 0.25, HS = 1.55; // top of the head, where hats sit, and how oversized they are (bigger = sillier)
+  function hat(out, M, F, L, t) {
+    const st = L.hat.style; if (st === 'none') return;
+    const c = colour(L.hat.col, 0.1, YS.palette.orange, t), W = YS.palette.white, D = YS.palette.dark, sp = { spec: 0.5 };
+    // a scaled frame with its origin on top of the head: hat shapes are modelled at unit scale around (0, 0, 0)
+    const f = { o: add(F.o, add(mul(F.y, HY), mul(F.z, HZ))), x: mul(F.x, HS), y: mul(F.y, HS), z: mul(F.z, HS) };
+    const at = (y, z = 0) => [0, y, z];
+    if (st === 'top') {
+      out.push([M.ring, inFrame(f, [0.27, 0.03, 0.27], at(0.02)), c, sp]);
+      out.push([M.ring, inFrame(f, [0.17, 0.32, 0.17], at(0.19)), c, sp]);
+      out.push([M.ring, inFrame(f, [0.175, 0.06, 0.175], at(0.08)), shade(c, 0.45), sp]);
+    } else if (st === 'party') {
+      out.push([M.cone, inFrame(f, [0.15, 0.4, 0.15], at(0.2)), c, sp]);
+      out.push([M.ring, inFrame(f, [0.155, 0.04, 0.155], at(0.02)), W, sp]);
+      out.push([M.ico1, inFrame(f, [0.06, 0.06, 0.06], at(0.42)), colour('rainbow', 0, W, t), { spec: 0.4 }]);
+    } else if (st === 'beanie') {
+      out.push([M.ico1, inFrame(f, [0.21, 0.17, 0.21], at(0.0)), c, { spec: 0.15 }]);
+      out.push([M.ring, inFrame(f, [0.215, 0.07, 0.215], at(0.02)), shade(c, 0.75), { spec: 0.15 }]);
+      out.push([M.ico1, inFrame(f, [0.075, 0.075, 0.075], at(0.2)), W, { spec: 0.1 }]);
+    } else if (st === 'crown') {
+      out.push([M.ring, inFrame(f, [0.19, 0.09, 0.19], at(0.05)), c, { spec: 1 }]);
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2, x = Math.cos(a) * 0.15, z = Math.sin(a) * 0.15;
+        out.push([M.cone, inFrame(f, [0.05, 0.13, 0.05], [x, 0.15, z]), c, { spec: 1 }]);
+        out.push([M.ico0, inFrame(f, [0.03, 0.03, 0.03], [x * 1.12, 0.05, z * 1.12]), colour('rainbow', i / 6, W, t), { e: 0.6 }]);
+      }
+    } else if (st === 'propeller') {
+      // the dome sits down on the head (PY) but is a bit shallower front-to-back and nudged back (PZ), so its
+      // front stops short of the eyes and glasses; the visor (VY) rests on the head's top edge, just above googly eyes
+      const PY = 0.03, PZ = -0.05, VY = 0.023;
+      out.push([M.ico1, inFrame(f, [0.2, 0.13, 0.17], at(PY, PZ)), c, sp]);
+      out.push([M.box, inFrame(f, [0.26, 0.025, 0.16], at(VY, 0.2 + PZ)), shade(c, 0.7), sp]);
+      out.push([M.hex, inFrame(f, [0.015, 0.14, 0.015], at(0.18 + PY, PZ)), D, sp]);
+      const r = spun(F, t * 14), hub = add(f.o, add(mul(f.y, 0.25 + PY), mul(f.z, PZ))), B = 0.46 * HS;
+      out.push([M.box, piece(hub, r.x, r.y, r.z, [B, 0.025, 0.1], [0, 0, 0]), [1, 0.3, 0.3], sp]);
+      out.push([M.box, piece(hub, r.z, r.y, r.x, [B, 0.025, 0.1], [0, 0.004, 0]), [0.3, 0.6, 1], sp]);
+    } else if (st === 'cowboy') {
+      out.push([M.ring, inFrame(f, [0.34, 0.025, 0.31], at(0.03)), c, sp]);
+      out.push([M.oct, inFrame(f, [0.16, 0.18, 0.18], at(0.13)), c, sp]);
+      out.push([M.oct, inFrame(f, [0.165, 0.04, 0.185], at(0.07)), shade(c, 0.4), sp]);
+    } else if (st === 'bow') {
+      out.push([M.ico1, inFrame(f, [0.13, 0.09, 0.05], [-0.12, 0.07, -0.02]), c, sp]);
+      out.push([M.ico1, inFrame(f, [0.13, 0.09, 0.05], [0.12, 0.07, -0.02]), c, sp]);
+      out.push([M.ico1, inFrame(f, [0.055, 0.055, 0.055], [0, 0.07, -0.02]), shade(c, 0.75), sp]);
+    }
+  }
+
+  function face(out, M, f, L, t, eyeC, eyeE, squint) {
+    const F = L.face, c = colour(F.col, 0.3, YS.palette.dark, t), D = YS.palette.dark, W = YS.palette.white;
+    // the four glowing eyes (googly eyes replace the top pair)
+    [[-0.1, 0.12], [0.1, 0.12], [-0.17, 0.0], [0.17, 0.0]].forEach(([x, y], i) => {
+      if (F.googly && i < 2) return;
+      const r = i < 2 ? 0.065 : 0.045;
+      out.push([M.ico0, inFrame(f, [r, r * (1 - 0.7 * squint), 0.04], [x, 0.06 + y, 1.06]), eyeC, { e: eyeE }]);
+    });
+    sideEyes(out, M, f, eyeC, eyeE, squint);
+    if (F.googly) {
+      // pupils fall toward the ground, so they roll around when the spider tumbles
+      let dx = -f.x[1], dy = -f.y[1]; const l = Math.hypot(dx, dy);
+      if (l > 0.08) { dx /= l; dy /= l; } else { dx = 0; dy = 0; }
+      const wob = Math.sin(t * 11) * 0.006;
+      for (const s of [-1, 1]) {
+        const x = s * 0.1, y = 0.17; // tops level with the top of the head
+        out.push([M.ico1, inFrame(f, [0.095, 0.095, 0.04], [x, y, 1.07]), W, { spec: 0.6 }]);
+        out.push([M.ico1, inFrame(f, [0.05, 0.05, 0.03], [x + dx * 0.04 + wob, y + dy * 0.04, 1.1]), D, { spec: 1 }]);
+      }
+    }
+    if (F.shades) {
+      for (const s of [-1, 1]) out.push([M.box, inFrame(f, [0.15, 0.09, 0.025], [s * 0.1, 0.14, 1.13]), [0.04, 0.04, 0.06], { spec: 1.4 }]);
+      out.push([M.box, inFrame(f, [0.36, 0.025, 0.025], [0, 0.18, 1.13]), c, { spec: 0.8 }]);
+    }
+    if (F.stache) for (const s of [-1, 1]) {
+      out.push([M.ico1, inFrame(f, [0.1, 0.035, 0.035], [s * 0.075, -0.05, 1.07]), c, { spec: 0.2 }]);
+      out.push([M.ico1, inFrame(f, [0.04, 0.03, 0.03], [s * 0.16, -0.025, 1.06]), c, { spec: 0.2 }]);
+    }
+    if (F.bowtie) {
+      // tucked just behind the chelicerae, which hang in front of it
+      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.08, 0.06, 0.03], [s * 0.075, -0.13, 0.93]), c, { spec: 0.5 }]);
+      out.push([M.ico1, inFrame(f, [0.035, 0.035, 0.035], [0, -0.13, 0.95]), shade(c, 0.7), { spec: 0.5 }]);
+    }
+  }
+
+  // the rest of a jumping spider's eight: a small eye on each side of the head, and two on the back corners of the head
+  // looking out and backwards. They glow and squint with the front four.
+  const SIDE_EYE = { x: 0.185, y: 0.1, z: 0.93, r: 0.04 }, BACK_EYE = { x: 0.17, y: 0.2, z: 0.73, r: 0.05 };
+  function sideEyes(out, M, f, eyeC, eyeE, squint) {
+    const sq = 1 - 0.7 * squint, E = SIDE_EYE, B = BACK_EYE;
+    for (const s of [-1, 1]) {
+      out.push([M.ico0, inFrame(f, [0.03, E.r * sq, E.r], [s * E.x, E.y, E.z]), eyeC, { e: eyeE }]);
+      // tipped out and back so they peek over the shoulders
+      const X = norm(add(mul(f.x, 0.8), mul(f.y, s * 0.6))), Y = norm(add(mul(f.y, 0.8), mul(f.x, -s * 0.6)));
+      const o = add(f.o, add(add(mul(f.x, s * B.x), mul(f.y, B.y)), mul(f.z, B.z)));
+      out.push([M.ico0, model(mul(X, B.r), mul(Y, B.r * 0.55 * sq + 0.01), mul(f.z, B.r * 0.9), o), eyeC, { e: eyeE }]);
+    }
+  }
+
+  function sock(out, M, L, a, ft, l, t, th) {
+    const st = L.socks.style; if (st === 'none') return false;
+    const c1 = colour(L.socks.col, l / 8, YS.palette.white, t), c2 = colour(L.socks.col2, l / 8 + 0.5, YS.palette.orange, t), sp = { spec: 0.15 };
+    const top = lerp(a, ft, 0.08), r = LEG_R[2] * th; // snug over the lower leg
+    if (st === 'stripes') {
+      const n = 5; for (let i = 0; i < n; i++) out.push([M.hex, seg(lerp(top, ft, i / n), lerp(top, ft, (i + 1) / n), r + 0.018), i % 2 ? c2 : c1, sp]);
+    } else out.push([M.hex, seg(top, ft, r + 0.016), c1, sp]);
+    if (st === 'dots') for (let i = 1; i < 4; i++) out.push([M.ico0, ball(lerp(top, ft, i / 4), r + 0.025 - i * 0.002), c2, sp]); // polka bumps
+    out.push([M.ring, seg(lerp(a, ft, 0.02), lerp(a, ft, 0.12), r + 0.03), st === 'plain' ? c2 : c1, sp]); // cuff
+    return true;
+  }
+
+  function shoe(out, M, L, h, a, ft, l, t, fz, th) {
+    const st = L.shoes.style; if (st === 'none') return false;
+    const c = colour(L.shoes.col, l / 8, YS.palette.orange, t), W = YS.palette.white, D = YS.palette.dark, sp = { spec: 0.6 };
+    // shoe frame: U up the leg, Z toes pointing out along the leg's reach, X across
+    let U = sub(a, ft); U = len(U) > 1e-4 ? norm(U) : [0, 1, 0];
+    let out3 = sub(ft, h); out3 = sub(out3, mul(U, dot(out3, U)));
+    if (len(out3) < 1e-3) out3 = sub(fz, mul(U, dot(fz, U)));
+    const Z = norm(out3), X = cross(U, Z), K = 1.3 * th, P = (s, o) => piece(ft, X, U, Z, s.map(v => v * K), o.map(v => v * K));
+    if (st === 'sneaker') {
+      out.push([M.box, P([0.15, 0.11, 0.27], [0, -0.005, 0.05]), c, sp]);
+      out.push([M.ico1, P([0.075, 0.055, 0.07], [0, -0.02, 0.18]), c, sp]);
+      out.push([M.box, P([0.165, 0.035, 0.31], [0, -0.07, 0.06]), W, { spec: 0.2 }]);
+      out.push([M.box, P([0.06, 0.02, 0.12], [0, 0.055, 0.07]), W, { spec: 0.2 }]); // laces
+    } else if (st === 'boot') {
+      out.push([M.box, P([0.16, 0.12, 0.26], [0, -0.01, 0.05]), c, sp]);
+      out.push([M.hex, seg(ft, lerp(ft, a, 0.5), LEG_R[2] * th + 0.03), c, sp]);
+      out.push([M.box, P([0.17, 0.035, 0.28], [0, -0.075, 0.05]), D, { spec: 0.3 }]);
+    } else if (st === 'flipper') {
+      out.push([M.box, P([0.13, 0.1, 0.15], [0, 0, 0.01]), c, sp]);
+      out.push([M.box, P([0.3, 0.025, 0.42], [0, -0.06, 0.22]), c, sp]);
+      out.push([M.box, P([0.2, 0.02, 0.06], [0, -0.05, 0.42]), shade(c, 0.7), sp]);
+    } else if (st === 'clown') {
+      out.push([M.box, P([0.2, 0.13, 0.4], [0, -0.005, 0.12]), c, sp]);
+      out.push([M.ico1, P([0.13, 0.1, 0.12], [0, 0.0, 0.32]), c, sp]);
+      out.push([M.box, P([0.21, 0.03, 0.46], [0, -0.075, 0.14]), W, { spec: 0.2 }]);
+      out.push([M.ico0, P([0.035, 0.035, 0.035], [0, 0.07, 0.05]), W, { spec: 0.2 }]); // pompom button
+    }
+    return true;
+  }
+
+  // chelicerae ("chels"): two ice-cream cones hanging under the eyes, scoop on top, fang tip pointing down and
+  // a little inward. They default to the stripe colour and swing apart while the spider is eating (opts.fang 0..1).
+  function chels(out, M, f, L, t, accent, fang) {
+    const c = colour(L.chels, 0.6, accent, t), hi = keep(c, c.map(v => Math.min(1, v * 1.2 + 0.08))), sp = { spec: 0.7 };
+    const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
+    for (const s of [-1, 1]) {
+      const B = at([s * CHEL.x, CHEL.y, CHEL.z]), T = at([s * (CHEL.tx + 0.07 * fang), CHEL.ty, CHEL.tz + 0.05 * fang]);
+      const Y = norm(sub(T, B)), X = norm(cross(Y, f.z)), Z = cross(X, Y), Lc = len(sub(T, B));
+      out.push([M.cone, piece(lerp(B, T, 0.5), X, Y, Z, [CHEL.r, Lc, CHEL.r], [0, 0, 0]), shade(c, 0.82), sp]); // the cone, apex = fang tip
+      out.push([M.ico1, piece(B, X, Y, Z, [CHEL.r * 1.25, CHEL.r * 1.05, CHEL.r * 1.25], [0, -CHEL.r * 0.35, 0]), hi, sp]); // the scoop
+    }
+  }
+  // pedipalps ("palps"): two little feeler arms either side of the chels, each a jointed arm ending in a round
+  // bulb. Colour 1 paints the arm, colour 2 the bulb. They are drawn, not simulated: they waggle when idle, pump
+  // along while walking, flap when the spider is held or flipping, droop when it is dizzy and reach in to hold
+  // the snack while the spider is eating.
+  function palps(out, M, f, L, t, metal, accent, spider, fang) {
+    const st = spider.st, c1 = colour(L.palps.col, 0.7, metal, t), c2 = colour(L.palps.col2, 0.9, accent, t), J = YS.palette.joint;
+    const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
+    const walking = st.walk && st.tone > 0.7 && st.air === 0, flail = spider.held() || st.pose === 'flail' || st.air > 0.15;
+    const droop = 1 - Math.min(1, st.tone / 0.7);
+    for (const s of [-1, 1]) {
+      const ph = s > 0 ? 0 : 1.9;
+      let lift = 0.025 * Math.sin(t * 2.6 + ph) + 0.015 * Math.sin(t * 6.1 + ph * 2), reach = 0.02 * Math.sin(t * 1.7 + ph);
+      if (walking) { const u = t * Math.PI * 2 * st.gaitFreq + (s > 0 ? 0 : Math.PI); reach += 0.07 * Math.sin(u); lift += 0.05 * Math.max(0, Math.cos(u)); }
+      if (flail) { lift += 0.09 * Math.sin(t * 19 + ph * 1.7); reach += 0.05 * Math.sin(t * 13 + ph); }
+      lift -= 0.12 * droop; reach -= 0.05 * droop;
+      const B = at([s * 0.165, -0.07, 0.99]);
+      const K = at([s * (0.27 - 0.03 * fang), 0.05 + lift * 0.6 + 0.07 * fang, 1.17 + reach * 0.5 + 0.06 * fang]);
+      const T = at([s * (0.24 - 0.13 * fang), -0.18 + lift + 0.17 * fang, 1.3 + reach + 0.15 * fang]); // fang out: hug the snack
+      out.push([M.hex, seg(B, K, 0.04), c1, { spec: 0.8 }]);
+      out.push([M.ico0, ball(K, 0.05), J, { spec: 1 }]);
+      out.push([M.hex, seg(K, T, 0.035), c1, { spec: 0.8 }]);
+      out.push([M.ico1, ball(T, 0.07), c2, { spec: 0.7 }]); // the bulb
+    }
+  }
+  const CHEL = { x: 0.085, y: -0.05, z: 1.0, tx: 0.065, ty: -0.24, tz: 1.05, r: 0.065 };
+
+  // stocky legs: segment radii (upper, middle, lower), joint ball radii (knee, ankle, foot), and a thickness per leg
+  // pair from front to back; the front pair is the beefiest, like a jumping spider's
+  const LEG_R = [0.12, 0.1, 0.075], LEG_J = [0.13, 0.11, 0.1], LEG_TH = [1.2, 1, 0.95, 1];
+
+  // ---- the dressed spider: drop-in replacement for the engine's YS.spiderParts ----
+  // opts as before (metal, accent, eye, eyeGlow, squint, fang) plus look: an outfit to draw instead of the saved one.
+  // A game's mood eye colours win over the outfit; passing the plain default eye colour means "no mood".
+  YS.spiderParts = (g, spider, R, opts = {}) => {
+    // a scaled spider (YS.Spider scale option) is drawn at full size around its own centre, then shrunk to fit
+    const sc = spider.scale || 1, o = sc !== 1 ? spider.frameOf(R).o : null;
+    if (o) { R = R.slice(); for (const i of spider.idx) R[i] = add(o, mul(sub(R[i], o), 1 / sc)); }
+    const out = dressed(g, spider, R, opts);
+    if (o) for (const it of out) {
+      const m = it[1]; for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) m[k] *= sc;
+      for (let a = 0; a < 3; a++) m[12 + a] = o[a] + (m[12 + a] - o[a]) * sc;
+    }
+    return out;
+  };
+  function dressed(g, spider, R, opts) {
+    const P = YS.palette, L = opts.look || look.current, f = spider.frameOf(R), M = g.M, out = [], t = now();
+    const metal = opts.metal || colour(L.body, 0, P.metal, t), accent = opts.accent || colour(L.plate, 0.5, P.orange, t);
+    const eyeC = opts.eye && opts.eye !== P.eye ? opts.eye : colour(L.eyes, 0.25, P.eye, t);
+    const eyeE = opts.eyeGlow ?? (0.25 + 0.75 * spider.st.tone), bodySp = L.body ? 0.7 : 1;
+    out.push([M.ico1, inFrame(f, [0.62, 0.3, 0.74], [0, 0.02, 0.05]), metal, { spec: bodySp }]);   // thorax
+    out.push([M.oct, inFrame(f, [0.5, 0.1, 0.62], [0, 0.29, 0.05]), accent, { spec: 0.6 }]);  // armour plate
+    out.push([M.oct, inFrame(f, [0.34, 0.06, 0.44], [0, 0.36, 0.03]), accent, { spec: 0.6 }]); // its raised middle, so it reads as domed
+    out.push([M.ico1, inFrame(f, [0.52, 0.42, 0.66], [0, 0.16, -1.02]), metal, { spec: bodySp }]); // abdomen
+    out.push([M.box, inFrame(f, [0.62, 0.1, 0.22], [0, 0.5, -1.0]), accent, { spec: 0.5 }]);  // stripe
+    out.push([M.box, inFrame(f, [0.4, 0.07, 0.22], [0, 0.57, -1.0]), accent, { spec: 0.5 }]);   // stripe's raised middle: covers the abdomen's crown and reads as a curve
+    out.push([M.box, inFrame(f, [0.36, 0.32, 0.34], [0, 0.1, 0.88]), P.dark, { spec: 0.8 }]); // head: tall enough to hold its eyes
+    face(out, M, f, L, t, eyeC, eyeE, opts.squint || 0);
+    chels(out, M, f, L, t, accent, opts.fang || 0);
+    palps(out, M, f, L, t, metal, accent, spider, opts.fang || 0);
+    hat(out, M, f, L, t);
+    spider.legs.forEach((Lg, l) => {
+      const h = R[Lg.hip], k = R[Lg.knee], a = R[Lg.ankle], ft = R[Lg.foot], lc = L.legs[l], th = LEG_TH[Lg.k];
+      const up = lc ? colour(lc, l / 8, metal, t) : metal, mid = lc ? shade(colour(lc, l / 8 + 0.04, accent, t), 0.8) : accent;
+      out.push([M.ico0, ball(h, .16), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(h, k, LEG_R[0] * th), up, { spec: lc ? 0.7 : 1 }]);
+      out.push([M.ico0, ball(k, LEG_J[0] * th), P.joint, { spec: 1 }]);
+      out.push([M.hex, seg(k, a, LEG_R[1] * th), mid, { spec: 0.6 }]);
+      out.push([M.ico0, ball(a, LEG_J[1] * th), P.joint, { spec: 1 }]);
+      if (!sock(out, M, L, a, ft, l, t, th)) out.push([M.hex, seg(a, ft, LEG_R[2] * th), P.dark, { spec: 0.8 }]);
+      if (!shoe(out, M, L, h, a, ft, l, t, f.z, th)) out.push([M.ico0, ball(ft, LEG_J[2] * th), L.socks.style !== 'none' ? colour(L.socks.col, l / 8, P.white, t) : P.dark, { spec: 0.8 }]);
+    });
+    return out;
+  }
+
+  // ---- webs in the outfit's colour (rainbow = concentric bands drifting outward) ----
+  const baseWeb = YS.Web;
+  YS.Web = function (w, o) {
+    const web = baseWeb(w, o), plain = web.parts, NS = web.NS, NR = web.NR, radial = NR * NS;
+    web.parts = (g, Rp, col, glow = 0.35) => {
+      const v = look.current.web; if (!v || col) return plain(g, Rp, col, glow);
+      const t = now(), out = [];
+      web.threads.forEach((th, i) => {
+        const ring = i < radial ? Math.floor(i / NS) + 0.5 : Math.floor((i - radial) / NS) + 1;
+        const c = v === 'rainbow' ? hsv(ring / NR * 0.85 - t * 0.12, 0.85, 1) : v === 'candy' ? candy(ring / NR - t * 0.12) : hex(v);
+        out.push([g.M.hex, seg(Rp[th.a], Rp[th.b], 0.024), c, { e: v === 'rainbow' || v === 'candy' ? 0.5 : glow }]);
+      });
+      for (const i of web.idx) out.push([g.M.ico0, ball(Rp[i], 0.045), YS.palette.white, { e: 0.5 }]);
+      return out;
+    };
+    return web;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// arcade: back to the wardrobe, carrying the outfit along
+{ const a = document.getElementById('ys-wardrobe'); if (a) { const up = () => { a.href = YS.look.href('index.html'); }; up(); YS.look.onChange(up); a.addEventListener('pointerdown', up); a.addEventListener('focus', up); } }
+
+// climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
+//   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
+// exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K) so the body can roll
+// from floor to wall to ceiling; outside corners round themselves, because the body rides at a fixed distance.
+(function (YS) {
+  const { add, sub, mul, dot, len, norm, lerp, clamp } = YS.math;
+
+  function eval1(s, p) { // -> {d, n}
+    if (s.type === 'sph') { const v = sub(p, s.c), l = len(v); return { d: l - s.r, n: l > 1e-6 ? mul(v, 1 / l) : [0, 1, 0] }; }
+    if (s.type === 'cap') {
+      const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1), v = sub(p, add(s.a, mul(ab, t))), l = len(v);
+      return { d: l - s.r, n: l > 1e-6 ? mul(v, 1 / l) : [0, 1, 0] };
+    }
+    if (s.type === 'cyl') {
+      const x = p[0] - s.c[0], z = p[2] - s.c[2], rad = Math.hypot(x, z) || 1e-6, y = p[1] - s.c[1] - s.h / 2;
+      const out = [x / rad, 0, z / rad], cap = [0, Math.sign(y) || 1, 0], dr = rad - s.r, dy = Math.abs(y) - s.h / 2;
+      if (dr > 0 && dy > 0) { const l = Math.hypot(dr, dy); return { d: l, n: add(mul(out, dr / l), mul(cap, dy / l)) }; }
+      return dr > dy ? { d: dr, n: out } : { d: dy, n: cap };
+    }
+    const q = [0, 0, 0], sg = [1, 1, 1];
+    let m = -Infinity, ax = 0, o2 = 0;
+    for (let a = 0; a < 3; a++) {
+      const c = (s.min[a] + s.max[a]) / 2, v = p[a] - c;
+      sg[a] = v < 0 ? -1 : 1; q[a] = Math.abs(v) - (s.max[a] - s.min[a]) / 2;
+      if (q[a] > m) { m = q[a]; ax = a; }
+      if (q[a] > 0) o2 += q[a] * q[a];
+    }
+    if (m <= 0) { const n = [0, 0, 0]; n[ax] = sg[ax]; return { d: m, n }; }
+    const l = Math.sqrt(o2);
+    return { d: l, n: [0, 1, 2].map(a => Math.max(0, q[a]) * sg[a] / l) };
+  }
+
+  // K: inside-corner rounding; must leave room for the spider's nose
+  YS.Sdf = function (solids, K = 2.4) {
+    const S = { solids, strands: [] };
+    const nearest = (list, p, best) => { for (const s of list) { const e = eval1(s, p); if (!best || e.d < best.d) best = e; } return best; };
+    S.solid = p => nearest(solids, p, null);
+    S.exact = p => nearest(S.strands, p, S.solid(p));
+    S.smooth = p => {
+      let d = Infinity, g = [0, 1, 0];
+      for (const list of [solids, S.strands]) for (const s of list) {
+        const e = eval1(s, p);
+        if (e.d > d + K) continue;
+        if (d > e.d + K) { d = e.d; g = e.n; continue; }
+        const k = K * clamp(1 - dot(g, e.n) / (len(g) || 1), 0, 1); // flush surfaces meet without a bump
+        if (k < 1e-4) { if (e.d < d) { d = e.d; g = e.n; } continue; }
+        const h = clamp(0.5 + 0.5 * (d - e.d) / k, 0, 1);
+        d = d + (e.d - d) * h - k * h * (1 - h); g = lerp(g, e.n, h);
+      }
+      const gl = len(g);
+      return { d, n: gl > 1e-4 ? mul(g, 1 / gl) : [0, 1, 0], gl: Math.max(0.5, gl) };
+    };
+    // closest surface point to p (exact field)
+    S.onSurface = (p, lift = 0) => {
+      let e;
+      for (let i = 0; i < 5; i++) { e = S.exact(p); if (Math.abs(e.d - lift) < 1e-3) break; p = sub(p, mul(e.n, e.d - lift)); }
+      return { p, n: e.n };
+    };
+    // how far one can go from a toward b before coming within `pad` of something (b's distance if clear)
+    S.march = (a, b, pad) => {
+      const L = len(sub(b, a)), dir = norm(sub(b, a));
+      let t = 0;
+      for (let i = 0; i < 200 && t < L; i++) { const d = S.solid(add(a, mul(dir, t))).d; if (d < pad) return t; t += Math.max(0.05, d - pad); }
+      return L;
+    };
+    // the deepest point where a straight line a-b cuts into something solid, or null when it is clear
+    S.cut = (a, b) => {
+      const L = len(sub(b, a)), dir = norm(sub(b, a));
+      let t = 0, worst = -0.03, at = null;
+      while (t < L) { const p = add(a, mul(dir, t)), d = S.solid(p).d; if (d < worst) { worst = d; at = p; } t += Math.max(0.12, d); }
+      return at;
+    };
+    return S;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · kitchen: the level. Every shape is both what you see and what you stick to.
+(function (YS) {
+  const X = 30, Z = 22, H = 32, W = 2;
+  const C = {
+    floor: [0.5, 0.42, 0.34], wall: [0.42, 0.52, 0.55], ceil: [0.6, 0.6, 0.57], cab: [0.28, 0.4, 0.44], top: [0.74, 0.71, 0.66], wood: [0.5, 0.31, 0.18],
+    steel: [0.6, 0.64, 0.68], red: [0.78, 0.2, 0.16], yellow: [0.95, 0.75, 0.2], orange: [1, 0.5, 0.12], green: [0.4, 0.62, 0.25], dark: [0.15, 0.16, 0.18], cream: [0.9, 0.86, 0.76], blue: [0.25, 0.42, 0.7],
+  };
+  const box = (x0, y0, z0, x1, y1, z1, c, o) => ({ type: 'box', min: [x0, y0, z0], max: [x1, y1, z1], c, o });
+  const cyl = (x, y, z, r, h, c, o) => ({ type: 'cyl', c: [x, y, z], r, h, col: c, o });
+  const sph = (x, y, z, r, c, o) => ({ type: 'sph', c: [x, y, z], r, col: c, o });
+  const solids = [
+    box(-X, -W, -Z, X, 0, Z, C.floor, { chk: 1 }),
+    box(-X, H, -Z, X, H + W, Z, C.ceil, { e: 0.35 }),
+    box(-X - W, -W, -Z - W, -X, H + W, Z + W, C.wall, { e: 0.28 }), box(X, -W, -Z - W, X + W, H + W, Z + W, C.wall, { e: 0.28 }),
+    box(-X, -W, -Z - W, X, H + W, -Z, C.wall, { e: 0.28 }), box(-X, -W, Z, X, H + W, Z + W, C.wall, { e: 0.28 }),
+    // counter along the back wall, upper cabinets, a shelf, the fridge
+    box(-X, 0, -Z, 14, 12, -13, C.cab), box(-X, 12, -Z, 14, 13, -12, C.top, { chk: 1 }),
+    box(-28, 19, -Z, -8, 27, -16.5, C.cab), box(-3, 19, -Z, 13, 19.6, -17, C.wood),
+    box(16, 0, -Z, 28, 24, -11, C.steel, { spec: 0.8 }),
+    // on the counter and the shelf
+    box(-27, 13, -20, -22, 17, -16, C.steel, { spec: 0.8 }), cyl(-16, 13, -16, 1.4, 2.8, C.red), cyl(6, 13, -17, 2.8, 3.4, C.steel, { spec: 0.9 }),
+    box(-12, 13, -20.5, -8, 18, -18.8, C.yellow), sph(-18.6, 14.3, -19.8, 1.3, C.orange), sph(-20, 14.2, -17.5, 1.2, C.green),
+    cyl(0, 19.6, -19.5, 1.1, 2.6, C.cream), cyl(4, 19.6, -19.5, 1.3, 3.4, C.blue), cyl(9, 19.6, -19.5, 1.1, 2.2, C.yellow),
+    // table, what is on it, and a chair
+    box(-13, 10, 1, 13, 10.8, 13, C.wood), ...[[-12, 2], [10.8, 2], [-12, 10.8], [10.8, 10.8]].map(([x, z]) => box(x, 0, z, x + 1.2, 10, z + 1.2, C.wood)),
+    box(-8, 10.8, 4, -3, 11.8, 8, C.blue), box(-7.6, 11.8, 4.4, -3.4, 12.6, 7.6, C.red), cyl(5, 10.8, 7, 1.4, 3, C.cream),
+    box(-3, 6, 16, 5, 6.7, 21, C.wood), ...[[-3, 16], [4.2, 16], [-3, 20.2], [4.2, 20.2]].map(([x, z]) => box(x, 0, z, x + 0.8, 6, z + 0.8, C.wood)), box(-3, 6.7, 20.2, 5, 14, 21, C.wood),
+    // lamp over the table, a pipe up the wall, wall shelves to leap between
+    cyl(0, 23, 7, 0.2, 9, C.dark), cyl(0, 20.5, 7, 3.2, 2.5, C.yellow, { e: 0.45 }),
+    cyl(-28.6, 0, 8, 0.6, H, C.steel, { spec: 0.8 }), box(X - 5, 9, -2, X, 9.7, 6, C.wood), box(X - 4, 17, 6, X, 17.7, 15, C.wood), box(-X, 15, -4, -X + 4, 15.7, 4, C.wood),
+  ];
+  for (const s of solids) if (s.type === 'box') s.col = s.c;
+  // thin lines on walls and ceiling, only drawn: without them there is nothing to judge speed by
+  const lines = [], t = 0.04, lw = 0.06, S = 4, wc = [0.34, 0.43, 0.46], cc = [0.5, 0.5, 0.48];
+  const ln = (a, b, c) => lines.push({ min: a, max: b, col: c, o: { e: 0.15 } });
+  for (let y = S; y < H; y += S) {
+    for (const s of [-1, 1]) {
+      ln([s > 0 ? X - t : -X, y - lw, -Z], [s > 0 ? X : -X + t, y + lw, Z], wc);
+      ln([-X, y - lw, s > 0 ? Z - t : -Z], [X, y + lw, s > 0 ? Z : -Z + t], wc);
+    }
+  }
+  for (let z = -Z + 2; z < Z; z += S) { ln([-X, H - t, z - lw], [X, H, z + lw], cc); for (const s of [-1, 1]) ln([s > 0 ? X - t : -X, 0, z - lw], [s > 0 ? X : -X + t, H, z + lw], wc); }
+  for (let x = -X + 2; x < X; x += S) { ln([x - lw, H - t, -Z], [x + lw, H, Z], cc); for (const s of [-1, 1]) ln([x - lw, 0, s > 0 ? Z - t : -Z], [x + lw, H, s > 0 ? Z : -Z + t], wc); }
+  YS.KITCHEN = { solids, lines, start: [-5, 13.7, -13.6] };
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · climber: a spider that sticks to anything. Sticking is a state, not a force:
+//   'stick'  no gravity; the body is put back at its riding height above the surface every substep, up = surface normal
+//   'air'    thrown by a leap, falling, or (line.taut) hanging and swinging on its safety line
+// It borrows YS.Spider's build (in a world that is never stepped) so YS.spiderParts draws it dressed as usual.
+(function (YS) {
+  const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp } = YS.math;
+  const SIZE = 0.5; // the spider's size against the kitchen (1 = the arcade spider); its build, gait and reach follow
+  const T = YS.CLIMB = {
+    SIZE, RIDE: 0.68 * SIZE, SPEED: 5.5, ACCEL: 12, GRAV: 22, DT: 1 / 120, MAXV: 45,
+    LEAP_MIN: 9, LEAP_MAX: 26, CHARGE: 0.9,         // leap speed and seconds to full power
+    LINE: 34, CATCH: 3, REEL: 5, SWING: 9,          // line length, fall below take-off before it catches, climb speed, swing push
+    STRANDS: 24,
+  };
+  // rotate v about unit axis a
+  const rot = (v, a, t) => { const c = Math.cos(t), s = Math.sin(t); return add(add(mul(v, c), mul(cross(a, v), s)), mul(a, dot(a, v) * (1 - c))); };
+  // the rotation carrying direction a to b, as a function on vectors; `axis` is used when they are opposite
+  function turn(a, b, axis, part = 1) {
+    const x = cross(a, b), s = len(x), c = dot(a, b);
+    if (s < 1e-6 && c > 0) return v => v;
+    const ax = s > 0.02 || c > 0 ? mul(x, 1 / (s || 1)) : norm(sub(axis, mul(a, dot(axis, a))));
+    const t = Math.atan2(s, c) * part;
+    return v => rot(v, ax, t);
+  }
+  const flat = (v, n) => sub(v, mul(n, dot(v, n)));
+  YS.climbMath = { rot, turn, flat };
+
+  YS.Climber = function (sdf) {
+    const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
+    const C = { rig, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
+    const lens = legs.map(g => [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].map(([a, b]) => len(sub(rest[a], rest[b]))));
+    const feet = legs.map(() => ({ p: [0, 0, 0], n: [0, 1, 0], from: null, t: 1 }));
+    let acc = 0, landT = 0;
+
+    const frame = () => { const z = norm(flat(C.f, C.up)), y = C.up; return { o: C.p, x: cross(y, z), y, z }; };
+    const toWorld = (F, l) => add(F.o, add(add(mul(F.x, l[0]), mul(F.y, l[1])), mul(F.z, l[2])));
+    C.frame = frame;
+    C.contact = () => add(sdf.onSurface(C.p).p, mul(C.n, 0.05 * SIZE));
+
+    // put the body at riding height above the (rounded) surface
+    function settle(p) {
+      let e;
+      for (let i = 0; i < 5; i++) { e = sdf.smooth(p); const err = e.d - T.RIDE; if (Math.abs(err) < 1e-3) break; p = sub(p, mul(e.n, clamp(err / e.gl, -0.5, 0.5))); }
+      e = sdf.smooth(p);
+      return { p, n: e.n, off: Math.abs(e.d - T.RIDE) };
+    }
+    C.place = (p, f = [0, 0, 1]) => {
+      const s = settle(p);
+      C.p = s.p; C.n = C.up = s.n; C.f = norm(flat(f, s.n)); C.v = [0, 0, 0]; C.state = 'stick'; C.airT = 0; C.land = null; C.hit = C.squash = 0;
+      C.line = null;
+      const F = frame();
+      legs.forEach((g, l) => { const s2 = sdf.onSurface(toWorld(F, rest[g.foot]), FOOT); feet[l] = { p: s2.p, n: s2.n, from: null, t: 1 }; });
+    };
+
+    // ---- the safety line: anchor, then any corners it is bent around, then the spider ----
+    const fixedLen = () => { const q = C.line.pts; let s = 0; for (let i = 1; i < q.length; i++) s += len(sub(q[i], q[i - 1])); return s; };
+    const tail = () => C.line.pts[C.line.pts.length - 1];
+    C.lineLen = () => C.line ? fixedLen() + len(sub(C.p, tail())) : 0;
+    function wrap() {
+      const q = C.line.pts;
+      if (q.length > 1 && !sdf.cut(q[q.length - 2], C.p)) q.pop();
+      const at = sdf.cut(tail(), C.p);
+      if (at && q.length < 10) {
+        const s = sdf.solid(at), bend = add(at, mul(s.n, 0.06 - s.d));
+        if (len(sub(bend, tail())) > 0.1) q.push(bend);
+      }
+    }
+    // glue: start a line here, or (with a line out) fix its end here, leaving a strand to walk on
+    C.glue = () => {
+      if (C.state === 'air') { if (C.line && !C.line.taut) { C.line.taut = true; C.line.L = C.lineLen(); return 'clamp'; } return null; }
+      const at = C.contact();
+      if (!C.line) { C.line = { pts: [at], taut: false, L: T.LINE }; return 'anchor'; }
+      const q = [...C.line.pts, at];
+      C.line = null;
+      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4) sdf.strands.push({ type: 'cap', a: q[i - 1], b: q[i], r: 0.05 });
+      while (sdf.strands.length > T.STRANDS) sdf.strands.shift();
+      return 'strand';
+    };
+    C.cut = () => { const had = !!C.line; C.line = null; return had; };
+    // the placed strand closest to the spider, if one is within reach
+    C.nearStrand = () => {
+      let best = null, bd = T.RIDE + 0.9 * SIZE;
+      for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(C.p, s.a), ab) / dot(ab, ab), 0, 1), d = len(sub(C.p, add(s.a, mul(ab, t)))); if (d < bd) { bd = d; best = s; } }
+      return best;
+    };
+    // snip: the line being trailed, else the nearest strand (anything standing on it drops)
+    C.snip = () => {
+      if (C.line) { const hung = C.hanging(); C.line = null; if (hung) C.leap(C.v); return 'line'; }
+      const s = C.nearStrand(); if (!s) return null;
+      sdf.strands.splice(sdf.strands.indexOf(s), 1);
+      return 'strand';
+    };
+
+    // ---- leaping ----
+    C.leapV = (dir, power) => { // dir is tilted off the surface so a leap never digs in
+      let d = norm(add(dir, mul(C.n, 0.55)));
+      const off = dot(d, C.n); if (off < 0.2) d = norm(add(d, mul(C.n, 0.2 - off)));
+      return mul(d, T.LEAP_MIN + (T.LEAP_MAX - T.LEAP_MIN) * power);
+    };
+    C.leap = v => { C.state = 'air'; C.v = v.slice(); C.airT = 0; C.y0 = C.p[1]; C.f = len(flat(v, C.up)) > 0.5 ? norm(flat(v, C.up)) : C.f; landT = 0; C.land = null; };
+    const touching = (e, v, t) => e.d < T.RIDE + 0.03 && (dot(v, e.n) < 0.5 && t > 0.15 || dot(v, e.n) < -1);
+    // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}
+    C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5) => {
+      const pts = [p], dt = 1 / 60, li = C.line, room = li ? T.LINE - fixedLen() : 0;
+      for (let t = dt; t < secs; t += dt) {
+        v = add(v, [0, -T.GRAV * dt, 0]); p = add(p, mul(v, dt)); pts.push(p);
+        const e = sdf.smooth(p);
+        if (touching(e, v, airT + t)) return { pts, end: p, n: e.n, t, kind: 'land' };
+        if (li && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, tail())) > room)) return { pts, end: p, n: [0, 1, 0], t, kind: 'catch' };
+      }
+      return { pts, end: p, n: [0, 1, 0], t: secs, kind: 'none' };
+    };
+
+    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector} ----
+    function stick(dt, inp) {
+      const want = mul(flat(inp.move, C.n), T.SPEED);
+      C.v = lerp(flat(C.v, C.n), want, damp(T.ACCEL, dt));
+      const before = C.p, s = settle(add(C.p, mul(C.v, dt)));
+      if (s.off > 0.4 * SIZE) { C.leap([0, 0, 0]); return; } // what it stood on is gone
+      const q = turn(C.n, s.n, C.f);
+      C.full = false;
+      if (C.line) {
+        const was = C.lineLen(); C.p = s.p;
+        if (C.lineLen() > T.LINE && C.lineLen() > was) { C.p = before; C.v = [0, 0, 0]; C.full = true; return; }
+      }
+      C.p = s.p; C.n = s.n; C.v = q(C.v);
+      if (len(inp.move) > 0.05) face(C.v, 10, dt);
+    }
+    function face(dir, rate, dt) {
+      const d = flat(dir, C.up); if (len(d) < 0.1) return;
+      const z = norm(flat(C.f, C.up)), nd = norm(d), a = Math.atan2(dot(cross(z, nd), C.up), dot(z, nd));
+      C.f = rot(z, C.up, a * damp(rate, dt));
+    }
+    C.face = face;
+    function air(dt, inp) {
+      const li = C.line;
+      C.airT += dt;
+      C.v[1] -= T.GRAV * dt;
+      if (li && !li.taut && (C.p[1] < C.y0 - T.CATCH && C.v[1] < 0 || C.lineLen() >= T.LINE)) { li.taut = true; li.L = Math.min(T.LINE, C.lineLen()); C.caught = true; }
+      if (li && li.taut) {
+        li.L = clamp(li.L - inp.reel * T.REEL * dt, fixedLen() + 0.3, T.LINE);
+        C.v = add(C.v, mul(inp.swing, T.SWING * dt));
+        const d = sub(C.p, tail()), l = len(d) || 1e-6, dir = mul(d, 1 / l), over = l - (li.L - fixedLen());
+        if (over > 0) { // springy when stretched, never pushes
+          const vr = dot(C.v, dir);
+          C.v = sub(C.v, mul(dir, Math.max(0, 70 * over + 13 * vr) * dt));
+        }
+        C.v = mul(C.v, Math.exp(-0.3 * dt));
+      }
+      const sp = len(C.v); if (sp > T.MAXV) C.v = mul(C.v, T.MAXV / sp);
+      C.p = add(C.p, mul(C.v, dt));
+      const e = sdf.smooth(C.p);
+      // reeled up to where the line is glued: grab on (the line's own stretch would hold it just short)
+      const home = li && li.taut && inp.reel > 0 && e.d < T.RIDE * 2.5 && len(sub(C.p, tail())) < T.RIDE * 3;
+      if (home || touching(e, C.v, C.airT)) {
+        const s = settle(C.p);
+        C.hit = Math.max(0, -dot(C.v, e.n)); C.squash = Math.min(0.3, C.hit * 0.012) * SIZE;
+        C.p = s.p; C.n = s.n; C.v = mul(flat(C.v, s.n), 0.3); C.state = 'stick'; C.land = null;
+        if (li) li.taut = false;
+        return;
+      }
+      if (e.d < T.RIDE) C.p = add(C.p, mul(e.n, (T.RIDE - e.d) * 0.5)); // leaving a corner: slide out of it
+    }
+    C.hanging = () => C.state === 'air' && !!C.line && C.line.taut;
+
+    C.step = (frameDt, inp) => {
+      acc = Math.min(acc + frameDt, 0.1);
+      while (acc >= T.DT) { acc -= T.DT; C.state === 'stick' ? stick(T.DT, inp) : air(T.DT, inp); }
+      if (C.line) wrap();
+      // which way up: the surface; in flight, the surface it will land on (so it lands feet first); on the line, upright
+      let want = C.n, rate = 14;
+      if (C.state === 'air') {
+        landT -= frameDt;
+        if (C.hanging()) { C.land = null; want = [0, 1, 0]; rate = 5; }
+        else {
+          if (landT <= 0 || !C.land) { C.land = C.predict(C.p, C.v, C.y0, C.airT); landT = 0.1; }
+          want = C.land.n; rate = 5;
+        }
+      }
+      const q = turn(C.up, want, C.f, damp(rate, frameDt));
+      C.up = norm(q(C.up)); C.f = norm(flat(q(C.f), C.up));
+      if (C.state === 'air' && !C.hanging()) face(C.v, 4, frameDt);
+      C.squash *= Math.exp(-9 * frameDt);
+      stepFeet(frameDt);
+    };
+
+    // ---- legs: only for show. Feet stay planted and step when the body leaves them behind ----
+    const FOOT = 0.08 * SIZE; // foot ball radius: feet rest this far off the surface
+    const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
+    function stepFeet(dt) {
+      const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
+      const busy = [0, 1].map(k => feet.some((ft, l) => grp(l) === k && ft.t < 1));
+      legs.forEach((g, l) => {
+        const ft = feet[l], base = rest[g.foot];
+        if (C.state === 'air') { // tucked in flight; gripping the line when hanging
+          let loc = [base[0] * 0.8, base[1] * 1.2 + 0.1 * SIZE * Math.sin(C.airT * 9 + l), base[2] * 0.9 - (g.k < 2 ? 0 : 0.15 * SIZE)];
+          if (C.hanging()) loc = g.k === 0 ? [g.side * 0.12 * SIZE, (1.15 + 0.12 * g.side * Math.sin(C.airT * 6)) * SIZE, 0.75 * SIZE] : [base[0] * 0.6, -0.75 * SIZE, base[2] * 0.8];
+          ft.p = lerp(ft.p, toWorld(F, loc), damp(22, dt)); ft.t = 1; ft.from = null; ft.n = C.up;
+          return;
+        }
+        const goal = sdf.onSurface(toWorld(F, base), FOOT);
+        const gap = len(sub(goal.p, ft.p));
+        if (ft.t >= 1 && (gap > 1.1 * SIZE || gap > 0.5 * SIZE && !busy[1 - grp(l)])) { ft.from = ft.p; ft.t = 0; busy[grp(l)] = true; }
+        if (ft.t < 1) {
+          ft.t = Math.min(1, ft.t + dt / 0.11);
+          const aim = sdf.onSurface(add(goal.p, mul(B, 0.06)), FOOT);
+          ft.p = add(lerp(ft.from, aim.p, ft.t), mul(C.up, 0.38 * SIZE * Math.sin(Math.PI * ft.t))); ft.n = aim.n;
+        }
+      });
+    }
+    function drawFrame() {
+      const F = frame();
+      if (C.hanging()) { // climb the line head up: nose toward the last point that holds it
+        const z = norm(sub(tail(), C.p)), back = norm(flat(mul(F.z, -1), z));
+        if (len(flat(F.z, z)) > 0.05) return { o: C.p, x: cross(back, z), y: back, z };
+      }
+      return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
+    }
+    C.drawFrame = drawFrame;
+    // joint positions, indexed like a YS.Spider's particles
+    C.pose = () => {
+      const F = drawFrame(), R = [];
+      for (const i of rig.body) R[i] = toWorld(F, rest[i]);
+      legs.forEach((g, l) => {
+        const L = lens[l], total = L[0] + L[1] + L[2], hip = R[g.hip];
+        let tip = feet[l].p; const d = sub(tip, hip), dl = len(d);
+        if (dl > total * 0.98) tip = add(hip, mul(d, total * 0.98 / dl));
+        const j = [hip, toWorld(F, rest[g.knee]), toWorld(F, rest[g.ankle]), tip];
+        for (let it = 0; it < 8; it++) { // FABRIK from the resting bend, so knees stay up
+          j[3] = tip; for (let i = 2; i >= 1; i--) j[i] = add(j[i + 1], mul(norm(sub(j[i], j[i + 1])), L[i]));
+          j[0] = hip; for (let i = 1; i <= 3; i++) j[i] = add(j[i - 1], mul(norm(sub(j[i], j[i - 1])), L[i - 1]));
+        }
+        R[g.knee] = j[1]; R[g.ankle] = j[2]; R[g.foot] = j[3];
+      });
+      const st = rig.st; st.tone = 1; st.walk = C.state === 'stick' && len(C.v) > 0.6; st.air = C.state === 'air' && !C.hanging() ? C.airT : 0;
+      return R;
+    };
+    C.feet = feet;
+    return C;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// Climb: a test bench for the climbing game. Walk on anything, leap, hang from a safety line, climb back.
+{
+const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, seg, ball, boxM, model } = YS.math, P = YS.palette;
+const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN;
+const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
+sp.place(KIT.start);
+
+const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
+const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.006 });
+if (!g) { $('status').textContent = 'WebGL is not available in this browser.'; throw 0; }
+
+const scenery = [
+  ...KIT.solids.map(s => s.type === 'box' ? [g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]
+    : s.type === 'cyl' ? [g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]
+      : [g.M.ico1, ball(s.c, s.r), s.col, { spec: 0.4, ...s.o }]),
+  ...KIT.lines.map(l => [g.M.box, boxM(l), l.col, l.o]),
+];
+
+// ---- camera: rolls with the spider. h = where the view is headed, kept perpendicular to up as both turn over edges ----
+const cam = YS.Camera({ fov: 60, near: 0.1, far: 200 });
+const view = { up: sp.up.slice(), h: [0, 0, 1], pitch: -0.3, dist: 5, arm: 5, t: sp.p.slice() };
+const viewFwd = () => add(mul(view.h, Math.cos(view.pitch)), mul(view.up, Math.sin(view.pitch)));
+const lookBy = (dx, dy) => { view.h = norm(rot(view.h, view.up, -dx)); view.pitch = clamp(view.pitch - dy, -1.35, 1.3); };
+function moveCamera(dt) {
+  const q = turn(view.up, sp.up, view.h, damp(7, dt));
+  view.h = q(view.h); view.up = norm(q(view.up)); view.h = norm(flat(view.h, view.up));
+  view.t = lerp(view.t, add(sp.p, mul(view.up, 0.7)), damp(16, dt));
+  const f = viewFwd(), want = add(view.t, mul(f, -view.dist)), room = Math.max(0.4, sdf.march(view.t, want, 0.3));
+  view.arm = room < view.arm ? room : view.arm + (room - view.arm) * damp(4, dt); // in at once, out gently
+  cam.up = view.up;
+  cam.follow({ e: add(view.t, mul(f, -view.arm)), t: add(view.t, f) }, dt, Infinity);
+  cam.update(g.resize(), dt);
+}
+
+// ---- input: keys, mouse (click to capture), touch (left thumb stick, right thumb look) ----
+const keys = new Set(), coarse = matchMedia('(pointer: coarse)').matches;
+let stickV = [0, 0], charge = -1;
+const aimDown = () => { if (sp.hanging()) { sp.cut(); sp.leap(sp.v); YS.ui.toast('Let go!', 700); return; } if (sp.state === 'stick') charge = 0; };
+const aimUp = () => { if (charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(viewFwd(), power())); hideHint(); } charge = -1; };
+const power = () => Math.min(1, charge / T.CHARGE);
+const hideHint = () => $('hint').classList.add('gone');
+const glue = () => {
+  const r = sp.glue();
+  if (r) YS.ui.toast({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
+};
+const cutLine = () => { const r = sp.snip(); if (r) YS.ui.toast(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); };
+const reset = () => { sp.place(KIT.start); sdf.strands.length = 0; view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
+addEventListener('keydown', e => {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'Space') aimDown(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset();
+});
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') aimUp(); });
+addEventListener('blur', () => { keys.clear(); charge = -1; });
+const locked = () => document.pointerLockElement === canvas;
+canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) aimDown(); else if (e.button === 2) glue(); } });
+addEventListener('mouseup', e => { if (locked() && e.button === 0) aimUp(); });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('mousemove', e => { if (locked()) lookBy(e.movementX * 0.0026, e.movementY * 0.0026); });
+document.addEventListener('pointerlockchange', () => { if (!locked()) charge = -1; });
+let stickId = null;
+YS.Pointers(canvas, {
+  down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; return true; },
+  drag(p, dx, dy) {
+    if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked()) lookBy(dx * 0.006, dy * 0.006);
+  },
+  up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
+  zoom(f) { view.dist = clamp(view.dist * f, 2.5, 14); },
+  tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
+});
+const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => { charge = -1; }); } };
+btn('leap', aimDown, aimUp); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
+
+const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
+function input() {
+  const ax = clamp(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + stickV[0], -1, 1), ay = clamp(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + stickV[1], -1, 1);
+  const h = turn(view.up, sp.n, view.h)(view.h), right = cross(h, sp.n);   // "ahead" carried onto the surface underfoot
+  let move = add(mul(h, ay), mul(right, ax)); const l = len(move); if (l > 1) move = mul(move, 1 / l);
+  return { move: charge >= 0 ? mul(move, 0.3) : move, reel: ay, swing: mul(cross(view.h, view.up), ax) };
+}
+
+function hud() {
+  const hang = sp.hanging(), li = sp.line, u = sp.up[1];
+  YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
+    : charge >= 0 ? 'Aiming' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
+  YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE}` : 'none');
+  $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
+  $('cut').disabled = !li && !sp.nearStrand();
+  $('freed').hidden = !locked();
+}
+
+// ---- drawing helpers ----
+function disc(p, n, r, c, alpha, e = 1) {
+  const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);
+  g.draw(g.M.ring, model(mul(x, r), mul(n, 0.01), mul(z, r), add(p, mul(n, 0.03))), c, { alpha, e });
+}
+function shadows() { // the engine's shadows only know the floor; these sit on whatever the spider is on
+  const dark = [0.02, 0.03, 0.05], s = sdf.onSurface(sp.p), h = len(sub(sp.p, s.p)), Z = T.SIZE;
+  const flatness = r => { const x = norm(cross(Math.abs(s.n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], s.n)), z = cross(x, s.n); let m = 0; for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, Math.abs(sdf.exact(add(s.p, add(mul(x, a), mul(z, b)))).d)); return m; };
+  if (h < 5) { const a = 0.34 * (1 - h / 5) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
+  if (sp.state === 'stick') for (const ft of sp.feet) if (ft.t >= 1) disc(sub(ft.p, mul(ft.n, 0.08 * Z)), ft.n, 0.2 * Z, dark, 0.3, 0);
+}
+const web = [0.85, 0.95, 1];
+
+YS.loop(dt => {
+  if (charge >= 0) { charge += dt; if (sp.state !== 'stick') charge = -1; }
+  if (charge >= 0) sp.face(viewFwd(), 8, dt);
+  sp.step(dt, input());
+  if (sp.caught) { sp.caught = false; YS.ui.toast('The line caught you', 1000); }
+  if (sp.hit > 20) { cam.shake(0.25, 0.6); YS.ui.toast('Thud', 700); }
+  sp.hit = 0;
+  moveCamera(dt);
+  const parts = YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 ? 0.4 : 0 });
+  const under = clamp(-sp.up[1], 0, 1) * 0.35; // the light comes from above: keep an upside-down spider readable
+  if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
+  g.begin(cam);
+  g.drawAll(scenery);
+  for (const s of sdf.strands) g.draw(g.M.hex, seg(s.a, s.b, s.r), web, { e: 0.5 });
+  if (sp.line) {
+    const F = sp.drawFrame(), tip = sp.hanging() ? add(F.o, mul(F.z, 1.1 * T.SIZE)) : add(F.o, mul(F.z, -1.6 * T.SIZE)), q = [...sp.line.pts, tip];
+    for (let i = 1; i < q.length; i++) g.draw(g.M.hex, seg(q[i - 1], q[i], 0.03), web, { e: 0.6 });
+    g.draw(g.M.ico0, ball(q[0], 0.14), web, { e: 0.6 });
+  }
+  g.blended(shadows);
+  if (view.arm > 0.8) g.drawAll(parts);
+  if (charge >= 0) {
+    const a = sp.predict(sp.p, sp.leapV(viewFwd(), power())), c = a.kind === 'land' ? P.orange : a.kind === 'catch' ? P.eye : [1, 0.3, 0.3];
+    a.pts.forEach((p, i) => { if (i % 4 === 3) g.draw(g.M.ico0, ball(p, 0.08), c, { e: 1 }); });
+    if (a.kind === 'land') { const s = sdf.onSurface(a.end); g.blended(() => disc(s.p, s.n, 0.7, c, 0.55)); } else g.draw(g.M.ico0, ball(a.end, 0.25), c, { e: 1 });
+  }
+  hud();
+});
+if (coarse) $('hint').textContent = 'Left thumb walks, right thumb looks. Hold Leap to aim. Web glues a safety line.';
+YS.climbGame = { sp, sdf, view, cam, keys, reset };
+}
+
+</script>
+</body>
+</html>

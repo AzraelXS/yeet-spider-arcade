@@ -2,7 +2,7 @@
 (function (YS) {
   const { add, sub, mul, norm, lerp, look, persp, mm, damp } = YS.math;
   YS.Camera = function (opt = {}) {
-    const cam = { fov: (opt.fov || 50) * Math.PI / 180, near: opt.near || 0.1, far: opt.far || 300, e: null, t: null, eye: [0, 5, 10], VP: null, basis: null, shakeT: 0, shakeAmp: 0.4, aspect: 1 };
+    const cam = { fov: (opt.fov || 50) * Math.PI / 180, near: opt.near || 0.1, far: opt.far || 300, e: null, t: null, up: [0, 1, 0], eye: [0, 5, 10], VP: null, basis: null, shakeT: 0, shakeAmp: 0.4, aspect: 1 };
     // move toward a desired {e, t} at rate r (per second); r = Infinity snaps
     cam.follow = (want, dt, rate = 5) => {
       if (!cam.e || rate === Infinity) { cam.e = want.e.slice(); cam.t = want.t.slice(); return; }
@@ -13,7 +13,7 @@
     cam.update = (aspect, dt = 0) => {
       cam.aspect = aspect; cam.eye = cam.e.slice();
       if (cam.shakeT > 0) { cam.shakeT -= dt; const s = cam.shakeT * cam.shakeAmp; cam.eye = add(cam.eye, [(Math.random() - .5) * s, (Math.random() - .5) * s, (Math.random() - .5) * s]); }
-      cam.basis = look(cam.eye, cam.t);
+      cam.basis = look(cam.eye, cam.t, cam.up);
       cam.VP = mm(persp(cam.fov, aspect, cam.near, cam.far), cam.basis.m);
       return cam;
     };

@@ -28,7 +28,7 @@ games/<src>/         one folder per page
   *.js               the game's own scripts (listed in build.json)
 build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
 build.py             the build
-play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, starter.html.
+play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, climb.html, starter.html.
                      Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
@@ -40,6 +40,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
 | school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
+| climb.html | games/climb | test bench for a climbing game (not in the Play menu): walk floor to wall to ceiling on distance fields (`sdf.js`), leap, safety line that catches, wraps and can be climbed, strands to walk on (`climber.js`) |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow

@@ -14,8 +14,8 @@
 
   // ---- matrices ----
   function persp(fy, a, n, f) { const t = 1 / Math.tan(fy / 2); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; }
-  function look(e, c) {
-    const z = norm(sub(e, c)), x = norm(cross([0, 1, 0], z)), y = cross(z, x);
+  function look(e, c, up = [0, 1, 0]) {
+    const z = norm(sub(e, c)), x = norm(cross(up, z)), y = cross(z, x);
     return { m: [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1], x, y, z };
   }
   function mm(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
