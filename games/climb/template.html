@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>Robo-spider climb</title>
+<title>Robo-spider fly hunt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
 <style>
-/* CLIMB: test bench for the climbing game (see ENGINE.md). */
+/* FLY HUNT (games/climb): walk on anything, leap, web lines, hunt robot flies (see ENGINE.md). */
 /*BASE_CSS*/
 
 h1,#status{text-shadow:0 1px 6px rgba(0,0,0,.8)}
 #leap,#glue,#cut{touch-action:none;user-select:none;-webkit-user-select:none}
 button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px solid currentColor;border-radius:5px;padding:0 5px}
 @media (pointer:coarse){button kbd{display:none}}
+#ptr{position:fixed;left:0;top:0;width:40px;height:40px;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,60,40,.9) 0 5px,transparent 6px);filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
+#ptr::after{content:'';position:absolute;right:0;top:12px;border:8px solid transparent;border-left:14px solid #ff4a32}
 #freed{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:13px;color:var(--dim);background:var(--panel);padding:6px 12px;border-radius:9px;pointer-events:none}
 
 #ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
@@ -21,19 +23,21 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="3D kitchen a robot spider can climb all over"></canvas>
+<canvas id="c" aria-label="3D kitchen a robot spider can climb all over, hunting robot flies"></canvas>
 <div class="top">
   <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div></div>
-  <div class="card"><div>Line<strong id="line">none</strong></div></div>
+  <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Click to look around, WASD to walk on anything. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
+<div id="ptr" hidden aria-hidden="true"></div>
 <div id="toast"></div>
 <div class="dock"><div class="row">
   <button id="leap" class="primary">Leap<kbd>Space</kbd></button>
   <button id="glue">Web<kbd>E</kbd></button>
   <button id="cut">Snip<kbd>X</kbd></button>
   <button id="reset">Reset<kbd>R</kbd></button>
+  <button id="snd" aria-pressed="true">Sound<kbd>M</kbd></button>
 </div></div>
 <script>
 /*SCRIPTS*/

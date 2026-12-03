@@ -23,6 +23,7 @@
       "src": "feeder",
       "scripts": [
         "@arcade-link",
+        "@fly",
         "foods.js",
         "game.js"
       ]
@@ -70,9 +71,11 @@
       "src": "climb",
       "scripts": [
         "@arcade-link",
+        "@fly",
         "sdf.js",
         "kitchen.js",
         "climber.js",
+        "flies.js",
         "game.js"
       ]
     }

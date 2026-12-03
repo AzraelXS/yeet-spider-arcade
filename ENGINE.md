@@ -19,6 +19,7 @@ engine/              shared code, stitched into every game in the order listed i
   camera.js          YS.Camera: smoothed follow rig, shake, project/ray/planePoint; YS.orbit helper
   input.js           YS.Pointers (drag/tap/pinch/wheel), YS.FlickTracker (throw velocity)
   ui.js              YS.ui.toast / YS.ui.text, YS.loop
+  fly.js             YS.flyParts: the fly model (the feeder's snack, the fly hunt's robot flies), with flapping wings
   look.js            YS.look: the outfit (colours, chels, palps, hats, socks, shoes, face, web), saved + carried between pages;
                      replaces YS.spiderParts with the dressed spider and tints YS.Web
   arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
@@ -40,7 +41,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
 | school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
-| climb.html | games/climb | test bench for a climbing game (not in the Play menu): walk floor to wall to ceiling on distance fields (`sdf.js`), leap, safety line that catches, wraps and can be climbed, strands to walk on (`climber.js`) |
+| climb.html | games/climb | Fly hunt: walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow

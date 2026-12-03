@@ -27,7 +27,7 @@
     [[.5, -.5, -.5], [0, .5, -.5], [0, .5, .5]], [[.5, -.5, -.5], [0, .5, .5], [.5, -.5, .5]]]));
   const C = {
     battery: [1, 0.46, 0.1], black: [0.1, 0.1, 0.12], steel: [0.72, 0.75, 0.8], chili: [0.9, 0.14, 0.1], flame: [1, 0.82, 0.2],
-    jelly: [0.35, 1, 0.85], can: [0.2, 0.55, 0.42], fly: [0.07, 0.07, 0.08], wing: [0.75, 0.88, 1], green: [0.15, 0.45, 0.16], stem: [0.55, 0.75, 0.35],
+    jelly: [0.35, 1, 0.85], can: [0.2, 0.55, 0.42], green: [0.15, 0.45, 0.16], stem: [0.55, 0.75, 0.35],
     shrimp: [1, 0.5, 0.36], shrimpPale: [1, 0.74, 0.6], shrimpTail: [0.92, 0.3, 0.2],
     carton: [0.95, 0.96, 0.98], milkBlue: [0.2, 0.45, 0.95], cap: [0.95, 0.3, 0.25],
     grape: [0.48, 0.14, 0.78], grapeLight: [0.72, 0.42, 0.98], stick: [0.86, 0.7, 0.45], sugar: [1, 0.95, 1],
@@ -120,13 +120,7 @@
       piece(g, f, s, 'oct', [0.17, 0.6, 0.17], [0, 0.05, 0], C.chili, { spec: 0.7 }, true),
       piece(g, f, s, 'oct', [0.18, 0.12, 0.18], [0, 0.05, 0], C.flame, { e: 0.4 }, true),
       piece(g, f, s, 'hex', [0.07, 0.1, 0.07], [0, 0.4, 0], C.steel, { spec: 1 }, true)] },
-    { id: 'fly', name: 'Fly', taste: 'yuck', line: 'Ew, organic!', draw: (g, f, s) => [
-      piece(g, f, s, 'ico1', [0.17, 0.13, 0.24], [0, 0.03, 0], C.fly, { spec: 0.5 }),
-      piece(g, f, s, 'ico0', [0.11, 0.1, 0.1], [0, 0.05, 0.25], C.fly, { spec: 0.5 }),
-      piece(g, f, s, 'ico0', [0.05, 0.05, 0.05], [0.06, 0.08, 0.32], [0.8, 0.1, 0.1], { spec: 1 }),
-      piece(g, f, s, 'ico0', [0.05, 0.05, 0.05], [-0.06, 0.08, 0.32], [0.8, 0.1, 0.1], { spec: 1 }),
-      piece(g, f, s, 'box', [0.32, 0.02, 0.14], [0.2, 0.14, -0.02], C.wing, { e: 0.3 }),
-      piece(g, f, s, 'box', [0.32, 0.02, 0.14], [-0.2, 0.14, -0.02], C.wing, { e: 0.3 })] },
+    { id: 'fly', name: 'Fly', taste: 'yuck', line: 'Ew, organic!', draw: (g, f, s) => root.YS.flyParts(g, f, s) }, // engine/fly.js
     { id: 'broccoli', name: 'Broccoli', taste: 'yuck', line: 'Yuck, a tiny tree!', draw: (g, f, s) => [
       piece(g, f, s, 'hex', [0.08, 0.3, 0.08], [0, -0.06, 0], C.stem, { spec: 0.2 }),
       piece(g, f, s, 'ico0', [0.17, 0.15, 0.17], [0, 0.16, 0], C.green, { spec: 0.2 }),

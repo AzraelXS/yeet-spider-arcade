@@ -4,11 +4,11 @@
 <!-- Built by build.py from engine/ + games/climb/ - edit those, then run: python3 build.py -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>Robo-spider climb</title>
+<title>Robo-spider fly hunt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
 <style>
-/* CLIMB: test bench for the climbing game (see ENGINE.md). */
+/* FLY HUNT (games/climb): walk on anything, leap, web lines, hunt robot flies (see ENGINE.md). */
 /* YS engine · base styles shared by every minigame: night lab palette, HUD, buttons, toast */
 :root{color-scheme:dark;--bg:#131b29;--ink:#eef2f6;--dim:#a3b3c5;--acc:#ff761a;--glow:#59ffeb;--panel:rgba(13,19,30,.76)}
 *{box-sizing:border-box;min-width:0}
@@ -43,6 +43,8 @@ h1,#status{text-shadow:0 1px 6px rgba(0,0,0,.8)}
 #leap,#glue,#cut{touch-action:none;user-select:none;-webkit-user-select:none}
 button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px solid currentColor;border-radius:5px;padding:0 5px}
 @media (pointer:coarse){button kbd{display:none}}
+#ptr{position:fixed;left:0;top:0;width:40px;height:40px;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,60,40,.9) 0 5px,transparent 6px);filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
+#ptr::after{content:'';position:absolute;right:0;top:12px;border:8px solid transparent;border-left:14px solid #ff4a32}
 #freed{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:13px;color:var(--dim);background:var(--panel);padding:6px 12px;border-radius:9px;pointer-events:none}
 
 #ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
@@ -50,19 +52,21 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="3D kitchen a robot spider can climb all over"></canvas>
+<canvas id="c" aria-label="3D kitchen a robot spider can climb all over, hunting robot flies"></canvas>
 <div class="top">
   <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div></div>
-  <div class="card"><div>Line<strong id="line">none</strong></div></div>
+  <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Click to look around, WASD to walk on anything. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
+<div id="ptr" hidden aria-hidden="true"></div>
 <div id="toast"></div>
 <div class="dock"><div class="row">
   <button id="leap" class="primary">Leap<kbd>Space</kbd></button>
   <button id="glue">Web<kbd>E</kbd></button>
   <button id="cut">Snip<kbd>X</kbd></button>
   <button id="reset">Reset<kbd>R</kbd></button>
+  <button id="snd" aria-pressed="true">Sound<kbd>M</kbd></button>
 </div></div>
 <script>
 // YS engine · math: vectors (plain [x,y,z] arrays) and column-major 4x4 matrices
@@ -1301,6 +1305,33 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // arcade: back to the wardrobe, carrying the outfit along
 { const a = document.getElementById('ys-wardrobe'); if (a) { const up = () => { a.href = YS.look.href('index.html'); }; up(); YS.look.onChange(up); a.addEventListener('pointerdown', up); a.addEventListener('focus', up); } }
 
+// YS engine · fly: the fly model, shared by the feeder's snack (a real, yucky fly) and the climb game's robot flies.
+// YS.flyParts(g, f, s, o) -> draw items in frame f ({o, x, y, z}: z = nose, y = up), scaled by s.
+// Options: body, eye, wing (colours, e.g. tagged with a paint finish), flap (wing lift in radians), eyeGlow.
+// The pieces sit 0.08 up and forward of f.o, as the feeder's props have always drawn them.
+(function (YS) {
+  const { add, mul, inFrame } = YS.math;
+  const FLY = [0.07, 0.07, 0.08], WING = [0.75, 0.88, 1], EYE = [0.8, 0.1, 0.1];
+  YS.flyParts = (g, f, s = 1, o = {}) => {
+    const body = o.body || FLY, eye = o.eye || EYE, wing = o.wing || WING, bodyO = o.bodyO || { spec: 0.5 };
+    const at = (size, off) => inFrame(f, size.map(v => v * s), [off[0] * s, off[1] * s + 0.08, off[2] * s + 0.08]);
+    const out = [
+      [g.M.ico1, at([0.17, 0.13, 0.24], [0, 0.03, 0]), body, bodyO],
+      [g.M.ico0, at([0.11, 0.1, 0.1], [0, 0.05, 0.25]), body, bodyO],
+      [g.M.ico0, at([0.05, 0.05, 0.05], [0.06, 0.08, 0.32]), eye, { spec: 1, e: o.eyeGlow || 0 }],
+      [g.M.ico0, at([0.05, 0.05, 0.05], [-0.06, 0.08, 0.32]), eye, { spec: 1, e: o.eyeGlow || 0 }],
+    ];
+    // wings hinge at the back's centre line and swing up by `flap` (0 = lying flat, as the snack has them)
+    for (const side of [1, -1]) {
+      const a = (o.flap || 0) * side, c = Math.cos(a), sn = Math.sin(a);
+      const x = add(mul(f.x, c), mul(f.y, sn)), y = add(mul(f.x, -sn), mul(f.y, c));
+      const hinge = add(f.o, add(add(mul(f.x, side * 0.04 * s), mul(f.y, 0.14 * s + 0.08)), mul(f.z, -0.02 * s + 0.08)));
+      out.push([g.M.box, inFrame({ o: add(hinge, mul(x, side * 0.16 * s)), x, y, z: f.z }, [0.32 * s, 0.02 * s, 0.14 * s], [0, 0, 0]), wing, o.wingO || { e: 0.3 }]);
+    }
+    return out;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
 // climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
 //   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
 // exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K) so the body can roll
@@ -1664,12 +1695,112 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 })(globalThis.YS = globalThis.YS || {});
 
-// Climb: a test bench for the climbing game. Walk on anything, leap, hang from a safety line, climb back.
+// climb · flies: robot flies to hunt. They buzz between open spots, land on any surface (walls and ceilings too),
+// take off when the spider rushes them, and stick fast in web strands. Painted in the wardrobe's shiny finishes.
+//   state: 'fly' | 'land' | 'stuck' | 'eaten' | 'gone'
+(function (YS) {
+  const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp } = YS.math;
+  const F = YS.FLIES = {
+    COUNT: 7, SCALE: 1.5, CRUISE: 4.5, FLEE: 11, CATCH: 0.62,
+    SPOOK_RUN: 5.5, SPOOK_WALK: 2.6, SPOOK_SNEAK: 1.3, SPOOK_AIR: 2.2, REACT: 0.2, // how close the spider gets before it is noticed
+    GOLD: 0.15, RESPAWN: 4,
+  };
+  const PAINT = ['#d9dde5.chrome', '#7fd0ff.chrome', '#ff8a50.metal', '#c9a0ff.pearl', '#9dff8a.metal', '#d9dde5.chrome.glitter'];
+  const ROOM = { min: [-29, 1, -21], max: [29, 31, 21] };
+
+  YS.Flies = function (sdf, rnd = Math.random) {
+    const list = [];
+    const inRoom = () => ROOM.min.map((lo, a) => lo + rnd() * (ROOM.max[a] - lo));
+    const openSpot = (far, minD = 1.8) => { for (let i = 0; i < 60; i++) { const p = inRoom(); if (sdf.solid(p).d > minD && (!far || len(sub(p, far)) > 10)) return p; } return [0, 16, 0]; };
+    function landSpot() { // a point on some surface with room above it
+      for (let i = 0; i < 40; i++) {
+        let p = inRoom(), e;
+        for (let k = 0; k < 6; k++) { e = sdf.solid(p); p = sub(p, mul(e.n, e.d)); }
+        const at = add(p, mul(e.n, 0.12)), clear = sdf.solid(add(p, mul(e.n, 0.6)));
+        if (clear.d > 0.5 && Math.abs(sdf.solid(at).d - 0.12) < 0.02) return { p: at, n: e.n };
+      }
+      return null;
+    }
+    function spawn(fl, far) {
+      const gold = rnd() < F.GOLD;
+      Object.assign(fl, {
+        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: openSpot(), spot: null, timer: 0, alarm: -1, gold,
+        paint: gold ? '#ffcf4a.chrome.glitter' : PAINT[Math.floor(rnd() * PAINT.length)], seed: rnd() * 100, up: [0, 1, 0], fwd: [0, 0, 1],
+      });
+    }
+    for (let i = 0; i < F.COUNT; i++) { const fl = {}; spawn(fl); list.push(fl); }
+
+    const strandAt = p => { for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); if (len(sub(p, add(s.a, mul(ab, t)))) < 0.3) return s; } return null; };
+    const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3); fl.goal = openSpot(); fl.alarm = -1; };
+
+    // spider: {p, speed, air (bool), sneak (bool), mouth}. Returns what happened: [{type: 'eat', fly}]
+    const ev = [];
+    function update(dt, spider, t) {
+      ev.length = 0;
+      for (const fl of list) {
+        if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, spider.p); continue; }
+        if (fl.state === 'eaten') { fl.p = spider.mouth; fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
+        const toS = sub(fl.p, spider.p), d = len(toS);
+        if (d < F.CATCH) { fl.state = 'eaten'; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
+        if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); continue; }
+        // does it notice the spider? a rush is seen from further away than a sneak
+        const reach = spider.air ? F.SPOOK_AIR : spider.speed > 3 ? F.SPOOK_RUN : spider.sneak || spider.speed < 0.3 ? F.SPOOK_SNEAK : F.SPOOK_WALK;
+        if (d < reach && fl.alarm < 0) fl.alarm = F.REACT;
+        if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), F.FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
+        if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0) takeOff(fl); continue; }
+        // flying: head for the goal with a wobble, keep off surfaces unless landing
+        fl.flee = Math.max(0, (fl.flee || 0) - dt);
+        const goal = fl.spot ? fl.spot.p : fl.goal, toG = sub(goal, fl.p), dg = len(toG);
+        const wob = [Math.sin(t * 3.1 + fl.seed), Math.sin(t * 4.3 + fl.seed * 2) * 0.7, Math.cos(t * 2.7 + fl.seed)];
+        const speed = fl.flee > 0 ? F.FLEE : fl.spot ? Math.min(F.CRUISE, 1 + dg * 2) : F.CRUISE;
+        fl.v = lerp(fl.v, add(mul(toG, speed / (dg || 1)), mul(wob, 1.6 * (fl.spot ? clamp(dg / 2, 0, 1) : 1))), damp(fl.flee > 0 ? 1.5 : 3, dt));
+        const e = sdf.solid(fl.p);
+        if (!(fl.spot && dg < 3) && e.d < 1.2) fl.v = add(fl.v, mul(e.n, (1.2 - e.d) * 30 * dt));
+        fl.p = add(fl.p, mul(fl.v, dt));
+        const s2 = sdf.solid(fl.p); if (s2.d < 0.1) fl.p = add(fl.p, mul(s2.n, 0.1 - s2.d));
+        const web = strandAt(fl.p);
+        if (web) { fl.state = 'stuck'; fl.strand = web; fl.spot = null; continue; }
+        if (fl.spot && dg < 0.25) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = 8 + rnd() * 10; fl.spot = null; continue; }
+        if (!fl.spot && dg < 1) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = 8; } if (!fl.spot) fl.goal = openSpot(); }
+        if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; fl.goal = openSpot(); } // couldn't get there: try elsewhere
+        if (len(fl.v) > 0.5) fl.fwd = norm(fl.v);
+        fl.up = norm(lerp(fl.up, [0, 1, 0], damp(4, dt)));
+      }
+      return ev;
+    }
+
+    function frame(fl) {
+      let z = sub(fl.fwd, mul(fl.up, dot(fl.fwd, fl.up)));
+      z = len(z) > 0.1 ? norm(z) : norm(cross(fl.up, [1, 0.1, 0.3]));
+      const x = cross(fl.up, z); // engine frames: x = cross(y, z)
+      return { o: sub(fl.p, mul(add(fl.up, z), 0.08)), x, y: fl.up, z };
+    }
+    function parts(g, t) {
+      const out = [], L = YS.look;
+      for (const fl of list) {
+        if (fl.state === 'gone') continue;
+        const flap = fl.state === 'land' ? 0.1 + 0.05 * Math.sin(t * 3 + fl.seed) : fl.state === 'stuck' ? 0.5 + 0.6 * Math.sin(t * 70 + fl.seed) : 0.35 + 0.55 * Math.sin(t * 55 + fl.seed);
+        const s = fl.state === 'eaten' ? F.SCALE * Math.max(0.2, fl.timer) : F.SCALE;
+        out.push(...YS.flyParts(g, frame(fl), s, {
+          body: L.colour(fl.paint, fl.seed), bodyO: { spec: 1 }, wing: L.colour('#bfe6ff.pearl'), wingO: { spec: 0.6 },
+          eye: fl.gold ? [1, 0.4, 0.1] : [1, 0.15, 0.1], eyeGlow: 0.85,
+        }));
+      }
+      return out;
+    }
+    const alive = () => list.filter(f => f.state === 'fly' || f.state === 'land' || f.state === 'stuck');
+    return { list, update, parts, alive, spawn };
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// Fly hunt (climb.html): walk on anything, leap, hang from a safety line, climb back, and hunt robot flies.
 {
 const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, seg, ball, boxM, model } = YS.math, P = YS.palette;
 const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN;
 const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
+const flies = YS.Flies(sdf);
+let caught = 0, eatT = 0;
 
 const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
 const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.006 });
@@ -1710,12 +1841,12 @@ const glue = () => {
   if (r) YS.ui.toast({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
 };
 const cutLine = () => { const r = sp.snip(); if (r) YS.ui.toast(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); };
-const reset = () => { sp.place(KIT.start); sdf.strands.length = 0; view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
+const reset = () => { sp.place(KIT.start); sdf.strands.length = 0; for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === 'Space') aimDown(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset();
+  if (e.code === 'Space') aimDown(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset(); else if (e.code === 'KeyM') toggleSound();
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') aimUp(); });
 addEventListener('blur', () => { keys.clear(); charge = -1; });
@@ -1736,21 +1867,23 @@ YS.Pointers(canvas, {
   tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
 });
 const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => { charge = -1; }); } };
-btn('leap', aimDown, aimUp); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
+btn('leap', aimDown, aimUp); btn('snd', () => toggleSound()); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
 
 const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
 function input() {
   const ax = clamp(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + stickV[0], -1, 1), ay = clamp(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + stickV[1], -1, 1);
   const h = turn(view.up, sp.n, view.h)(view.h), right = cross(h, sp.n);   // "ahead" carried onto the surface underfoot
   let move = add(mul(h, ay), mul(right, ax)); const l = len(move); if (l > 1) move = mul(move, 1 / l);
-  return { move: charge >= 0 ? mul(move, 0.3) : move, reel: ay, swing: mul(cross(view.h, view.up), ax) };
+  const sneakKey = keys.has('ShiftLeft') || keys.has('ShiftRight'), stickL = Math.hypot(stickV[0], stickV[1]);
+  return { move: charge >= 0 || sneakKey ? mul(move, 0.3) : move, sneak: sneakKey || stickL > 0 && stickL < 0.55, reel: ay, swing: mul(cross(view.h, view.up), ax) };
 }
 
 function hud() {
   const hang = sp.hanging(), li = sp.line, u = sp.up[1];
   YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
-    : charge >= 0 ? 'Aiming' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
+    : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
   YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE}` : 'none');
+  YS.ui.text('flies', String(caught));
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
   $('freed').hidden = !locked();
@@ -1768,16 +1901,77 @@ function shadows() { // the engine's shadows only know the floor; these sit on w
   if (sp.state === 'stick') for (const ft of sp.feet) if (ft.t >= 1) disc(sub(ft.p, mul(ft.n, 0.08 * Z)), ft.n, 0.2 * Z, dark, 0.3, 0);
 }
 const web = [0.85, 0.95, 1];
+let world_t = 0, onTarget = false, sneaking = false;
+
+// an arrow at the screen edge toward the nearest fly when none is in view
+function pointer() {
+  const el = $('ptr'), W = canvas.clientWidth, H = canvas.clientHeight, live = flies.alive();
+  let best = null, bd = Infinity;
+  for (const fl of live) { const d = len(sub(fl.p, sp.p)); if (d < bd) { bd = d; best = fl; } }
+  const seen = best && live.some(fl => { const q = cam.project(fl.p, W, H); return q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H && sdf.march(cam.eye, fl.p, 0) > len(sub(fl.p, cam.eye)) - 0.3; });
+  if (!best || seen) { el.hidden = true; return; }
+  const b = cam.basis, d = sub(best.p, cam.eye), x = dot(d, b.x), y = dot(d, b.y), ang = Math.atan2(-y, x);
+  const k = Math.min((W / 2 - 40) / Math.abs(Math.cos(ang) || 1e-6), (H / 2 - 60) / Math.abs(Math.sin(ang) || 1e-6));
+  el.hidden = false;
+  el.style.transform = `translate(${W / 2 + Math.cos(ang) * k - 20}px, ${H / 2 + Math.sin(ang) * k - 20}px) rotate(${ang}rad)`;
+  el.title = `${bd.toFixed(0)} away`;
+}
+
+// sounds, all synthesized: a buzz that gets louder (and pans) toward the nearest fly, and a crunch
+const sfx = (() => {
+  let ac = null, gain, pan, oscs = [], on = localStorage.getItem('ys-climb-sound') !== 'off';
+  const start = () => {
+    if (ac || !on) { if (ac && ac.state === 'suspended') ac.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC(); gain = ac.createGain(); gain.gain.value = 0;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100;
+    pan = ac.createStereoPanner ? ac.createStereoPanner() : null;
+    for (const f of [168, 171.5]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); oscs.push(o); }
+    lp.connect(gain); (pan ? (gain.connect(pan), pan) : gain).connect(ac.destination);
+  };
+  addEventListener('pointerdown', start); addEventListener('keydown', start);
+  return {
+    get on() { return on; },
+    toggle() { on = !on; localStorage.setItem('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) gain.gain.value = 0; },
+    buzz(fl, cam) {
+      if (!ac || !on) return;
+      let best = null, bd = Infinity;
+      for (const f of fl.alive()) { const d = len(sub(f.p, cam.eye)); if (d < bd) { bd = d; best = f; } }
+      const t = ac.currentTime, near = best ? clamp(1 - bd / 16, 0, 1) : 0, land = best && best.state === 'land' ? 0.15 : 1;
+      gain.gain.setTargetAtTime(0.09 * near * near * land, t, 0.05);
+      if (best) {
+        const wob = best.state === 'stuck' ? 1.35 : 1 + 0.04 * Math.sin(t * 13);
+        oscs.forEach((o, i) => o.frequency.setTargetAtTime((168 + i * 3.5) * wob, t, 0.03));
+        if (pan) pan.pan.setTargetAtTime(clamp(dot(norm(sub(best.p, cam.eye)), cam.basis.x), -1, 1) * 0.8, t, 0.05);
+      }
+    },
+    crunch() {
+      if (!ac || !on) return;
+      const t = ac.currentTime, n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.25, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2) * (Math.sin(i / 300) > 0 ? 1 : 0.3);
+      n.buffer = buf; const g2 = ac.createGain(); g2.gain.value = 0.35; n.connect(g2); g2.connect(ac.destination); n.start(t);
+    },
+  };
+})();
+function toggleSound() { sfx.toggle(); $('snd').setAttribute('aria-pressed', String(sfx.on)); YS.ui.toast(sfx.on ? 'Sound on' : 'Sound off', 600); }
+$('snd').setAttribute('aria-pressed', String(sfx.on));
 
 YS.loop(dt => {
   if (charge >= 0) { charge += dt; if (sp.state !== 'stick') charge = -1; }
   if (charge >= 0) sp.face(viewFwd(), 8, dt);
-  sp.step(dt, input());
+  const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
+  sp.step(dt, inp);
+  const Fr = sp.drawFrame(), mouth = add(Fr.o, add(mul(Fr.z, 0.62 * T.SIZE * 2), mul(Fr.y, -0.05)));
+  for (const e of flies.update(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth }, world_t)) {
+    caught += e.fly.gold ? 3 : 1; eatT = 0.9; sfx.crunch();
+    YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
+  }
+  eatT = Math.max(0, eatT - dt); world_t += dt;
   if (sp.caught) { sp.caught = false; YS.ui.toast('The line caught you', 1000); }
   if (sp.hit > 20) { cam.shake(0.25, 0.6); YS.ui.toast('Thud', 700); }
   sp.hit = 0;
   moveCamera(dt);
-  const parts = YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 ? 0.4 : 0 });
+  const parts = YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 });
   const under = clamp(-sp.up[1], 0, 1) * 0.35; // the light comes from above: keep an upside-down spider readable
   if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
   g.begin(cam);
@@ -1788,17 +1982,22 @@ YS.loop(dt => {
     for (let i = 1; i < q.length; i++) g.draw(g.M.hex, seg(q[i - 1], q[i], 0.03), web, { e: 0.6 });
     g.draw(g.M.ico0, ball(q[0], 0.14), web, { e: 0.6 });
   }
+  g.drawAll(flies.parts(g, world_t));
   g.blended(shadows);
   if (view.arm > 0.8) g.drawAll(parts);
   if (charge >= 0) {
-    const a = sp.predict(sp.p, sp.leapV(viewFwd(), power())), c = a.kind === 'land' ? P.orange : a.kind === 'catch' ? P.eye : [1, 0.3, 0.3];
+    const a = sp.predict(sp.p, sp.leapV(viewFwd(), power()));
+    onTarget = flies.alive().some(fl => a.pts.some(p => len(sub(p, fl.p)) < YS.FLIES.CATCH));
+    const c = onTarget ? [0.3, 1, 0.4] : a.kind === 'land' ? P.orange : a.kind === 'catch' ? P.eye : [1, 0.3, 0.3];
     a.pts.forEach((p, i) => { if (i % 4 === 3) g.draw(g.M.ico0, ball(p, 0.08), c, { e: 1 }); });
     if (a.kind === 'land') { const s = sdf.onSurface(a.end); g.blended(() => disc(s.p, s.n, 0.7, c, 0.55)); } else g.draw(g.M.ico0, ball(a.end, 0.25), c, { e: 1 });
-  }
+  } else onTarget = false;
+  pointer();
+  sfx.buzz(flies, cam);
   hud();
 });
-if (coarse) $('hint').textContent = 'Left thumb walks, right thumb looks. Hold Leap to aim. Web glues a safety line.';
-YS.climbGame = { sp, sdf, view, cam, keys, reset };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line.';
+YS.climbGame = { sp, sdf, view, cam, keys, reset, flies, caught: () => caught };
 }
 
 </script>
