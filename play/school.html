@@ -270,7 +270,7 @@ button:focus-visible{outline:3px solid #3a8ee8}
 // stun on hard impacts, self-righting with a kick-flip, wander steering, airtime tracking.
 (function (YS) {
   const { v3, add, sub, mul, dot, cross, len, norm } = YS.math;
-  const LEG_Z = [0.55, 0.2, -0.15, -0.5], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
+  const LEG_Z = [0.55, 0.25, -0.03, -0.3], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
   const FLIP_W = 7, FLIP_V = 7, TENDON_K = 0.22;
   // leg shape (jumping spider: short and stocky): each joint's rest spot as [out along the leg's direction, up] from its hip
   const LEG = { knee: [0.6, 0.45], ankle: [1.15, 0.05], foot: [1.35, -0.6] };
@@ -317,7 +317,7 @@ button:focus-visible{outline:3px solid #3a8ee8}
     const S = { w, legs, T, C, rest, idx, scale: SC };
     const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
     const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
-    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.05, -1.25), 1, 0.3, 0.4);
+    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.08, -1.45), 1, 0.42, 0.4); // inside the abdomen
     const hips = [];
     for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
     const body = idx.slice(); // body particle indices
@@ -780,16 +780,17 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const { inFrame, seg, ball, add, mul } = YS.math;
 
   // The carapace is lofted through these stations, front to back: [z, half width, top y, bottom y]. Tall and
-  // square at the face, flat over the eyes, a little dip behind them (the fovea), then sloping down to the waist.
+  // square at the face, flat over the eyes, then dropping steeply to the waist; shorter than the abdomen, which is
+  // the bigger part (as on a real jumping spider) and tucks under its back edge.
   const CARA = [
     [1.07, 0.46, 0.42, -0.2],
     [1.0, 0.52, 0.5, -0.25],
-    [0.62, 0.57, 0.54, -0.28],
-    [0.3, 0.6, 0.5, -0.29],
-    [0.02, 0.6, 0.46, -0.29],
-    [-0.3, 0.53, 0.3, -0.26],
-    [-0.56, 0.42, 0.15, -0.2],
-    [-0.68, 0.3, 0.05, -0.13],
+    [0.62, 0.57, 0.53, -0.28],
+    [0.32, 0.58, 0.47, -0.29],
+    [0.04, 0.54, 0.33, -0.28],
+    [-0.22, 0.46, 0.17, -0.24],
+    [-0.42, 0.33, 0.05, -0.17],
+    [-0.5, 0.24, -0.01, -0.11],
   ];
   // where things sit on it (body frame), shared with look.js and the games
   const FACE_Z = CARA[0][0];                                     // the flat front face, where the eyes are
@@ -797,7 +798,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     for (let i = 1; i < CARA.length; i++) if (z >= CARA[i][0]) { const a = CARA[i - 1], b = CARA[i], t = (z - b[0]) / (a[0] - b[0]); return b[2] + (a[2] - b[2]) * t; }
     return CARA[CARA.length - 1][2];
   };
-  const ABDO = { c: [0, 0.14, -1.13], s: [0.56, 0.44, 0.66] };    // abdomen: centre and radii
+  const ABDO = { c: [0, 0.14, -1.3], s: [0.66, 0.5, 0.88] };    // abdomen: centre and radii
   // the eyes: AME = the two big headlights, ALE = the smaller pair beside them (all on the face, [x, y, r])
   const EYES = { AME: [0.155, 0.15, 0.13], ALE: [0.355, 0.2, 0.072] };
   YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, 1.24] };

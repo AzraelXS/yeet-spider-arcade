@@ -186,7 +186,7 @@
     // ---- legs: only for show. Feet stay planted and step when the body leaves them behind ----
     const FOOT = 0.08 * SIZE; // foot ball radius: feet rest this far off the surface
     // the line's points on the body (body frame, full-size units): front feet's grip above the head, under the belly, spinnerets
-    const GRIP = [0, 0.05, 1.62], BELLY = [0, -0.4, 0.3], SPINNERETS = [0, -0.12, -1.74];
+    const GRIP = [0, 0.05, 1.62], BELLY = [0, -0.4, 0.3], SPINNERETS = [0, -0.1, -2.05];
     const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
     function stepFeet(dt) {
       const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];

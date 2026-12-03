@@ -4,7 +4,7 @@
 // stun on hard impacts, self-righting with a kick-flip, wander steering, airtime tracking.
 (function (YS) {
   const { v3, add, sub, mul, dot, cross, len, norm } = YS.math;
-  const LEG_Z = [0.55, 0.2, -0.15, -0.5], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
+  const LEG_Z = [0.55, 0.25, -0.03, -0.3], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
   const FLIP_W = 7, FLIP_V = 7, TENDON_K = 0.22;
   // leg shape (jumping spider: short and stocky): each joint's rest spot as [out along the leg's direction, up] from its hip
   const LEG = { knee: [0.6, 0.45], ankle: [1.15, 0.05], foot: [1.35, -0.6] };
@@ -51,7 +51,7 @@
     const S = { w, legs, T, C, rest, idx, scale: SC };
     const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
     const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
-    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.05, -1.25), 1, 0.3, 0.4);
+    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.08, -1.45), 1, 0.42, 0.4); // inside the abdomen
     const hips = [];
     for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
     const body = idx.slice(); // body particle indices

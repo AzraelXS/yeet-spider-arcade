@@ -87,8 +87,8 @@ function pickPart(x, y) {
   const R = lastR, f = spider.frameOf(R), L = LK.current, W = canvas.clientWidth, H = canvas.clientHeight;
   const at = (o) => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
   const cand = [
-    ['body', at([0, 0.5, 0.2])], ['body', at([0, 0.1, -1.13])], ['body', at([0.6, 0.15, 0.1])], ['body', at([-0.6, 0.15, 0.1])],
-    ['plate', at([0.62, -0.2, 0.3])], ['plate', at([-0.62, -0.2, 0.3])], ['plate', at([0, 0.58, -1.15])],
+    ['body', at([0, 0.5, 0.2])], ['body', at([0, 0.1, -1.3])], ['body', at([0.6, 0.15, 0.1])], ['body', at([-0.6, 0.15, 0.1])],
+    ['plate', at([0.62, -0.2, 0.3])], ['plate', at([-0.62, -0.2, 0.3])], ['plate', at([0, 0.64, -1.35])],
     ['eyes', at([0.155, 0.15, 1.08])], ['eyes', at([-0.155, 0.15, 1.08])],
     ['chels', at([0.11, -0.3, 1.07])], ['chels', at([-0.11, -0.3, 1.07])],
     ['palps', at([0.36, -0.08, 1.15])], ['palps', at([-0.36, -0.08, 1.15])],
