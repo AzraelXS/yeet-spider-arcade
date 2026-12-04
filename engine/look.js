@@ -208,8 +208,6 @@
       if (squint < 0.5) out.push([M.ico0, inFrame(f, [r * 0.22, r * 0.22, 0.02], [s * x - r * 0.38, y + r * 0.38 * sq, Z + r * 0.46]), W, { e: 1 }]);
     }
     sideEyes(out, M, f, eyeC, eyeE, squint);
-    // white tufts over the big eyes (Phidippus "eyebrows"): they come down when it squints
-    for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.15, 0.035, 0.075], [s * 0.17, 0.43 - 0.06 * squint, Z - 0.06]), W, { spec: 0.2 }]);
     if (F.googly) {
       // pupils fall toward the ground, so they roll around when the spider tumbles
       let dx = -f.x[1], dy = -f.y[1]; const l = Math.hypot(dx, dy);
