@@ -90,6 +90,9 @@ Options: `gravity` (-22), `maxSpeed`, `damping`, `bounce`. 120 substeps per seco
 
 **Spider**: options `scale` (a smaller or bigger spider: build, gait and reach shrink with it, and `YS.spiderParts` draws it
 to match; the vision tuning is full-size only), `home`, `walk`, `pose`, `groundY`, `avoidKinds`.
+`build: 'ball'` gives a round body (golf's curled-up ball: body particles spread evenly, a little more friction);
+draw it with `YS.spiderParts(..., { ball: true })`, which paints `YS.spiderShape.BALL` (a sphere with a flat face, the
+outfit's band, saddle and spots, hat on top) instead of the carapace and abdomen.
 `poseHook(tgt, restLocal)`: set it to bend the legs further each substep: `tgt` holds each particle's body-local target
 (x = right, y = up, z = forward; `restLocal` is the standing pose), see `games/school/emotes.js`.
 `place(pos, yaw, curled)`, `goTo(x, z, onArrive)` (walks straight there: obstacle avoidance is for wandering only), `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,

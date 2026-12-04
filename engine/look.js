@@ -154,11 +154,11 @@
   // where hats sit: on the flat top of the carapace, just behind the eyes, and how oversized they are (bigger = sillier)
   // (positions on the head below are given from the face, FZ, so they follow it if the carapace is reshaped)
   const FZ = YS.spiderShape.FACE_Z, HZ = FZ - 0.37, HY = YS.spiderShape.TOP(HZ) - 0.01, HS = 1.7;
-  function hat(out, M, F, L, t) {
+  function hat(out, M, F, L, t, hy = HY, hz = HZ) {
     const st = L.hat.style; if (st === 'none') return;
     const c = colour(L.hat.col, 0.1, YS.palette.orange, t), W = YS.palette.white, D = YS.palette.dark, sp = { spec: 0.5 };
     // a scaled frame with its origin on top of the head: hat shapes are modelled at unit scale around (0, 0, 0)
-    const f = { o: add(F.o, add(mul(F.y, HY), mul(F.z, HZ))), x: mul(F.x, HS), y: mul(F.y, HS), z: mul(F.z, HS) };
+    const f = { o: add(F.o, add(mul(F.y, hy), mul(F.z, hz))), x: mul(F.x, HS), y: mul(F.y, HS), z: mul(F.z, HS) };
     const at = (y, z = 0) => [0, y, z];
     if (st === 'top') {
       out.push([M.ring, inFrame(f, [0.27, 0.03, 0.27], at(0.02)), c, sp]);
@@ -200,7 +200,8 @@
     }
   }
 
-  function face(out, M, f, L, t, eyeC, eyeE, squint) {
+  // flat: the face is a flat disc on the golf ball, with no head behind it (no side eyes, bowtie on the face itself)
+  function face(out, M, f, L, t, eyeC, eyeE, squint, flat = false) {
     const F = L.face, c = colour(F.col, 0.3, YS.palette.dark, t), D = YS.palette.dark, W = YS.palette.white;
     const { EYES, FACE_Z: Z } = YS.spiderShape, sq = 1 - 0.7 * squint;
     // the front four: two big glowing headlights (googly eyes replace them) and a smaller pair beside them,
@@ -210,7 +211,7 @@
       out.push([M.ico1, inFrame(f, [r, r * sq, r * 0.5], [s * x, y, Z]), eyeC, { e: eyeE }]);
       if (squint < 0.5) out.push([M.ico0, inFrame(f, [r * 0.22, r * 0.22, 0.02], [s * x - r * 0.38, y + r * 0.38 * sq, Z + r * 0.46]), W, { e: 1 }]);
     }
-    sideEyes(out, M, f, eyeC, eyeE, squint);
+    if (!flat) sideEyes(out, M, f, eyeC, eyeE, squint);
     if (F.googly) {
       // pupils fall toward the ground, so they roll around when the spider tumbles
       let dx = -f.x[1], dy = -f.y[1]; const l = Math.hypot(dx, dy);
@@ -233,8 +234,8 @@
     }
     if (F.bowtie) {
       // a chin bow under the face, its wings poking out either side of the chelicerae
-      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.11, 0.08, 0.035], [s * 0.2, -0.32, FZ - 0.08]), c, { spec: 0.5 }]);
-      out.push([M.ico1, inFrame(f, [0.045, 0.045, 0.045], [0, -0.32, FZ - 0.07]), shade(c, 0.7), { spec: 0.5 }]);
+      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.11, 0.08, 0.035], [s * 0.2, -0.32, flat ? Z + 0.03 : FZ - 0.08]), c, { spec: 0.5 }]);
+      out.push([M.ico1, inFrame(f, [0.045, 0.045, 0.045], [0, -0.32, flat ? Z + 0.05 : FZ - 0.07]), shade(c, 0.7), { spec: 0.5 }]);
     }
   }
 
@@ -354,8 +355,26 @@
     out.push([M.abSpots, ab(), L.spots ? colour(L.spots, 0.35, P.dark, t) : lum > 0.42 ? P.dark : P.white, { spec: 0.3 }], [M.abBand, ab(), L.band ? colour(L.band, 0.45, P.white, t) : P.white, { spec: L.band ? 0.5 : 0.2 }]);
   }
 
+  // the golf ball spider (opts.ball, for a YS.Spider built as 'ball'): curled up into a ball painted like the spider:
+  // body colour, a flat dark face (eyes and face things on it, two little chelicerae under them) ringed in the
+  // stripe colour, the band round its middle, the saddle and spots on its back, and its hat on top
+  function ballBody(out, g, f, L, t, metal, accent, bodySp, eyeC, eyeE, squint) {
+    const P = YS.palette, M = YS.spiderMeshes(g), B = YS.spiderShape.BALL, at = () => inFrame(f, [B.r, B.r, B.r], [0, 0, 0]);
+    const lum = 0.3 * accent[0] + 0.59 * accent[1] + 0.11 * accent[2];
+    out.push([M.ballBase, at(), metal, { spec: bodySp }], [M.ballFace, at(), P.dark, { spec: 0.8 }], [M.ballRim, at(), accent, { spec: 0.6 }]);
+    out.push([M.ballSaddle, at(), accent, { spec: 0.5 }], [M.ballBand, at(), L.band ? colour(L.band, 0.45, P.white, t) : P.white, { spec: L.band ? 0.5 : 0.2 }]);
+    out.push([M.ballSpots, at(), L.spots ? colour(L.spots, 0.35, P.dark, t) : lum > 0.42 ? P.dark : P.white, { spec: 0.3 }]);
+    // the face's things are placed as on the head's face (z = FZ), so shift the frame onto the ball's flat face
+    const fF = { ...f, o: add(f.o, add(mul(f.z, B.face - FZ), mul(f.y, -0.06))) };
+    face(out, M, fF, L, t, eyeC, eyeE, squint, true);
+    const c = colour(L.chels || CHEL_DEF, 0.6, accent, t);
+    for (const s of [-1, 1]) out.push([M.ico1, inFrame(fF, [0.075, 0.09, 0.05], [s * 0.1, -0.2, FZ + 0.01]), c, { spec: 0.7 }]);
+    hat(out, M, f, L, t, B.r - 0.03, 0.05);
+  }
+
   // ---- the dressed spider: drop-in replacement for the engine's YS.spiderParts ----
-  // opts as before (metal, accent, eye, eyeGlow, squint, fang) plus look: an outfit to draw instead of the saved one.
+  // opts as before (metal, accent, eye, eyeGlow, squint, fang) plus look: an outfit to draw instead of the saved one,
+  // and ball: draw it curled into the golf ball (for a YS.Spider built as 'ball').
   // A game's mood eye colours win over the outfit; passing the plain default eye colour means "no mood".
   YS.spiderParts = (g, spider, R, opts = {}) => {
     // a scaled spider (YS.Spider scale option) is drawn at full size around its own centre, then shrunk to fit
@@ -373,11 +392,14 @@
     const metal = opts.metal || colour(L.body, 0, P.metal, t), accent = opts.accent || colour(L.plate, 0.5, P.orange, t);
     const eyeC = opts.eye && opts.eye !== P.eye ? opts.eye : colour(L.eyes, 0.25, P.eye, t);
     const eyeE = opts.eyeGlow ?? (0.25 + 0.75 * spider.st.tone), bodySp = L.body ? 0.7 : 1;
-    body(out, g, f, L, t, metal, accent, bodySp);
-    face(out, M, f, L, t, eyeC, eyeE, opts.squint || 0);
-    chels(out, M, f, L, t, accent, opts.fang || 0);
-    palps(out, M, f, L, t, metal, accent, spider, opts.fang || 0);
-    hat(out, M, f, L, t);
+    if (opts.ball) ballBody(out, g, f, L, t, metal, accent, bodySp, eyeC, eyeE, opts.squint || 0);
+    else {
+      body(out, g, f, L, t, metal, accent, bodySp);
+      face(out, M, f, L, t, eyeC, eyeE, opts.squint || 0);
+      chels(out, M, f, L, t, accent, opts.fang || 0);
+      palps(out, M, f, L, t, metal, accent, spider, opts.fang || 0);
+      hat(out, M, f, L, t);
+    }
     spider.legs.forEach((Lg, l) => {
       const h = R[Lg.hip], k = R[Lg.knee], a = R[Lg.ankle], ft = R[Lg.foot], lc = L.legs[l], th = LEG_TH[Lg.k];
       const up = lc ? colour(lc, l / 8, metal, t) : metal, mid = lc ? shade(colour(lc, l / 8 + 0.04, accent, t), 0.8) : accent;

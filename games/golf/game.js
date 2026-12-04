@@ -21,7 +21,7 @@ const WORLD = [
 const TEE = [0, 1.1, 0], cupC = [CUP.x, 0, CUP.z];
 const world = YS.World({ maxSpeed: 120 });
 world.setBoxes(WORLD);
-const spider = YS.Spider(world, { pose: 'ball' });
+const spider = YS.Spider(world, { pose: 'ball', build: 'ball' }); // a round body: it rolls like a golf ball
 g.green = [CUP.x, CUP.z, 10];
 
 const scenery = [
@@ -62,6 +62,18 @@ function newGame() {
   spider.st.pose = 'ball'; spider.place(TEE, 0.4, true);
   G.strokes = 0; G.ts = 1; G.slowUntil = -1; $('result').hidden = true; readyToAim(TEE); cam.e = null;
 }
+
+// ---- while aiming, the ball sits up and turns its face to where it's aimed (a round ball would rest any old way):
+// a gentle couple on its body particles, like the spider's own self-righting ----
+world.on('mid', DT => {
+  if (G.state !== 'aim' && G.state !== 'meter') return;
+  const f = spider.frame(), k = 80 * DT * DT, P_ = world.P; // strong enough to lift it off the lean it would rest on
+  const up = sub([0, 1, 0], f.y), face = sub(aimVec(), f.z);
+  for (let a = 0; a < 3; a++) {
+    P_[spider.TOP].p[a] += up[a] * k; P_[spider.BOT].p[a] -= up[a] * k;
+    P_[spider.FRONT].p[a] += face[a] * k; P_[spider.BACK].p[a] -= face[a] * k;
+  }
+});
 
 // ---- input ----
 YS.Pointers(canvas, {
@@ -174,7 +186,7 @@ YS.loop((dt, now) => {
   }
   if (G.sparks) { const a = (now - G.sparks.t0) / 900; if (a < 1) G.sparks.dirs.forEach((d, i) => extras.push([g.M.ico0, ball(add(G.sparks.p, mul(d, a * (1.2 + (i % 3) * 0.5))), 0.07 * (1 - a) + 0.02), i % 2 ? P.white : P.orange, { e: 1 }])); else G.sparks = null; }
   const held = spider.st.pose === 'flail';
-  const parts = YS.spiderParts(g, spider, R, { eye: held ? P.orange : P.eye }).concat(clubPose ? clubParts(clubPose) : []);
+  const parts = YS.spiderParts(g, spider, R, { eye: held ? P.orange : P.eye, ball: true }).concat(clubPose ? clubParts(clubPose) : []);
   g.begin(cam);
   g.drawAll(scenery); g.drawAll(extras);
   if (c[1] > -0.5) g.shadows(parts);

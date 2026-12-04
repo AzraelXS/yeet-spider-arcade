@@ -50,10 +50,15 @@
     const rest = [], idx = [], legs = [], T = [], C = [];
     const S = { w, legs, T, C, rest, idx, scale: SC };
     const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
-    const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
-    const FRONT = part(sv(0, 0.02, 0.83), 1, 0.25, 0.4), BACK = part(sv(0, 0.04, -1.5), 1, 0.4, 0.4); // inside the abdomen
+    // build 'ball' (golf): a round body that rolls like a ball, drawn as one by YS.spiderParts({ ball: true });
+    // otherwise the jumping spider's long one (the BACK particle sits inside the abdomen)
+    // (the ball grips a little more, so it rolls about as far as the long spider did: measured on golf's clubs)
+    const ballBuild = opt.build === 'ball', bodyFr = ballBuild ? 0.55 : 0.4;
+    const B = ballBuild ? [[0, 0.5, 0, 0.35], [0, -0.5, 0, 0.35], [0, 0, 0.55, 0.35], [0, 0, -0.55, 0.35]]
+      : [[0, 0.35, 0, 0.25], [0, -0.3, 0, 0.25], [0, 0.02, 0.83, 0.25], [0, 0.04, -1.5, 0.4]];
+    const [TOP, BOT, FRONT, BACK] = B.map(([x, y, z, r]) => part(sv(x, y, z), 1, r, bodyFr));
     const hips = [];
-    for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
+    for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, bodyFr));
     const body = idx.slice(); // body particle indices
     const R = i => rest[idx.indexOf(i)];
     for (let l = 0; l < 8; l++) {
