@@ -18,6 +18,8 @@ const BOXES = [
 const world = YS.World({ maxSpeed: 90 });
 world.setBoxes(BOXES);
 const spider = YS.Spider(world, { home: { x: 0, z: 0, r: 10, soft: 2.5 }, climb: true }); // roams far enough to find the crates
+spider.st.best = +YS.store.get('ys-lab-best') || 0; // the record is kept between visits
+document.getElementById('best').textContent = `${spider.st.best.toFixed(1)} m`;
 spider.place([0, 1.2, 0]);
 let respawnAt = -1;
 world.on('post', () => { // fell into the void: drop a fresh one from the sky
@@ -80,6 +82,7 @@ function hud() {
     if (shownYeet.h > 0.6) {
       YS.ui.text('last', `${shownYeet.h.toFixed(1)} m high, ${shownYeet.air.toFixed(1)} s air`);
       YS.ui.text('best', `${st.best.toFixed(1)} m`);
+      YS.store.best('ys-lab-best', +st.best.toFixed(1));
       YS.ui.toast(shownYeet.h >= st.best - 0.01 && shownYeet.h > 2 ? `New record: ${shownYeet.h.toFixed(1)} m` : `Yeet: ${shownYeet.h.toFixed(1)} m`, 1400);
     }
   }

@@ -175,7 +175,7 @@ function pointer() {
 
 // sounds, all synthesized: a buzz that gets louder (and pans) toward the nearest fly, and a crunch
 const sfx = (() => {
-  let ac = null, gain, pan, oscs = [], on = localStorage.getItem('ys-climb-sound') !== 'off';
+  let ac = null, gain, pan, oscs = [], on = YS.store.get('ys-climb-sound') !== 'off';
   const start = () => {
     if (ac || !on) { if (ac && ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -188,7 +188,7 @@ const sfx = (() => {
   addEventListener('pointerdown', start); addEventListener('keydown', start);
   return {
     get on() { return on; },
-    toggle() { on = !on; localStorage.setItem('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) gain.gain.value = 0; },
+    toggle() { on = !on; YS.store.set('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) gain.gain.value = 0; },
     buzz(fl, cam) {
       if (!ac || !on) return;
       let best = null, bd = Infinity;
@@ -220,7 +220,7 @@ YS.loop(dt => {
   sp.step(dt, inp);
   const Fr = sp.drawFrame(), M = YS.spiderShape.MOUTH, mouth = add(Fr.o, add(mul(Fr.z, M[2] * T.SIZE), mul(Fr.y, M[1] * T.SIZE)));
   for (const e of flies.update(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth }, world_t)) {
-    caught += e.fly.gold ? 3 : 1; eatT = 0.9; sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
+    caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
   }
   eatT = Math.max(0, eatT - dt); world_t += dt;

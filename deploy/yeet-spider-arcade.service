@@ -1,0 +1,13 @@
+# Runs server.py as your own user, at boot. Install with: deploy/install.sh
+[Unit]
+Description=Yeet Spider Arcade (home network game server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/Desktop/yeet-spider-arcade/server.py --port 8000
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

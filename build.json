@@ -10,12 +10,14 @@
     "camera",
     "input",
     "ui",
+    "store",
     "look"
   ],
   "games": {
     "index.html": {
       "src": "wardrobe",
       "scripts": [
+        "players.js",
         "game.js"
       ]
     },

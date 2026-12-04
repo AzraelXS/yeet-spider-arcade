@@ -1,5 +1,5 @@
 // YS engine · look: the spider's outfit, shared by every minigame.
-// The outfit is one small plain object (YS.look.current). It is saved in localStorage and carried between
+// The outfit is one small plain object (YS.look.current). It is saved in YS.store and carried between
 // arcade pages in the URL hash (#look=...), so a page with blocked storage still gets the outfit.
 // Loading this module after the engine replaces YS.spiderParts (same signature, so games need no changes)
 // and wraps YS.Web so webs come out in the chosen colour. Colours: null = factory default, '#rrggbb', 'rainbow' or
@@ -109,8 +109,8 @@
     const m = /[#&]look=([^&]+)/.exec(location.hash || ''); if (!m) return null;
     try { return clean(JSON.parse(decodeURIComponent(m[1]))); } catch (e) { return null; }
   }
-  function fromStore() { try { const s = localStorage.getItem(KEY); return s ? clean(JSON.parse(s)) : null; } catch (e) { return null; } }
-  look.save = () => { try { localStorage.setItem(KEY, JSON.stringify(look.current)); } catch (e) { /* storage blocked: the hash still carries it */ } };
+  function fromStore() { try { const s = YS.store.get(KEY); return s ? clean(JSON.parse(s)) : null; } catch (e) { return null; } }
+  look.save = () => { YS.store.set(KEY, JSON.stringify(look.current)); /* if storage is blocked, the hash still carries it */ };
   const apply = L => { look.current = L; look.save(); listeners.forEach(fn => fn(look.current)); };
   look.set = L => { L = clean(L); L.t = Date.now(); apply(L); pushSoon(); };
   look.reset = () => look.set(fresh());

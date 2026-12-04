@@ -106,7 +106,7 @@ genLevel(1); genLevel(2);
 let cur = { col: 0, row: 0, x: 0 }, check = { ...cur };
 let hopAt = -9, queued = null, landed = true, dropping = false, riding = null, splashed = false;
 let bonked = false, bonkUntil = 0, lastHit = -9, bonks = 0, level = 1, maxRow = 0, cheerUntil = 0, near = [];
-let best = 0; try { best = +localStorage.getItem('ys-crossing-best') || 0; } catch (e) {}
+let best = +YS.store.get('ys-crossing-best') || 0;
 const bestAtStart = best;
 spider.place([0, 1.2, 0], Math.PI);
 
@@ -249,7 +249,7 @@ function onLand() {
   if (row.type === 'grass') check = { ...cur };
   if (cur.row > maxRow) {
     maxRow = cur.row;
-    if (maxRow > best) { if (best === bestAtStart && bestAtStart > 0) YS.ui.toast('New best!', 1200); best = maxRow; try { localStorage.setItem('ys-crossing-best', best); } catch (e) {} }
+    if (maxRow > best) { if (best === bestAtStart && bestAtStart > 0) YS.ui.toast('New best!', 1200); best = maxRow; YS.store.best('ys-crossing-best', best); }
   }
   if (row.finish && row.level === level) levelUp();
 }

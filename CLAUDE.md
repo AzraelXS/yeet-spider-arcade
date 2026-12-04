@@ -12,7 +12,8 @@ python3 build.py            # after any change to engine/ or games/
 python3 build.py --check    # before committing: fails if a built page is stale
 ```
 
-Commit the sources and the rebuilt `play/` files together. See `ENGINE.md` for the layout and APIs.
+Commit the sources and the rebuilt `play/` files together. Save things with `YS.store`, not `localStorage`
+(so they reach the player's saves on the home server, `server.py`). See `ENGINE.md` for the layout and APIs.
 
 ## Testing
 

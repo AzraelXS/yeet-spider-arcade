@@ -21,6 +21,8 @@ engine/              shared code, stitched into every game in the order listed i
   input.js           YS.Pointers (drag/tap/pinch/wheel), YS.FlickTracker (throw velocity)
   ui.js              YS.ui.toast / YS.ui.text, YS.loop
   fly.js             YS.flyParts: the fly model (the feeder's snack, the fly hunt's robot flies), with flapping wings
+  store.js           YS.store: get/set/best for anything kept between visits; localStorage, or the picked player's data
+                     on the home server (server.py); BESTS = the best scores the games keep
   look.js            YS.look: the outfit (colours, joints, chels, palps, hats, leg hair, socks, shoes, face, web), saved + carried between pages;
                      replaces YS.spiderParts with the dressed spider and tints YS.Web
   arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
@@ -30,13 +32,15 @@ games/<src>/         one folder per page
   *.js               the game's own scripts (listed in build.json)
 build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
 build.py             the build
+server.py            the home-network server: serves play/, players (no passwords) and their saved data in data/arcade.db
+deploy/              systemd user service for server.py (deploy/install.sh)
 play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, climb.html, starter.html.
                      Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
 | page (in play/) | source | what it is |
 |---|---|---|
-| index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf |
+| index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf; Who's playing? (`players.js`, only when served by server.py) |
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
 | golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
@@ -55,6 +59,18 @@ python3 build.py --check    # fail if any built page is out of date with its sou
 
 Edit `engine/` or `games/`, run the build, open `play/index.html`. Never edit the files in `play/` directly:
 the next build overwrites them (each one starts with a comment saying so).
+
+## Serving it (iPad and friends)
+
+```
+python3 server.py           # http://<this machine>:8000/ ; players and their saves in data/arcade.db
+deploy/install.sh           # or: run it at boot as a systemd user service (yeet-spider-arcade)
+```
+
+Pages still work straight from disk; served by `server.py`, the front page asks who's playing and each page
+arrives with that player's saved data in it (`window.YS_SERVER`). Games save through `YS.store` (never
+`localStorage` directly) so that works everywhere. After a build the server serves the new pages at once.
+Home network only: anyone who can reach it can pick any player.
 
 ## Make a new minigame
 

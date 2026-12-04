@@ -1234,8 +1234,67 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 })(globalThis.YS = globalThis.YS || {});
 
+// YS engine · store: where the arcade keeps things between visits (the outfit, the My spiders shelf, best scores,
+// settings). Values are strings, like localStorage.
+//   Opened from disk (or from a server with no player picked yet): plain localStorage, as before.
+//   Served by server.py with a player picked: server.py puts that player's saved data into the page
+//   (window.YS_SERVER), and every change is sent back to it, so each player's spiders and scores live on the
+//   home server and follow them to any device.
+(function (YS) {
+  const S = globalThis.YS_SERVER || null;
+  const player = S && S.player || null;
+  const mem = player ? Object.assign({}, S.data || {}) : null;
+  const pending = {};
+  let timer = 0;
+
+  function flush(keepalive) {
+    clearTimeout(timer); timer = 0;
+    const keys = Object.keys(pending); if (!keys.length) return;
+    const data = {}; for (const k of keys) { data[k] = pending[k]; delete pending[k]; }
+    // the player id rides along, so a write from an old tab still lands with the player who made it
+    fetch('/api/data', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ player: player.id, data }), keepalive: !!keepalive })
+      .then(r => { if (!r.ok) throw 0; })
+      .catch(() => { for (const k in data) if (!(k in pending)) pending[k] = data[k]; if (!timer) timer = setTimeout(flush, 5000); });
+  }
+  if (mem) {
+    addEventListener('pagehide', () => flush(true));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
+  }
+
+  // best scores, shared by the games (which save them) and the player picker (which shows them)
+  const BESTS = [
+    { key: 'ys-crossing-best', game: 'Crossing', fmt: v => `${v} rows` },
+    { key: 'ys-golf-best', game: 'Golf', low: true, fmt: v => `${v} stroke${+v === 1 ? '' : 's'}` },
+    { key: 'ys-climb-best', game: 'Fly hunt', fmt: v => `${v} flies` },
+    { key: 'ys-lab-best', game: 'Yeet lab', fmt: v => `${(+v).toFixed(1)} m` },
+  ];
+
+  const store = {
+    server: !!S, player, BESTS,
+    get(k) {
+      if (mem) return k in mem ? mem[k] : null;
+      try { return localStorage.getItem(k); } catch (e) { return null; }
+    },
+    // false when it can't be kept (storage blocked)
+    set(k, v) {
+      v = String(v);
+      if (mem) { if (mem[k] !== v) { mem[k] = v; pending[k] = v; if (!timer) timer = setTimeout(flush, 600); } return true; }
+      try { localStorage.setItem(k, v); return true; } catch (e) { return false; }
+    },
+    // record a score for one of BESTS; true if it beat the saved one (and is now saved)
+    best(k, v) {
+      const b = BESTS.find(x => x.key === k), old = store.get(k);
+      const better = old === null || old === '' || (b && b.low ? v < +old : v > +old);
+      if (better) store.set(k, v);
+      return better;
+    },
+    flush: () => flush(false),
+  };
+  YS.store = store;
+})(globalThis.YS = globalThis.YS || {});
+
 // YS engine · look: the spider's outfit, shared by every minigame.
-// The outfit is one small plain object (YS.look.current). It is saved in localStorage and carried between
+// The outfit is one small plain object (YS.look.current). It is saved in YS.store and carried between
 // arcade pages in the URL hash (#look=...), so a page with blocked storage still gets the outfit.
 // Loading this module after the engine replaces YS.spiderParts (same signature, so games need no changes)
 // and wraps YS.Web so webs come out in the chosen colour. Colours: null = factory default, '#rrggbb', 'rainbow' or
@@ -1345,8 +1404,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const m = /[#&]look=([^&]+)/.exec(location.hash || ''); if (!m) return null;
     try { return clean(JSON.parse(decodeURIComponent(m[1]))); } catch (e) { return null; }
   }
-  function fromStore() { try { const s = localStorage.getItem(KEY); return s ? clean(JSON.parse(s)) : null; } catch (e) { return null; } }
-  look.save = () => { try { localStorage.setItem(KEY, JSON.stringify(look.current)); } catch (e) { /* storage blocked: the hash still carries it */ } };
+  function fromStore() { try { const s = YS.store.get(KEY); return s ? clean(JSON.parse(s)) : null; } catch (e) { return null; } }
+  look.save = () => { YS.store.set(KEY, JSON.stringify(look.current)); /* if storage is blocked, the hash still carries it */ };
   const apply = L => { look.current = L; look.save(); listeners.forEach(fn => fn(look.current)); };
   look.set = L => { L = clean(L); L.t = Date.now(); apply(L); pushSoon(); };
   look.reset = () => look.set(fresh());
@@ -2415,7 +2474,7 @@ function pointer() {
 
 // sounds, all synthesized: a buzz that gets louder (and pans) toward the nearest fly, and a crunch
 const sfx = (() => {
-  let ac = null, gain, pan, oscs = [], on = localStorage.getItem('ys-climb-sound') !== 'off';
+  let ac = null, gain, pan, oscs = [], on = YS.store.get('ys-climb-sound') !== 'off';
   const start = () => {
     if (ac || !on) { if (ac && ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -2428,7 +2487,7 @@ const sfx = (() => {
   addEventListener('pointerdown', start); addEventListener('keydown', start);
   return {
     get on() { return on; },
-    toggle() { on = !on; localStorage.setItem('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) gain.gain.value = 0; },
+    toggle() { on = !on; YS.store.set('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) gain.gain.value = 0; },
     buzz(fl, cam) {
       if (!ac || !on) return;
       let best = null, bd = Infinity;
@@ -2460,7 +2519,7 @@ YS.loop(dt => {
   sp.step(dt, inp);
   const Fr = sp.drawFrame(), M = YS.spiderShape.MOUTH, mouth = add(Fr.o, add(mul(Fr.z, M[2] * T.SIZE), mul(Fr.y, M[1] * T.SIZE)));
   for (const e of flies.update(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth }, world_t)) {
-    caught += e.fly.gold ? 3 : 1; eatT = 0.9; sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
+    caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
   }
   eatT = Math.max(0, eatT - dt); world_t += dt;

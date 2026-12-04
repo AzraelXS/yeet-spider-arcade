@@ -214,12 +214,12 @@ function openPlay() {
 $('play').onclick = () => { $('shelf').hidden = true; openPlay(); };
 $('pclose').onclick = () => { $('playmenu').hidden = true; };
 
-// ---- my spiders: a shelf of saved outfits in this browser. Save (same name = update), tap to wear, two-tap delete ----
+// ---- my spiders: a shelf of saved outfits (this browser's, or the player's on the home server). Save (same name = update), tap to wear, two-tap delete ----
 const SHELF_KEY = 'ys.shelf.v1', SHELF_MAX = 40;
 const shelf = (() => {
   let list = [];
-  try { const raw = JSON.parse(localStorage.getItem(SHELF_KEY) || '[]'); if (Array.isArray(raw)) list = raw.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, look: LK.clean(x.look) })).slice(0, SHELF_MAX); } catch (e) { /* unreadable: start empty */ }
-  const store = () => { try { localStorage.setItem(SHELF_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } };
+  try { const raw = JSON.parse(YS.store.get(SHELF_KEY) || '[]'); if (Array.isArray(raw)) list = raw.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, look: LK.clean(x.look) })).slice(0, SHELF_MAX); } catch (e) { /* unreadable: start empty */ }
+  const store = () => YS.store.set(SHELF_KEY, JSON.stringify(list));
   return { list: () => list, store, set: l => { list = l; return store(); } };
 })();
 // two outfits are the same spider-look if everything but the save time matches

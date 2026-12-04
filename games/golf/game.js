@@ -161,8 +161,8 @@ YS.loop((dt, now) => {
     const inCup = Math.abs(c[0] - CUP.x) < CUP.s && Math.abs(c[2] - CUP.z) < CUP.s && c[1] < -0.15, v = len(spider.velocity());
     if (inCup) {
       G.state = 'holed'; spider.st.pose = 'flail';
-      const rel = G.strokes - PAR, name = G.strokes === 1 ? 'Hole in one!' : (SCORE[rel] || (rel > 0 ? `+${rel}` : `${rel}`));
-      setTimeout(() => { $('rtitle').textContent = name; $('rsub').textContent = `${G.strokes} stroke${G.strokes > 1 ? 's' : ''} on a par ${PAR}`; $('result').hidden = false; }, 1600);
+      const rel = G.strokes - PAR, rec = YS.store.best('ys-golf-best', G.strokes), name = G.strokes === 1 ? 'Hole in one!' : (SCORE[rel] || (rel > 0 ? `+${rel}` : `${rel}`));
+      setTimeout(() => { $('rtitle').textContent = name; $('rsub').textContent = `${G.strokes} stroke${G.strokes > 1 ? 's' : ''} on a par ${PAR}` + (rec ? ' · your best ever!' : ''); $('result').hidden = false; }, 1600);
     } else if (c[1] < -12) {
       G.state = 'oob'; G.strokes++; YS.ui.toast('Into the abyss: +1 stroke', 1800);
       setTimeout(() => { spider.place(add(G.lastRest, [0, 0.4, 0]), G.yaw, true); readyToAim(G.lastRest); }, 1700);
