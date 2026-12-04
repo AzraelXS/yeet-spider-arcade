@@ -1083,8 +1083,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
   }
   // meshes built once per renderer: carapace (sides, top, back), its face, a band around its lower edge, the abdomen's regions
   YS.spiderMeshes = g => g.M.cara ? g.M : Object.assign(g.M, (() => {
-    // the band keeps only its outer walls (and end strips), so the underside stays body colour
-    const body = loft(CARA.map(s => ring(s))), band = loft(CARA.map(s => ring(s, 0.022, 0.13)), [1, 2, 4, 5]), ab = abdomen();
+    // the band keeps only its outer walls (and end strips), so the underside stays body colour; its front strip sits
+    // a hair ahead of the face (not in the face's own plane, where the two would flicker through each other)
+    const bandSt = CARA.map((s, i) => i ? s : [s[0] + 0.008, ...s.slice(1)]);
+    const body = loft(CARA.map(s => ring(s))), band = loft(bandSt.map(s => ring(s, 0.022, 0.13)), [1, 2, 4, 5]), ab = abdomen();
     return {
       cara: g.mesh(body.sides), caraFace: g.mesh(body.front), caraBand: g.mesh([...band.sides, ...band.front]),
       abBase: g.mesh(ab.base), abSaddle: g.mesh(ab.saddle), abBand: g.mesh(ab.band), abSpots: g.mesh(ab.spots),
