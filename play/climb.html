@@ -1015,7 +1015,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const FINISHES = ['', 'metal', 'chrome', 'pearl'];
   const NAMES = { '#ff4f4f': 'Red', '#ff8a1f': 'Orange', '#ffd23f': 'Yellow', '#5ee36a': 'Green', '#3fe0c8': 'Aqua', '#4aa8ff': 'Blue', '#7b5cff': 'Purple', '#ff4fa3': 'Pink', '#ffffff': 'White', '#8a94a3': 'Silver', '#2a2d33': 'Black', '#8b5a2b': 'Brown', rainbow: 'Rainbow', candy: 'Cotton candy' };
   const fresh = () => ({
-    v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null, spots: null,
+    v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null, spots: null, band: null,
     socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
     hat: { style: 'none', col: '#7b5cff' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
     web: null,
@@ -1029,7 +1029,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const L = fresh(); if (!x || typeof x !== 'object') return L;
     if (typeof x.t === 'number' && isFinite(x.t)) L.t = x.t;
     if (typeof x.name === 'string') L.name = x.name.replace(/[\u0000-\u001f]/g, '').slice(0, 18);
-    for (const k of ['body', 'plate', 'chels', 'eyes', 'spots']) L[k] = pickCol(x[k], null);
+    for (const k of ['body', 'plate', 'chels', 'eyes', 'spots', 'band']) L[k] = pickCol(x[k], null);
     L.web = plainCol(pickCol(x.web, null));
     if (x.palps && typeof x.palps === 'object') { L.palps.col = pickCol(x.palps.col, null); L.palps.col2 = pickCol(x.palps.col2, null); }
     if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
@@ -1090,6 +1090,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     L.face = { googly: R() < 0.45, shades: R() < 0.25, stache: R() < 0.35, bowtie: R() < 0.35, col: pick(cols) };
     L.web = R() < 0.35 ? 'rainbow' : pick0(cols);
     L.spots = R() < 0.5 ? null : pick(cols); // last, so older random draws (the school's class) come out as before
+    L.band = R() < 0.6 ? null : pick(cols);
     return L;
   }
 
@@ -1333,7 +1334,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const LEG_R = [0.12, 0.1, 0.075], LEG_J = [0.13, 0.11, 0.1], LEG_TH = [1.2, 1, 0.95, 1];
 
   // the two body parts: the boxy carapace (body colour, dark face, a plate-coloured band round its lower edge) and the
-  // oval abdomen (body colour, with a plate-coloured saddle on top, a white band across its front and spots: in the
+  // oval abdomen (body colour, with a plate-coloured saddle on top, a band across its front (the outfit's band colour,
+  // white by default) and spots: in the
   // outfit's spots colour, or by default standing out from the saddle, dark on a light saddle and white on a dark one)
   function body(out, g, f, L, t, metal, accent, bodySp) {
     const P = YS.palette, M = YS.spiderMeshes(g), S = YS.spiderShape;
@@ -1344,7 +1346,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     out.push([M.caraBand, id(), accent, { spec: 0.6 }]);
     const lum = 0.3 * accent[0] + 0.59 * accent[1] + 0.11 * accent[2];
     out.push([M.abBase, ab(), metal, { spec: bodySp }], [M.abSaddle, ab(), accent, { spec: 0.5 }]);
-    out.push([M.abSpots, ab(), L.spots ? colour(L.spots, 0.35, P.dark, t) : lum > 0.42 ? P.dark : P.white, { spec: 0.3 }], [M.abBand, ab(), P.white, { spec: 0.2 }]);
+    out.push([M.abSpots, ab(), L.spots ? colour(L.spots, 0.35, P.dark, t) : lum > 0.42 ? P.dark : P.white, { spec: 0.3 }], [M.abBand, ab(), L.band ? colour(L.band, 0.45, P.white, t) : P.white, { spec: L.band ? 0.5 : 0.2 }]);
   }
 
   // ---- the dressed spider: drop-in replacement for the engine's YS.spiderParts ----
