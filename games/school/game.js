@@ -39,13 +39,13 @@ const world = YS.World();
 world.setBoxes([{ min: [-RX - 2, -1, -RZ - 2], max: [RX + 2, 0, RZ + 2], kind: 'floor' }, ...WALLS, DESK, SHELF, ...BLOCKS]);
 
 // ---- spiders: you (the teacher, in your wardrobe outfit) and a class of little ones in random outfits ----
-const AVOID = { avoidKinds: [] };                    // goTo / lookAt only: nobody needs to see walls here
-const teacher = { sp: YS.Spider(world, Object.assign({ walk: false }, AVOID)), voice: { pitch: 1, type: 'triangle', pan: 0, vol: 0.3 }, kid: false };
+const CLIMB = { avoidKinds: [], climb: true };       // everyone climbs: up the desk, the shelf, the blocks and the walls
+const teacher = { sp: YS.Spider(world, Object.assign({ walk: false }, CLIMB)), voice: { pitch: 1, type: 'triangle', pan: 0, vol: 0.3 }, kid: false };
 teacher.sp.place([CIRCLE.x, 1.2, CIRCLE.z], 0);
 teacher.sp.lookAt(CLASS_C);
 const R0 = rng(Date.now() % 233280), KID = 0.55;
 const kids = SEATS.map((seat, i) => {
-  const sp = YS.Spider(world, Object.assign({ walk: false, scale: KID }, AVOID));
+  const sp = YS.Spider(world, Object.assign({ walk: false, scale: KID }, CLIMB));
   sp.st.gaitFreq = 3.4; sp.st.stride = 0.26;         // little legs scurry (long strides for their size, so they're quick back to class)
   sp.place([seat.x, 0.8, seat.z], Math.PI);
   sp.lookAt([CIRCLE.x, 0, CIRCLE.z]);
@@ -101,13 +101,41 @@ function goSeat(k) {
   k.sp.goTo(k.seat.x, k.seat.z, () => { k.state = 'sit'; k.sp.lookAt([CIRCLE.x, 0, CIRCLE.z]); }, 0.45);
 }
 function settle(k) {                                 // after an emote: back to what the class is doing
-  if (mode === 'recess') { k.sp.st.target = null; k.sp.lookAt(null); k.sp.st.walk = true; return; }
+  if (mode === 'recess') { k.state = 'play'; k.restUntil = world.t + 0.3; return; }
   const c = horiz(k.sp);
   if (Math.hypot(c[0] - k.seat.x, c[2] - k.seat.z) > 0.9) goSeat(k); else { k.state = 'sit'; k.sp.st.target = null; k.sp.lookAt([CIRCLE.x, 0, CIRCLE.z]); }
 }
+// recess adventures: somewhere to go and climb about. On top of the desk, the shelf or a block, partway up a wall
+// (under the bunting), or just across the room
+const PLACES = [DESK, SHELF, ...BLOCKS];
+const rnd = () => Math.random();
+// (not one hidden in or behind the furniture: a wall spot behind the shelf, a block top under the yellow block)
+const hidden = p => PLACES.some(b => p[1] < b.max[1] - 0.01 && [0, 2].every(a => p[a] > b.min[a] - 0.4 && p[a] < b.max[a] + 0.4));
+function adventureSpot() {
+  for (let i = 0; i < 8; i++) { const p = someSpot(); if (!hidden(p)) return p; }
+  return [0, 0, 0];
+}
+function someSpot() {
+  const u = rnd();
+  if (u < 0.45) {                                     // on top of something
+    const b = PLACES[Math.floor(rnd() * PLACES.length)], m = 0.3;
+    return [b.min[0] + m + rnd() * (b.max[0] - b.min[0] - 2 * m), b.max[1], b.min[2] + m + rnd() * (b.max[2] - b.min[2] - 2 * m)];
+  }
+  if (u < 0.75) {                                     // up a wall (the back wall's middle is the chalkboard: allowed, it's chalk)
+    const y = 1.2 + rnd() * 2.6, s = rnd() * 2 - 1;
+    return [[s * (RX - 2), y, -RZ], [-RX, y, s * (RZ - 2)], [RX, y, s * (RZ - 2)], [s * (RX - 2), y, RZ]][Math.floor(rnd() * 4)];
+  }
+  return [(rnd() * 2 - 1) * (RX - 2), 0, (rnd() * 2 - 1) * (RZ - 2)];
+}
+function adventure(k) {
+  const [x, y, z] = adventureSpot();
+  k.sp.lookAt(null); k.sp.st.home = null;
+  k.giveUp = world.t + 15;                           // (somewhere it can't quite get to: off somewhere else instead)
+  k.sp.goTo(x, z, () => { k.restUntil = world.t + 0.8 + rnd() * 2.5; }, 0.5, y);
+}
 function startRecess() {
   mode = 'recess'; round = null; YS.ui.toast('Recess!', 1400);
-  for (const k of kids) { k.next = null; if (k.em) continue; k.state = 'play'; k.sp.st.target = null; k.sp.lookAt(null); k.sp.st.walk = true; k.sp.st.home = { x: 0, z: 0, r: 4.5 }; }
+  for (const k of kids) { k.next = null; if (k.em) continue; k.state = 'play'; k.sp.st.target = null; k.restUntil = world.t + rnd() * 0.8; }
 }
 function callClass() {
   mode = 'class'; sound('bell', teacher); YS.ui.toast('Class, class!', 1300);
@@ -232,19 +260,34 @@ const cam = YS.Camera({ fov: 50, near: 0.5 });
 const orbit = { yaw: 0.75, pitch: 0.55, dist: 18, tgt: [0, 0.5, -1.5] };
 let marker = null;
 function screenOf(p) { return cam.project(p, canvas.clientWidth, canvas.clientHeight); }
+// a wall is drawn when the camera is on the room's side of it (the others are cut away so you can see in)
+const wallShown = i => { const wl = WALLS[i]; return wl.n[0] ? (cam.eye[0] - (wl.n[0] > 0 ? -RX : RX)) * wl.n[0] > 0 : (cam.eye[2] - (wl.n[2] > 0 ? -RZ : RZ)) * wl.n[2] > 0; };
 function boop(k) {
   if (k.em) return;
   Sfx.play(k.kid ? 'giggle' : 'boing', k.voice); puff('star', k.sp.centroid(), 4, k.sp.scale);
   if (k.sp.st.air < 0.1) k.sp.launch([0, k.kid ? 5.5 : 6, 0], [0, (Math.random() - 0.5) * 6, 0], 1);
 }
-function walkTeacher(x, z) {
+function walkTeacher(x, z, y = 0) {                  // y: up on something, or up a wall
   EM.stop(teacher);
   const st = teacher.sp.st; st.look = null;
-  marker = [x, 0, z]; away = Math.hypot(x - CIRCLE.x, z - CIRCLE.z) > CIRCLE.r;
+  marker = [x, y, z]; away = y > 0 || Math.hypot(x - CIRCLE.x, z - CIRCLE.z) > CIRCLE.r;
   teacher.sp.goTo(x, z, () => {
     marker = null; teacher.sp.st.walk = false;
     if (teacherInCircle()) teacher.sp.lookAt(CLASS_C);
-  });
+  }, 0.7, y);
+}
+// where a tap lands: the nearest of the furniture, the walls you can see (up to where they're drawn) and the floor
+function tapSpot(px, py) {
+  const d = cam.ray(px, py, canvas.clientWidth, canvas.clientHeight), o = cam.eye;
+  let best = Infinity, at = null;
+  const hit = (b, top) => { const t = YS.rayBox(o, d, 200, b); if (t < best) { const p = add(o, mul(d, t)); if (p[1] <= top) { best = t; at = p; } } };
+  for (const b of PLACES) hit(b, Infinity);
+  WALLS.forEach((wl, i) => { if (wallShown(i)) hit(wl, WH - 0.6); });
+  if (d[1] < -0.01) { const t = -o[1] / d[1]; if (t < best) { best = t; at = add(o, mul(d, t)); } }
+  if (!at) return null;
+  // keep it inside the room, off the very top edge of the walls
+  at[0] = Math.max(-RX, Math.min(RX, at[0])); at[2] = Math.max(-RZ, Math.min(RZ, at[2])); at[1] = Math.max(0, at[1]);
+  return at;
 }
 YS.Pointers(canvas, {
   drag(p, dx, dy, n) { if (n === 1) { orbit.yaw -= dx * 0.007; orbit.pitch = Math.max(0.15, Math.min(1.35, orbit.pitch + dy * 0.006)); } },
@@ -255,10 +298,9 @@ YS.Pointers(canvas, {
     let best = null, bd = 48;
     for (const a of everyone) { const s = screenOf(a.sp.centroid()); if (!s) continue; const d = Math.hypot(s[0] - p.x, s[1] - p.y); if (d < bd) { bd = d; best = a; } }
     if (best) { boop(best); return; }
-    const d = cam.ray(p.x, p.y, canvas.clientWidth, canvas.clientHeight); if (d[1] > -0.01) return;
-    const t = -cam.eye[1] / d[1], x = cam.eye[0] + d[0] * t, z = cam.eye[2] + d[2] * t;
-    if (Math.abs(x) > RX - 1.8 || Math.abs(z) > RZ - 1.8) return;
-    if (Math.hypot(x - CIRCLE.x, z - CIRCLE.z) < CIRCLE.r) walkTeacher(CIRCLE.x, CIRCLE.z); else walkTeacher(x, z);
+    const at = tapSpot(p.x, p.y); if (!at) return;
+    const [x, y, z] = at;
+    if (y < 0.05 && Math.hypot(x - CIRCLE.x, z - CIRCLE.z) < CIRCLE.r) walkTeacher(CIRCLE.x, CIRCLE.z); else walkTeacher(x, z, y);
   },
 });
 
@@ -319,7 +361,14 @@ YS.loop(dt => {
       const k = kids[Math.floor(Math.random() * kids.length)];
       if (!k.em && k.state === 'sit') EM.start(k, Math.random() < 0.6 ? 'sneeze' : 'hop');
     }
-  } else if (inC && !teacher.sp.st.target && !teacher.em) { teacher.sp.lookAt(CLASS_C); callClass(); }
+  } else {
+    if (inC && !teacher.sp.st.target && !teacher.em) { teacher.sp.lookAt(CLASS_C); callClass(); }
+    for (const k of kids) {
+      const st = k.sp.st;
+      if (mode !== 'recess' || k.state !== 'play' || k.em || st.air > 0 || st.tone < 0.9) continue;
+      if (st.target ? now > k.giveUp : now > k.restUntil) adventure(k);
+    }
+  }
   // floaty bits
   for (let i = puffs.length - 1; i >= 0; i--) {
     const q = puffs[i]; q.t += dt; if (q.t > q.life) { puffs.splice(i, 1); continue; }
@@ -343,15 +392,14 @@ YS.loop(dt => {
   // the gold circle glows when the teacher isn't in it
   if (!inC) g.draw(M.ring, flat(CIRCLE.x, CIRCLE.z, CIRCLE.r + 0.15, CIRCLE.r + 0.15, 0, 0.0095), C.gold, { e: 0.35 + 0.3 * Math.sin(now * 5) });
   WALLS.forEach((wl, i) => {                         // cut away the walls between the camera and the room
-    const inside = wl.n[0] ? (cam.eye[0] - (wl.n[0] > 0 ? -RX : RX)) * wl.n[0] > 0 : (cam.eye[2] - (wl.n[2] > 0 ? -RZ : RZ)) * wl.n[2] > 0;
-    if (inside) { g.draw(...wallParts[i]); g.drawAll(wallDecor[i]); if (i === 0) g.drawAll(clockHands()); }
+    if (wallShown(i)) { g.draw(...wallParts[i]); g.drawAll(wallDecor[i]); if (i === 0) g.drawAll(clockHands()); }
   });
   g.drawAll(furniture);
-  if (marker) { const y = 0.7 + 0.15 * Math.sin(now * 5); g.draw(M.cone, model([-0.22, 0, 0], [0, -0.45, 0], [0, 0, 0.22], [marker[0], y, marker[2]]), C.red, { e: 0.4 }); }
+  if (marker) { const y = marker[1] + 0.7 + 0.15 * Math.sin(now * 5); g.draw(M.cone, model([-0.22, 0, 0], [0, -0.45, 0], [0, 0, 0.22], [marker[0], y, marker[2]]), C.red, { e: 0.4 }); }
   g.shadows(parts);
   g.drawAll(parts);
   g.drawAll(puffParts());
   hud();
 });
-YS.school = { world, teacher, kids, EM, teach, walkTeacher };     // for poking at from the console
+YS.school = { world, teacher, kids, EM, teach, walkTeacher, cam };     // for poking at from the console
 }

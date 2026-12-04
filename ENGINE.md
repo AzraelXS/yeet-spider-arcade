@@ -11,7 +11,7 @@ hat or the physics reaches every game on the next build.
 engine/              shared code, stitched into every game in the order listed in build.json
   math.js            vectors, column-major 4x4 matrices, model/inFrame/seg/ball helpers
   world.js           YS.World: Verlet particles, constraints, box colliders, kinematic face colliders, grab, interpolation
-  spider.js          YS.Spider: the creature (poses, gait, tone/stun, self-righting, wander, vision + obstacle avoidance, goTo, lookAt, launch)
+  spider.js          YS.Spider: the creature (poses, gait, tone/stun, self-righting, wander, vision + obstacle avoidance, climbing, goTo, lookAt, launch)
   web.js             YS.Web: springy polar net pinned at the rim; anything landing on it sinks in and bounces
   prop.js            YS.Prop: small rigid objects (snacks...) to grab, throw, carry kinematically, hide
   gfx.js             YS.Gfx: raw WebGL1 renderer, generated meshes, paint finishes + env cube map, palette, planar shadows, decor rocks
@@ -40,8 +40,8 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
 | golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
-| school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess, cut-away kindergarten room |
-| lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering with obstacle avoidance |
+| school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess (the class climbs all over the room), tap anywhere to walk or climb there, cut-away kindergarten room |
+| lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering and climbing over the crates and up the rims |
 | climb.html | games/climb | Fly hunt: walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble) |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
@@ -89,21 +89,37 @@ YS.loop(dt => {
 `grab / moveGrab / release(vel)`, `setVelocity(idxs, fn)`, `step(dt)`, `renderPos()`.
 Options: `gravity` (-22), `maxSpeed`, `damping`, `bounce`. 120 substeps per second.
 
-**Spider**: options `scale` (a smaller or bigger spider: build, gait and reach shrink with it, and `YS.spiderParts` draws it
-to match; the vision tuning is full-size only), `home`, `walk`, `pose`, `groundY`, `avoidKinds`.
+**Spider**: options `scale` (a smaller or bigger spider: build, gait, reach and vision shrink with it, and `YS.spiderParts`
+draws it to match), `home`, `walk`, `pose`, `groundY`, `avoidKinds`, `climb`.
 `build: 'ball'` is golf's ball: the spider wadded up (`YS.spiderShape.BALL`/`wad`: carapace tipped forward, abdomen
 curled under, legs hugging it) inside an invisible, perfectly round forcefield, `spider.ball` (`world.addBall`: the
 particles stop touching boxes and the shell meets them as a sphere, rolling as one rigid body with rolling resistance
 and grass drag). Draw it with `YS.spiderParts(..., { ball: true })`, which dresses the wad in the outfit.
 `poseHook(tgt, restLocal)`: set it to bend the legs further each substep: `tgt` holds each particle's body-local target
 (x = right, y = up, z = forward; `restLocal` is the standing pose), see `games/school/emotes.js`.
-`place(pos, yaw, curled)`, `goTo(x, z, onArrive)` (walks straight there: obstacle avoidance is for wandering only), `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,
-`yeet()`, `frame() / frameOf(R)`, `centroid(R?)`, `velocity()`, `held()`.
+`place(pos, yaw, curled)`, `goTo(x, z, onArrive, r = 0.7, y)` (walks straight there: obstacle avoidance is for wandering only;
+a climbing spider walks up and over whatever is in the way, and `y` sends it onto something: on top of a box, partway up
+a wall), `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`, `yeet()`, `frame() / frameOf(R)`, `centroid(R?)`,
+`velocity()`, `held()`, `up()` (the surface it clings to, else straight up), `surface(p?, k?)` (`{d, n}`: the climbable
+surface nearest `p`, the body by default).
 State (`spider.st`): `pose` ('stand' | 'ball' | 'flail'), `walk`, `fwd`, `turn`, `wander`, `tone`, `stun`, `air`,
-`lastYeet`, `best`, `home`, `gaitFreq`, `stride`, `lift`.
+`lastYeet`, `best`, `home`, `gaitFreq`, `stride`, `lift`; climbing: `cling`, `riding`, `surf`.
 Vision: a wandering spider avoids boxes whose `kind` is in `spider.avoidKinds` (default `rim`, `crate`; set with the
 `avoidKinds` option). Levels without such boxes don't switch vision on at all. Tuning constants (`VIS_*`, `REACH_*`,
 `AVOID_*`) sit at the top of `spider.js`.
+Climbing (opt-in, so other games are untouched): `climb: true` climbs every box, `climb: ['crate', 'wall']` only those
+kinds (and the floor). The boxes make one distance field with rounded inside corners (`YS.boxSurface`). Clinging (feet
+down, awake, near a surface) gravity becomes a pull toward the surface; on level ground the legs walk it as usual, and
+wherever it tilts (corners, walls, edges) the body rides the field at standing height, stood up on the surface and moved
+and turned by the gait, while the legs keep stepping and gripping. A launch lets go (hops, boops, throws fly as before),
+a thrown spider that lands on a wall holds on, and a hard knock still stuns it off. A spider walking but getting nowhere
+(legs dangling off a block) rides for a moment to get unstuck. It climbs what it can and only sees (vision) what it
+can't, on level ground. Goals behind a wall it is on (into the surface) mean up and over. `st.cling` / `st.riding` tell
+a game what it is doing (the lab's status line). Tuning (`CLIMB_K`, `RIDE_*`, `CLIMB_V`, `STALL_*`...) sits at the top of
+`spider.js`. (The climb game's `climber.js` is a different, kinematic spider on its own distance fields, with leaps and
+silk; it doesn't use this.)
+`YS.boxSurface(boxes, p, k, keep?)`: the surface nearest `p` over `boxes` (those `keep(box)` accepts) as `{d, n}`,
+inside corners rounded by `k`. `YS.rayBox(o, d, range, box)`: ray vs box, the hit distance or `Infinity`.
 
 **Web**: `YS.Web(world, {center, radius, rings, spokes, k})`, `web.parts(g, R)`, `web.cell(x, z)`.
 Spiders on a web need `groundY` set to its height.

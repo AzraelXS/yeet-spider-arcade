@@ -1,4 +1,5 @@
-// Minigame: Yeet lab — pick the spider up, flick to throw, watch it right itself and wander.
+// Minigame: Yeet lab — pick the spider up, flick to throw, watch it right itself and wander, climbing over the crates
+// and up the rims as it goes.
 {
 const { add, sub, mul, len, boxM, model } = YS.math, P = YS.palette;
 const canvas = document.getElementById('c');
@@ -16,7 +17,7 @@ const BOXES = [
 ];
 const world = YS.World({ maxSpeed: 90 });
 world.setBoxes(BOXES);
-const spider = YS.Spider(world, { home: { x: 0, z: 0, r: 8, soft: 2.5 } });
+const spider = YS.Spider(world, { home: { x: 0, z: 0, r: 10, soft: 2.5 }, climb: true }); // roams far enough to find the crates
 spider.place([0, 1.2, 0]);
 let respawnAt = -1;
 world.on('post', () => { // fell into the void: drop a fresh one from the sky
@@ -69,7 +70,9 @@ $('reset').onclick = () => { spider.place([0, 1.2, 0]); grab = null; };
 let shownYeet = null;
 function hud() {
   const st = spider.st, f = spider.frame();
-  let s = spider.held() ? 'Held: legs flailing' : st.air > 0.15 ? 'Airborne' : st.stun > 0 ? 'Stunned' : f.y[1] < 0.4 ? 'Righting itself' : st.walk ? 'Wandering' : 'Sitting tight';
+  const climbing = st.riding && st.surf.n[1] < 0.8, onTop = !climbing && spider.centroid()[1] > 1;
+  let s = spider.held() ? 'Held: legs flailing' : st.air > 0.15 ? 'Airborne' : st.stun > 0 ? 'Stunned' : climbing ? (st.walk ? 'Climbing' : 'Hanging on')
+    : YS.math.dot(f.y, spider.up()) < 0.4 ? 'Righting itself' : onTop ? (st.walk ? 'Exploring up top' : 'Sitting up top') : st.walk ? 'Wandering' : 'Sitting tight';
   if (respawnAt > 0 && world.t - respawnAt < 2.5) s = 'Fell off the stage, dropping a new one';
   YS.ui.text('status', s);
   if (st.lastYeet && st.lastYeet !== shownYeet) {
