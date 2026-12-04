@@ -25,7 +25,7 @@
     for (let i = 1; i < CARA.length; i++) if (z >= CARA[i][0]) { const a = CARA[i - 1], b = CARA[i], t = (z - b[0]) / (a[0] - b[0]); return b[2] + (a[2] - b[2]) * t; }
     return CARA[CARA.length - 1][2];
   };
-  const ABDO = { c: [0, 0.03, -1.17], s: [0.66, 0.5, 0.88] }; // its front sits under the carapace's back edge    // abdomen: centre and radii
+  const ABDO = { c: [0, 0.03, -1.2], s: [0.66, 0.5, 1.02] }; // its front sits under the carapace's back edge    // abdomen: centre and radii
   // the eyes: AME = the two big headlights, ALE = the smaller pair beside them (all on the face, [x, y, r])
   const EYES = { AME: [0.155, 0.15, 0.13], ALE: [0.355, 0.2, 0.072] };
   YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, 1.24] };
