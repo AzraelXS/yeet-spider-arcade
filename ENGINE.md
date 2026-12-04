@@ -21,7 +21,7 @@ engine/              shared code, stitched into every game in the order listed i
   input.js           YS.Pointers (drag/tap/pinch/wheel), YS.FlickTracker (throw velocity)
   ui.js              YS.ui.toast / YS.ui.text, YS.loop
   fly.js             YS.flyParts: the fly model (the feeder's snack, the fly hunt's robot flies), with flapping wings
-  look.js            YS.look: the outfit (colours, chels, palps, hats, socks, shoes, face, web), saved + carried between pages;
+  look.js            YS.look: the outfit (colours, joints, chels, palps, hats, leg hair, socks, shoes, face, web), saved + carried between pages;
                      replaces YS.spiderParts with the dressed spider and tints YS.Web
   arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
   base.css           shared look: palette, HUD, dock, buttons, toast, modal
@@ -131,9 +131,12 @@ Spiders on a web need `groundY` set to its height.
 `clean(x)` (validates outfits from storage/URLs), `webColour(phase)` (the outfit's web colour along a thread, `{c, e}`, null for the factory web: for silk a game spins itself), `randomize(L, rng?)` (a random goofy outfit, in place), `colour(v, phase, def)`, `parse(v)` / `join(base, fin, glit)`, `STYLES`, `SWATCHES`, `FINISHES`.
 Colour values: `null` (factory), `'#rrggbb'`, `'rainbow'` or `'candy'`, plus an optional finish `.metal` | `.chrome` | `.pearl`
 (iridescent) and `.glitter`, e.g. `'candy.pearl.glitter'`. Webs take plain colours only.
-Accessories are drawn in `look.js` (`hat`, `face`, `chels`, `sock`, `shoe`) in the spider's body frame, placed against
+Accessories are drawn in `look.js` (`hat`, `face`, `chels`, `sock`, `shoe`, `hair`) in the spider's body frame, placed against
 `YS.spiderShape` (e.g. `FACE_Z` for the eyes' face, `TOP(z)` for the carapace's height where a hat sits). Every draw
 item needs its own matrix: a scaled spider's matrices are shrunk in place after drawing.
+Leg hair (`L.hair = {style: 'none' | 'tufts' | 'fuzzy' | 'spiky', col}`) is drawn from three small meshes made once per
+`g` (`g.M.tuft`, `g.M.fuzz`, `g.M.spike`: a few bristle cones each, so a tuft is one draw); `L.joints` paints the hip,
+knee, ankle and palp joint balls (`null` = the steel `YS.palette.joint`).
 
 **Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)`, `g.draw(mesh, matrix, colour, {e, spec, chk, alpha, fin, glit})`
 (`fin` 0 glossy · 1 metal · 2 mirror · 3 iridescent, `glit` 1 = glitter; both default to tags `YS.look.colour` puts on the colour array;

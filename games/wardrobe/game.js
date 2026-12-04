@@ -31,12 +31,14 @@ const TABS = [
   { id: 'socks', label: 'Socks', hint: 'Socks on all eight feet!' },
   { id: 'shoes', label: 'Shoes', hint: 'Eight feet, eight shoes' },
   { id: 'hat', label: 'Hats', hint: 'Every spider needs a hat' },
+  { id: 'hair', label: 'Hair', hint: 'Real jumping spiders are fuzzy. Robot ones can be too!' },
   { id: 'face', label: 'Face', hint: 'Mix and match: tap again to take it off' },
   { id: 'web', label: 'Web', hint: 'Webs are spun from glow jelly. Pick its colour!' },
 ];
 const ITEMS = {
   socks: [['none', 'No socks'], ['plain', 'Plain'], ['stripes', 'Stripy'], ['dots', 'Dotty']],
   shoes: [['none', 'No shoes'], ['sneaker', 'Sneakers'], ['boot', 'Boots'], ['flipper', 'Flippers'], ['clown', 'Clown shoes']],
+  hair: [['none', 'No hair'], ['tufts', 'Knee tufts'], ['fuzzy', 'Fuzzy'], ['spiky', 'Spiky']],
   hat: [['none', 'No hat'], ['top', 'Top hat'], ['party', 'Party hat'], ['beanie', 'Beanie'], ['crown', 'Crown'], ['propeller', 'Propeller'], ['cowboy', 'Cowboy'], ['bow', 'Big bow']],
   face: [['googly', 'Googly eyes'], ['shades', 'Shades'], ['stache', 'Mustache'], ['bowtie', 'Bow tie']],
 };
@@ -76,6 +78,7 @@ function paint(kind, leg) {
     else if (kind === 'eyes') L.eyes = c;
     else if (kind === 'spots') L.spots = c;
     else if (kind === 'band') L.band = c;
+    else if (kind === 'joints') L.joints = c;
     else if (kind === 'hat') L.hat.col = c;
     else if (kind === 'socks') L.socks.col = c;
     else if (kind === 'shoes') L.shoes.col = c;
@@ -101,6 +104,7 @@ function pickPart(x, y) {
   if (L.hat.style !== 'none') cand.push(['hat', at([0, 0.8, 0.48])]);
   spider.legs.forEach((g2, l) => {
     cand.push(['leg', YS.math.lerp(R[g2.hip], R[g2.knee], 0.6), l], ['leg', YS.math.lerp(R[g2.knee], R[g2.ankle], 0.5), l]);
+    cand.push(['joints', R[g2.knee], l], ['joints', R[g2.ankle], l]);
     const foot = L.shoes.style !== 'none' ? 'shoes' : L.socks.style !== 'none' ? 'socks' : 'leg';
     cand.push([foot, R[g2.foot], l]);
     if (L.socks.style !== 'none') cand.push(['socks', YS.math.lerp(R[g2.ankle], R[g2.foot], 0.4), l]);
@@ -124,7 +128,7 @@ function pickPart(x, y) {
 // ---- dock ----
 function tabTarget() { // the colour the swatch row currently shows as picked
   const L = LK.current;
-  return { paint: UI.paint, socks: UI.sock2 ? L.socks.col2 : L.socks.col, shoes: L.shoes.col, hat: L.hat.col, face: L.face.col, web: L.web }[UI.tab];
+  return { paint: UI.paint, socks: UI.sock2 ? L.socks.col2 : L.socks.col, shoes: L.shoes.col, hat: L.hat.col, hair: L.hair.col, face: L.face.col, web: L.web }[UI.tab];
 }
 // a swatch keeps the current finish and sparkle; the finish row keeps the current colour (webs stay plain)
 function pickSwatch(base) {
@@ -141,6 +145,7 @@ function pickColour(c) {
     if (UI.tab === 'socks') { if (UI.sock2) L.socks.col2 = c; else L.socks.col = c; if (L.socks.style === 'none') L.socks.style = 'plain'; }
     else if (UI.tab === 'shoes') { L.shoes.col = c; if (L.shoes.style === 'none') L.shoes.style = 'sneaker'; }
     else if (UI.tab === 'hat') { L.hat.col = c; if (L.hat.style === 'none') L.hat.style = 'party'; }
+    else if (UI.tab === 'hair') { L.hair.col = c; if (L.hair.style === 'none') L.hair.style = 'fuzzy'; }
     else if (UI.tab === 'face') L.face.col = c;
     else if (UI.tab === 'web') L.web = c;
   });
@@ -158,9 +163,9 @@ function renderDock() {
   }));
   const T = UI.tab, row = [];
   if (T === 'paint') {
-    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('Spots', () => paint('spots')), btn('Band', () => paint('band')), btn('All legs', () => paint('legs')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')), btn('Palps', () => paint('palps')), btn('Palp tips', () => paint('palptips')));
+    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('Spots', () => paint('spots')), btn('Band', () => paint('band')), btn('All legs', () => paint('legs')), btn('Joints', () => paint('joints')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')), btn('Palps', () => paint('palps')), btn('Palp tips', () => paint('palptips')));
     row.push(btn('Rainbow legs', () => change(L2 => { L2.legs = L2.legs.map((_, i) => LK.SWATCHES[i % 8]); })));
-    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = L2.chels = L2.spots = L2.band = null; L2.palps = { col: null, col2: null }; L2.legs = L2.legs.map(() => null); })));
+    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = L2.chels = L2.spots = L2.band = L2.joints = null; L2.palps = { col: null, col2: null }; L2.legs = L2.legs.map(() => null); })));
   } else if (T === 'face') {
     for (const [k, label] of ITEMS.face) row.push(btn(label, () => change(L2 => { L2.face[k] = !L2.face[k]; }), L.face[k]));
   } else if (T === 'web') {
@@ -288,7 +293,7 @@ YS.Pointers(canvas, {
     const hit = pickPart(p.x, p.y);
     if (UI.tab === 'paint' && hit) { paint(hit.kind, hit.leg); return; }
     if (hit && hit.kind !== 'web') { celebrate(); return; }
-    if (hit && hit.kind === 'web') { UI.tab = 'web'; YS.ui.text('status', TABS[5].hint); renderDock(); }
+    if (hit && hit.kind === 'web') { UI.tab = 'web'; YS.ui.text('status', TABS.find(t => t.id === 'web').hint); renderDock(); }
   },
 });
 

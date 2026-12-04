@@ -1243,15 +1243,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
     socks: ['none', 'plain', 'stripes', 'dots'],
     shoes: ['none', 'sneaker', 'boot', 'flipper', 'clown'],
     hat: ['none', 'top', 'party', 'beanie', 'crown', 'propeller', 'cowboy', 'bow'],
+    hair: ['none', 'tufts', 'fuzzy', 'spiky'],
   };
   const FACE = ['googly', 'shades', 'stache', 'bowtie'];
   const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow', 'candy'];
   const FINISHES = ['', 'metal', 'chrome', 'pearl'];
   const NAMES = { '#ff4f4f': 'Red', '#ff8a1f': 'Orange', '#ffd23f': 'Yellow', '#5ee36a': 'Green', '#3fe0c8': 'Aqua', '#4aa8ff': 'Blue', '#7b5cff': 'Purple', '#ff4fa3': 'Pink', '#ffffff': 'White', '#8a94a3': 'Silver', '#2a2d33': 'Black', '#8b5a2b': 'Brown', rainbow: 'Rainbow', candy: 'Cotton candy' };
   const fresh = () => ({
-    v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null, spots: null, band: null,
+    v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null, spots: null, band: null, joints: null,
     socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
-    hat: { style: 'none', col: '#7b5cff' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
+    hat: { style: 'none', col: '#7b5cff' }, hair: { style: 'none', col: '#2a2d33' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
     web: null,
   });
 
@@ -1263,11 +1264,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const L = fresh(); if (!x || typeof x !== 'object') return L;
     if (typeof x.t === 'number' && isFinite(x.t)) L.t = x.t;
     if (typeof x.name === 'string') L.name = x.name.replace(/[\u0000-\u001f]/g, '').slice(0, 18);
-    for (const k of ['body', 'plate', 'chels', 'eyes', 'spots', 'band']) L[k] = pickCol(x[k], null);
+    for (const k of ['body', 'plate', 'chels', 'eyes', 'spots', 'band', 'joints']) L[k] = pickCol(x[k], null);
     L.web = plainCol(pickCol(x.web, null));
     if (x.palps && typeof x.palps === 'object') { L.palps.col = pickCol(x.palps.col, null); L.palps.col2 = pickCol(x.palps.col2, null); }
     if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
-    for (const k of ['socks', 'shoes', 'hat']) {
+    for (const k of ['socks', 'shoes', 'hat', 'hair']) {
       const s = x[k]; if (!s || typeof s !== 'object') continue;
       if (STYLES[k].includes(s.style)) L[k].style = s.style;
       L[k].col = pickCol(s.col, L[k].col) || L[k].col;
@@ -1325,6 +1326,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     L.web = R() < 0.35 ? 'rainbow' : pick0(cols);
     L.spots = R() < 0.5 ? null : pick(cols); // last, so older random draws (the school's class) come out as before
     L.band = R() < 0.6 ? null : pick(cols);
+    L.joints = R() < 0.6 ? null : pick(cols);
+    L.hair = { style: pick(STYLES.hair), col: pick(cols) };
     return L;
   }
 
@@ -1542,7 +1545,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // along while walking, flap when the spider is held or flipping, droop when it is dizzy and reach in to hold
   // the snack while the spider is eating.
   function palps(out, M, f, L, t, metal, accent, spider, fang) {
-    const st = spider.st, c1 = colour(L.palps.col, 0.7, metal, t), c2 = colour(L.palps.col2, 0.9, accent, t), J = YS.palette.joint;
+    const st = spider.st, c1 = colour(L.palps.col, 0.7, metal, t), c2 = colour(L.palps.col2, 0.9, accent, t), J = colour(L.joints, 0.8, YS.palette.joint, t);
     const at = o => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
     const walking = st.walk && st.tone > 0.7 && st.air === 0, flail = spider.held() || st.pose === 'flail' || st.air > 0.15;
     const droop = 1 - Math.min(1, st.tone / 0.7);
@@ -1556,7 +1559,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const K = at([s * (0.38 - 0.04 * fang), -0.02 + lift * 0.6 + 0.06 * fang, FZ + 0.12 + reach * 0.5 + 0.08 * fang]);
       const T = at([s * (0.33 - 0.15 * fang), -0.34 + lift + 0.18 * fang, FZ + 0.28 + reach + 0.2 * fang]); // fang out: hug the snack
       out.push([M.hex, seg(B, K, 0.055), c1, { spec: 0.8 }]);
-      out.push([M.ico0, ball(K, 0.065), J, { spec: 1 }]);
+      out.push([M.ico0, ball(K, 0.065), J, { spec: L.joints ? 0.8 : 1 }]);
       out.push([M.hex, seg(K, T, 0.05), c1, { spec: 0.8 }]);
       out.push([M.ico1, ball(T, 0.09), c2, { spec: 0.7 }]); // the bulb
     }
@@ -1566,6 +1569,66 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // stocky legs: segment radii (upper, middle, lower), joint ball radii (knee, ankle, foot), and a thickness per leg
   // pair from front to back; the front pair is the beefiest, like a jumping spider's
   const LEG_R = [0.12, 0.1, 0.075], LEG_J = [0.13, 0.11, 0.1], LEG_TH = [1.2, 1, 0.95, 1];
+
+  // hair: little robot bristles on the legs (the outfit's hair style and colour). Each tuft is one small mesh of
+  // cones, so a hairy spider costs a few draws per leg. Mesh space: x across the leg, y out of its top (away from the
+  // spider's back), z along it toward the foot; bristles lean a little toward the foot, like a real spider's.
+  //   tufts: a little tuft on every knee and ankle
+  //   fuzzy: tufts plus fuzz along the upper and middle leg; the big front legs get a fringe hanging underneath,
+  //          like a jumping spider's
+  //   spiky: one long pair of punk spikes on every knee and a shorter pair on every ankle
+  const hairMeshes = g => g.M.tuft ? g.M : Object.assign(g.M, (() => {
+    const cone = YS.meshData.coneTris(6), gl = g.gl;
+    // bristles: [base, direction, length, radius]; cones carry their own normals (g.mesh's "away from the centre"
+    // guess only works for a shape around the origin)
+    const mk = bristles => {
+      const d = [];
+      for (const [b, dir, Lb, rb] of bristles) {
+        const Y = norm(dir), X = norm(cross(Math.abs(Y[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1], Y)), Z = cross(X, Y);
+        const P = v => add(b, add(add(mul(X, v[0] * rb), mul(Y, (v[1] + 0.5) * Lb)), mul(Z, v[2] * rb)));
+        for (const tri of cone) {
+          const [a, bb, c] = tri; let n = norm(cross(sub(bb, a), sub(c, a)));
+          if (dot(n, add(add(a, bb), c)) < 0) n = mul(n, -1);
+          const N = norm(add(add(mul(X, n[0] / rb), mul(Y, n[1] / Lb)), mul(Z, n[2] / rb)));
+          for (const v of tri) d.push(...P(v), ...N);
+        }
+      }
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
+      return { buf, n: d.length / 6 };
+    };
+    const fan = (zs, phis, Lb, rb, lean) => zs.flatMap(z => phis.map(f => [[0, 0, z], [Math.sin(f), Math.cos(f), lean], Lb, rb]));
+    return {
+      tuft: mk(fan([0], [-0.75, 0, 0.75], 1, 0.12, 0.4)),
+      fuzz: mk(fan([-0.45, 0, 0.45], [-0.5, 0.5], 0.75, 0.11, 0.55).map((b, i) => (b[0][2] += (i % 2) * 0.2, b))),
+      spike: mk(fan([0], [-0.35, 0.35], 1, 0.2, 0.15)),
+    };
+  })());
+  function hair(out, g, L, Lg, R, f, l, t, th) {
+    const st = L.hair.style; if (st === 'none') return;
+    const M = hairMeshes(g), c = colour(L.hair.col, l / 8 + 0.2, YS.palette.dark, t), sp = { spec: 0.35 };
+    const h = R[Lg.hip], k = R[Lg.knee], a = R[Lg.ankle], ft = R[Lg.foot];
+    // a tuft at point p on a leg running along A, rooted `r` out from the leg's middle, `s` big, upside down if `down`
+    const put = (mesh, p, A, r, s, down) => {
+      A = len(A) > 1e-5 ? norm(A) : f.z;
+      let U = sub(f.y, mul(A, dot(f.y, A))); U = len(U) > 0.05 ? norm(U) : norm(sub(f.z, mul(A, dot(f.z, A))));
+      if (down) U = mul(U, -1);
+      const X = cross(U, A);
+      out.push([mesh, model(mul(X, s), mul(U, s), mul(A, s), add(p, mul(U, r))), c, sp]);
+    };
+    const A1 = sub(k, h), A2 = sub(a, k), A3 = sub(ft, a), Ak = add(norm(A1), norm(A2)), Aa = add(norm(A2), norm(A3));
+    if (st === 'spiky') {
+      put(M.spike, k, Ak, LEG_J[0] * th * 0.6, 0.3 * th);
+      put(M.spike, a, Aa, LEG_J[1] * th * 0.6, 0.2 * th);
+      return;
+    }
+    put(M.tuft, k, Ak, LEG_J[0] * th * 0.6, 0.17 * th);
+    put(M.tuft, a, Aa, LEG_J[1] * th * 0.6, 0.15 * th);
+    if (st === 'fuzzy') {
+      put(M.fuzz, lerp(h, k, 0.5), A1, LEG_R[0] * th * 0.8, 0.16 * th);
+      put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.14 * th);
+      if (Lg.k === 0) put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.17 * th, true);
+    }
+  }
 
   // the two body parts: the boxy carapace (body colour, dark face, a plate-coloured band round its lower edge) and the
   // oval abdomen (body colour, with a plate-coloured saddle on top, a band across its front (the outfit's band colour,
@@ -1628,11 +1691,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
     spider.legs.forEach((Lg, l) => {
       const h = R[Lg.hip], k = R[Lg.knee], a = R[Lg.ankle], ft = R[Lg.foot], lc = L.legs[l], th = LEG_TH[Lg.k];
       const up = lc ? colour(lc, l / 8, metal, t) : metal, mid = lc ? shade(colour(lc, l / 8 + 0.04, accent, t), 0.8) : accent;
-      out.push([M.ico0, ball(h, .16), P.joint, { spec: 1 }]);
+      const J = colour(L.joints, l / 8 + 0.6, P.joint, t), Jsp = { spec: L.joints ? 0.8 : 1 };
+      out.push([M.ico0, ball(h, .16), J, Jsp]);
       out.push([M.hex, seg(h, k, LEG_R[0] * th), up, { spec: lc ? 0.7 : 1 }]);
-      out.push([M.ico0, ball(k, LEG_J[0] * th), P.joint, { spec: 1 }]);
+      out.push([M.ico0, ball(k, LEG_J[0] * th), J, Jsp]);
       out.push([M.hex, seg(k, a, LEG_R[1] * th), mid, { spec: 0.6 }]);
-      out.push([M.ico0, ball(a, LEG_J[1] * th), P.joint, { spec: 1 }]);
+      out.push([M.ico0, ball(a, LEG_J[1] * th), J, Jsp]);
+      hair(out, g, L, Lg, R, f, l, t, th);
       if (!sock(out, M, L, a, ft, l, t, th)) out.push([M.hex, seg(a, ft, LEG_R[2] * th), P.dark, { spec: 0.8 }]);
       if (!shoe(out, M, L, h, a, ft, l, t, f.z, th)) out.push([M.ico0, ball(ft, LEG_J[2] * th), L.socks.style !== 'none' ? colour(L.socks.col, l / 8, P.white, t) : P.dark, { spec: 0.8 }]);
     });
