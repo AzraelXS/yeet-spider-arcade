@@ -51,7 +51,7 @@
     const S = { w, legs, T, C, rest, idx, scale: SC };
     const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
     const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
-    const FRONT = part(sv(0, 0.02, 0.83), 1, 0.25, 0.4), BACK = part(sv(0, 0.08, -1.55), 1, 0.42, 0.4); // inside the abdomen
+    const FRONT = part(sv(0, 0.02, 0.83), 1, 0.25, 0.4), BACK = part(sv(0, 0.04, -1.5), 1, 0.4, 0.4); // inside the abdomen
     const hips = [];
     for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
     const body = idx.slice(); // body particle indices

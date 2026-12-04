@@ -26,7 +26,7 @@
     for (let i = 1; i < CARA.length; i++) if (z >= CARA[i][0]) { const a = CARA[i - 1], b = CARA[i], t = (z - b[0]) / (a[0] - b[0]); return b[2] + (a[2] - b[2]) * t; }
     return CARA[CARA.length - 1][2];
   };
-  const ABDO = { c: [0, 0.03, -1.2], s: [0.66, 0.5, 1.02] };    // abdomen: centre and radii; its front sits under the carapace's back edge
+  const ABDO = { c: [0, 0.03, -1.13], s: [0.66, 0.5, 0.95] };    // abdomen: centre and radii; its front sits under the carapace's back edge
   // the eyes: AME = the two big headlights, ALE = the smaller pair beside them (all on the face, [x, y, r])
   const EYES = { AME: [0.155, 0.15, 0.13], ALE: [0.355, 0.2, 0.072] };
   YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, FACE_Z + 0.17] }; // mouth: where food goes, in front of the chelicerae
@@ -56,14 +56,16 @@
     sides.push(...cap(last, mid(last)));
     return { sides, front: cap(rings[0], mid(rings[0])) };
   }
-  // The abdomen: one egg (unit size, front = +z, narrower toward the waist) cut into paint regions along its own
+  // The abdomen: one egg (unit size, front = +z, a little narrower toward the waist and tapering to a point at the
+  // spinnerets) cut into paint regions along its own
   // triangles, so the colours meet cleanly: a white band across the front, a saddle on top, and on the saddle the
   // spots of a Phidippus (a big one in the middle, pairs behind it), everything else the body colour.
   const SPOTS = [[0, 0.12, 0.34], [0.44, -0.36, 0.2], [-0.44, -0.36, 0.2], [0.27, -0.72, 0.15], [-0.27, -0.72, 0.15]]; // [x, z, size] seen from above
   function abdomen() {
     const NR = 16, NS = 24, V = (i, j) => {
       const th = i / NR * Math.PI, ph = j / NS * Math.PI * 2, z = Math.cos(th), r = Math.sin(th);
-      return [r * Math.cos(ph) * (1 - 0.1 * z), r * Math.sin(ph) * (1 - 0.06 * z), z];
+      const taper = z >= 0 ? 1 : 1 - 0.34 * Math.pow(-z, 1.3); // the back half narrows faster than a round egg
+      return [r * Math.cos(ph) * (1 - 0.1 * z) * taper, r * Math.sin(ph) * (1 - 0.06 * z) * taper, z];
     };
     const spots = SPOTS.map(([x, z, s]) => [YS.math.norm([x, Math.sqrt(Math.max(0, 1 - x * x - z * z)), z]), s]);
     const R = { base: [], saddle: [], band: [], spots: [] }, region = c => {
