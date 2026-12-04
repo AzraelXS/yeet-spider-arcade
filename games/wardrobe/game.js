@@ -74,6 +74,7 @@ function paint(kind, leg) {
     else if (kind === 'palps') L.palps.col = c;
     else if (kind === 'palptips') L.palps.col2 = c;
     else if (kind === 'eyes') L.eyes = c;
+    else if (kind === 'spots') L.spots = c;
     else if (kind === 'hat') L.hat.col = c;
     else if (kind === 'socks') L.socks.col = c;
     else if (kind === 'shoes') L.shoes.col = c;
@@ -88,7 +89,8 @@ function pickPart(x, y) {
   const at = (o) => add(f.o, add(add(mul(f.x, o[0]), mul(f.y, o[1])), mul(f.z, o[2])));
   const cand = [
     ['body', at([0, 0.5, 0.2])], ['body', at([0, 0, -1.15])], ['body', at([0.6, 0.15, 0.1])], ['body', at([-0.6, 0.15, 0.1])],
-    ['plate', at([0.62, -0.2, 0.3])], ['plate', at([-0.62, -0.2, 0.3])], ['plate', at([0, 0.53, -1.22])],
+    ['plate', at([0.62, -0.2, 0.3])], ['plate', at([-0.62, -0.2, 0.3])], ['plate', at([0.4, 0.38, -1.0])], ['plate', at([-0.4, 0.38, -1.0])],
+    ['spots', at([0, 0.53, -1.02])], ['spots', at([0.28, 0.45, -1.47])], ['spots', at([-0.28, 0.45, -1.47])], ['spots', at([0, 0.32, -1.8])],
     ['eyes', at([0.155, 0.15, 0.86])], ['eyes', at([-0.155, 0.15, 0.86])],
     ['chels', at([0.11, -0.3, 0.85])], ['chels', at([-0.11, -0.3, 0.85])],
     ['palps', at([0.36, -0.08, 0.93])], ['palps', at([-0.36, -0.08, 0.93])],
@@ -154,9 +156,9 @@ function renderDock() {
   }));
   const T = UI.tab, row = [];
   if (T === 'paint') {
-    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('All legs', () => paint('legs')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')), btn('Palps', () => paint('palps')), btn('Palp tips', () => paint('palptips')));
+    row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('Spots', () => paint('spots')), btn('All legs', () => paint('legs')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')), btn('Palps', () => paint('palps')), btn('Palp tips', () => paint('palptips')));
     row.push(btn('Rainbow legs', () => change(L2 => { L2.legs = L2.legs.map((_, i) => LK.SWATCHES[i % 8]); })));
-    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = L2.chels = null; L2.palps = { col: null, col2: null }; L2.legs = L2.legs.map(() => null); })));
+    row.push(btn('Robot colours', () => change(L2 => { L2.body = L2.plate = L2.eyes = L2.chels = L2.spots = null; L2.palps = { col: null, col2: null }; L2.legs = L2.legs.map(() => null); })));
   } else if (T === 'face') {
     for (const [k, label] of ITEMS.face) row.push(btn(label, () => change(L2 => { L2.face[k] = !L2.face[k]; }), L.face[k]));
   } else if (T === 'web') {
@@ -217,7 +219,7 @@ const shelf = (() => {
 const sameLook = (a, b) => JSON.stringify({ ...a, t: 0 }) === JSON.stringify({ ...b, t: 0 });
 const dotCol = (v, def) => { const b = LK.parse(v).base; return b === 'rainbow' || b === 'candy' ? null : b || def; };
 const dotKind = (v, def) => { const b = LK.parse(v || def).base; return b === 'rainbow' || b === 'candy' ? ' ' + b : ''; };
-const DEF = { body: '#3b4049', plate: '#ff761a', eyes: '#59ffeb' };
+const DEF = { body: '#3b4049', plate: '#ff761a', eyes: '#59ffeb', chels: '#2fd08a' };
 let delArm = null;
 function shelfNote(msg) { $('snote').textContent = msg; }
 function renderShelf() {
@@ -229,7 +231,7 @@ function renderShelf() {
     const li = document.createElement('li'), L = e.look;
     const wear = btn('', () => wearSpider(e)); wear.className = 'wear';
     const dots = document.createElement('span'); dots.className = 'dots';
-    for (const [v, d] of [[L.body, DEF.body], [L.plate, DEF.plate], [L.chels, L.plate || DEF.plate], [L.eyes, DEF.eyes]]) {
+    for (const [v, d] of [[L.body, DEF.body], [L.plate, DEF.plate], [L.chels, DEF.chels], [L.eyes, DEF.eyes]]) {
       const dd = document.createElement('i'); dd.className = 'dot' + dotKind(v, d);
       const c = dotCol(v, d); if (c && c !== 'rainbow') dd.style.background = c; dots.append(dd);
     }
