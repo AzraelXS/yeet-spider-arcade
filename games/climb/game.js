@@ -136,7 +136,15 @@ function shadows() { // the engine's shadows only know the floor; these sit on w
   if (h < 5) { const a = 0.34 * (1 - h / 5) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
   if (sp.state === 'stick') for (const ft of sp.feet) if (ft.t >= 1) disc(sub(ft.p, mul(ft.n, 0.08 * Z)), ft.n, 0.2 * Z, dark, 0.3, 0);
 }
-const web = [0.85, 0.95, 1];
+// silk in the outfit's web colour (the wardrobe's web, the feeder's glow jelly); the factory web is glow-jelly cyan.
+// Rainbow and cotton candy are cut into short pieces so their colour bands drift along each thread.
+function silk(a, b, r, glow) {
+  const d = len(sub(b, a)), wc = YS.look.webColour(0), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 0.6))) : 1;
+  for (let i = 0; i < n; i++) {
+    const c = n > 1 ? YS.look.webColour((i + 0.5) * 0.6 / 6) : wc;
+    g.draw(g.M.hex, seg(lerp(a, b, i / n), lerp(a, b, (i + 1) / n), r), c ? c.c : P.eye, { e: c && c.e != null ? c.e : glow });
+  }
+}
 let world_t = 0, onTarget = false, sneaking = false, ghost = 1;
 
 // see-through spider: a first pass writes only its depth, then its front surface is blended over the room,
@@ -225,11 +233,11 @@ YS.loop(dt => {
   if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
   g.begin(cam);
   g.drawAll(scenery);
-  for (const s of sdf.strands) g.draw(g.M.hex, seg(s.a, s.b, s.r), web, { e: 0.5 });
+  for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5);
   if (sp.line) {
     const q = [...sp.line.pts, ...sp.lineEnd()];
-    for (let i = 1; i < q.length; i++) g.draw(g.M.hex, seg(q[i - 1], q[i], 0.03), web, { e: 0.6 });
-    g.draw(g.M.ico0, ball(q[0], 0.14), web, { e: 0.6 });
+    for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03, 0.6);
+    const a = YS.look.webColour(0); g.draw(g.M.ico0, ball(q[0], 0.14), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
   }
   g.drawAll(flies.parts(g, world_t));
   g.blended(shadows);

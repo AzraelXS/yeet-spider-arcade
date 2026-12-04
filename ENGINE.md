@@ -107,7 +107,7 @@ Spiders on a web need `groundY` set to its height.
 `holding()`, `frameOf(R)`, `centroid()`, `scale`.
 
 **Look**: `YS.look.current` (the outfit), `set(L)`, `reset()`, `onChange(fn)`, `href(page)` (link carrying the outfit),
-`clean(x)` (validates outfits from storage/URLs), `randomize(L, rng?)` (a random goofy outfit, in place), `colour(v, phase, def)`, `parse(v)` / `join(base, fin, glit)`, `STYLES`, `SWATCHES`, `FINISHES`.
+`clean(x)` (validates outfits from storage/URLs), `webColour(phase)` (the outfit's web colour along a thread, `{c, e}`, null for the factory web: for silk a game spins itself), `randomize(L, rng?)` (a random goofy outfit, in place), `colour(v, phase, def)`, `parse(v)` / `join(base, fin, glit)`, `STYLES`, `SWATCHES`, `FINISHES`.
 Colour values: `null` (factory), `'#rrggbb'`, `'rainbow'` or `'candy'`, plus an optional finish `.metal` | `.chrome` | `.pearl`
 (iridescent) and `.glitter`, e.g. `'candy.pearl.glitter'`. Webs take plain colours only.
 Accessories are drawn in `look.js` (`hat`, `face`, `chels`, `sock`, `shoe`) in the spider's body frame, placed against

@@ -1383,6 +1383,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
   }
 
   // ---- webs in the outfit's colour (rainbow = concentric bands drifting outward) ----
+  // the outfit's web colour at `phase` (0..1 across a web, or along a thread): null for the factory web.
+  // Rainbow and cotton candy drift with time and glow a little brighter. Used by YS.Web below and by any game that
+  // spins its own silk (the fly hunt's strands and safety line).
+  look.webColour = (phase = 0, t = now()) => {
+    const v = look.current.web; if (!v) return null;
+    const fancy = v === 'rainbow' || v === 'candy';
+    return { c: v === 'rainbow' ? hsv(phase * 0.85 - t * 0.12, 0.85, 1) : v === 'candy' ? candy(phase - t * 0.12) : hex(v), e: fancy ? 0.5 : null, fancy };
+  };
   const baseWeb = YS.Web;
   YS.Web = function (w, o) {
     const web = baseWeb(w, o), plain = web.parts, NS = web.NS, NR = web.NR, radial = NR * NS;
@@ -1391,8 +1399,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const t = now(), out = [];
       web.threads.forEach((th, i) => {
         const ring = i < radial ? Math.floor(i / NS) + 0.5 : Math.floor((i - radial) / NS) + 1;
-        const c = v === 'rainbow' ? hsv(ring / NR * 0.85 - t * 0.12, 0.85, 1) : v === 'candy' ? candy(ring / NR - t * 0.12) : hex(v);
-        out.push([g.M.hex, seg(Rp[th.a], Rp[th.b], 0.024), c, { e: v === 'rainbow' || v === 'candy' ? 0.5 : glow }]);
+        const wc = look.webColour(ring / NR, t);
+        out.push([g.M.hex, seg(Rp[th.a], Rp[th.b], 0.024), wc.c, { e: wc.e ?? glow }]);
       });
       for (const i of web.idx) out.push([g.M.ico0, ball(Rp[i], 0.045), YS.palette.white, { e: 0.5 }]);
       return out;
