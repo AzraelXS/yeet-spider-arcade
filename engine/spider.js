@@ -51,7 +51,7 @@
     const S = { w, legs, T, C, rest, idx, scale: SC };
     const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
     const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
-    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.08, -1.55), 1, 0.42, 0.4); // inside the abdomen
+    const FRONT = part(sv(0, 0.02, 0.83), 1, 0.25, 0.4), BACK = part(sv(0, 0.08, -1.55), 1, 0.42, 0.4); // inside the abdomen
     const hips = [];
     for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
     const body = idx.slice(); // body particle indices
@@ -132,8 +132,8 @@
     S.goTo = (x, z, onArrive, r = 0.7) => { st.target = { x, z, r, onArrive }; st.walk = true; };
     // face a point (null to stop); it turns on the spot and stands still once facing it
     S.lookAt = p => { st.look = p ? p.slice() : null; if (!p) { st.walk = false; st.fwd = 1; st.turn = 0; } };
-    // where food goes: just in front of the chelicerae, under the face
-    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.24 * SC), mul(f.y, -0.22 * SC))); };
+    // where food goes: just in front of the chelicerae, under the face (YS.spiderShape.MOUTH)
+    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(), m = YS.spiderShape ? YS.spiderShape.MOUTH : [0, -0.22, 1.02]; return add(f.o, add(mul(f.z, m[2] * SC), mul(f.y, m[1] * SC))); };
     S.yeet = () => {
       const spin = (Math.random() - 0.5) * 8;
       S.launch([(Math.random() - 0.5) * 6, 16 + Math.random() * 6, (Math.random() - 0.5) * 6], [0, spin, 0]);

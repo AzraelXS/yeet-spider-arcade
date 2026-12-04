@@ -150,7 +150,8 @@
   const spun = (f, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return { o: f.o, x: add(mul(f.x, c), mul(f.z, s)), y: f.y, z: add(mul(f.x, -s), mul(f.z, c)) }; };
 
   // where hats sit: on the flat top of the carapace, just behind the eyes, and how oversized they are (bigger = sillier)
-  const HZ = 0.7, HY = YS.spiderShape.TOP(0.7) - 0.01, HS = 1.7;
+  // (positions on the head below are given from the face, FZ, so they follow it if the carapace is reshaped)
+  const FZ = YS.spiderShape.FACE_Z, HZ = FZ - 0.37, HY = YS.spiderShape.TOP(HZ) - 0.01, HS = 1.7;
   function hat(out, M, F, L, t) {
     const st = L.hat.style; if (st === 'none') return;
     const c = colour(L.hat.col, 0.1, YS.palette.orange, t), W = YS.palette.white, D = YS.palette.dark, sp = { spec: 0.5 };
@@ -230,14 +231,14 @@
     }
     if (F.bowtie) {
       // a chin bow under the face, its wings poking out either side of the chelicerae
-      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.11, 0.08, 0.035], [s * 0.2, -0.32, 0.99]), c, { spec: 0.5 }]);
-      out.push([M.ico1, inFrame(f, [0.045, 0.045, 0.045], [0, -0.32, 1.0]), shade(c, 0.7), { spec: 0.5 }]);
+      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.11, 0.08, 0.035], [s * 0.2, -0.32, FZ - 0.08]), c, { spec: 0.5 }]);
+      out.push([M.ico1, inFrame(f, [0.045, 0.045, 0.045], [0, -0.32, FZ - 0.07]), shade(c, 0.7), { spec: 0.5 }]);
     }
   }
 
   // the rest of a jumping spider's eight: a tiny eye on each side of the head (PME), and the two big rear ones (PLE)
   // on the top corners behind them, looking out and backwards. They glow and squint with the front four.
-  const SIDE_EYE = { x: 0.548, y: 0.3, z: 0.84, r: 0.04 }, BACK_EYE = { x: 0.5, y: 0.46, z: 0.5, r: 0.065 };
+  const SIDE_EYE = { x: 0.548, y: 0.3, z: FZ - 0.23, r: 0.04 }, BACK_EYE = { x: 0.5, y: 0.46, z: FZ - 0.57, r: 0.065 };
   function sideEyes(out, M, f, eyeC, eyeE, squint) {
     const sq = 1 - 0.7 * squint, E = SIDE_EYE, B = BACK_EYE;
     for (const s of [-1, 1]) {
@@ -320,16 +321,16 @@
       if (walking) { const u = t * Math.PI * 2 * st.gaitFreq + (s > 0 ? 0 : Math.PI); reach += 0.07 * Math.sin(u); lift += 0.05 * Math.max(0, Math.cos(u)); }
       if (flail) { lift += 0.09 * Math.sin(t * 19 + ph * 1.7); reach += 0.05 * Math.sin(t * 13 + ph); }
       lift -= 0.12 * droop; reach -= 0.05 * droop;
-      const B = at([s * 0.29, -0.2, 0.98]);
-      const K = at([s * (0.38 - 0.04 * fang), -0.02 + lift * 0.6 + 0.06 * fang, 1.19 + reach * 0.5 + 0.08 * fang]);
-      const T = at([s * (0.33 - 0.15 * fang), -0.34 + lift + 0.18 * fang, 1.35 + reach + 0.2 * fang]); // fang out: hug the snack
+      const B = at([s * 0.29, -0.2, FZ - 0.09]);
+      const K = at([s * (0.38 - 0.04 * fang), -0.02 + lift * 0.6 + 0.06 * fang, FZ + 0.12 + reach * 0.5 + 0.08 * fang]);
+      const T = at([s * (0.33 - 0.15 * fang), -0.34 + lift + 0.18 * fang, FZ + 0.28 + reach + 0.2 * fang]); // fang out: hug the snack
       out.push([M.hex, seg(B, K, 0.055), c1, { spec: 0.8 }]);
       out.push([M.ico0, ball(K, 0.065), J, { spec: 1 }]);
       out.push([M.hex, seg(K, T, 0.05), c1, { spec: 0.8 }]);
       out.push([M.ico1, ball(T, 0.09), c2, { spec: 0.7 }]); // the bulb
     }
   }
-  const CHEL = { x: 0.12, y: -0.17, z: 1.02, tx: 0.085, ty: -0.5, tz: 1.1, r: 0.1 };
+  const CHEL = { x: 0.12, y: -0.17, z: FZ - 0.05, tx: 0.085, ty: -0.5, tz: FZ + 0.03, r: 0.1 };
 
   // stocky legs: segment radii (upper, middle, lower), joint ball radii (knee, ankle, foot), and a thickness per leg
   // pair from front to back; the front pair is the beefiest, like a jumping spider's

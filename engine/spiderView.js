@@ -9,11 +9,12 @@
   // The carapace is lofted through these stations, front to back: [z, half width, top y, bottom y]. Tall and
   // square at the face, flat over the eyes, then dropping steeply to the waist; shorter than the abdomen, which is
   // the bigger part (as on a real jumping spider) and tucks under its back edge.
+  // The face sits just ahead of the front legs' hips (z 0.55), not out on a snout.
   const CARA = [
-    [1.07, 0.46, 0.42, -0.2],
-    [1.0, 0.52, 0.5, -0.25],
-    [0.62, 0.57, 0.53, -0.28],
-    [0.32, 0.58, 0.47, -0.29],
+    [0.85, 0.46, 0.42, -0.2],
+    [0.78, 0.52, 0.5, -0.25],
+    [0.5, 0.57, 0.53, -0.28],
+    [0.26, 0.58, 0.48, -0.29],
     [0.04, 0.54, 0.33, -0.28],
     [-0.22, 0.46, 0.17, -0.24],
     [-0.42, 0.33, 0.05, -0.17],
@@ -25,10 +26,10 @@
     for (let i = 1; i < CARA.length; i++) if (z >= CARA[i][0]) { const a = CARA[i - 1], b = CARA[i], t = (z - b[0]) / (a[0] - b[0]); return b[2] + (a[2] - b[2]) * t; }
     return CARA[CARA.length - 1][2];
   };
-  const ABDO = { c: [0, 0.03, -1.2], s: [0.66, 0.5, 1.02] }; // its front sits under the carapace's back edge    // abdomen: centre and radii
+  const ABDO = { c: [0, 0.03, -1.2], s: [0.66, 0.5, 1.02] };    // abdomen: centre and radii; its front sits under the carapace's back edge
   // the eyes: AME = the two big headlights, ALE = the smaller pair beside them (all on the face, [x, y, r])
   const EYES = { AME: [0.155, 0.15, 0.13], ALE: [0.355, 0.2, 0.072] };
-  YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, 1.24] };
+  YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, FACE_Z + 0.17] }; // mouth: where food goes, in front of the chelicerae
 
   // chamfered rectangle cross-section; a little hand-carved wonk (mirror symmetric) so it reads as sculpted, not boxed
   function ring(st, out = 0, onlyBelow = null) {
@@ -101,7 +102,7 @@
     for (const [x, y, r] of [EYES.AME, EYES.ALE]) for (const s of [-1, 1])
       out.push([M.ico1, inFrame(f, [r, r * (1 - 0.7 * squint), r * 0.45], [s * x, y, FACE_Z]), eyeC, { e: eyeE }]);
     if (opts.fang) {
-      const a = opts.fang, base = add(f.o, add(mul(f.z, 1.05), mul(f.y, -0.3)));
+      const a = opts.fang, base = add(f.o, add(mul(f.z, FACE_Z - 0.02), mul(f.y, -0.3)));
       const tip = add(base, add(mul(f.z, 0.15 + 0.55 * a), mul(f.y, -0.05 * a)));
       out.push([M.hex, seg(base, tip, 0.035), P.joint, { spec: 1 }]);
     }

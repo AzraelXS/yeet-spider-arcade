@@ -25,7 +25,7 @@ const Emotes = (ctx => {
     });
   }
   const grounded = a => a.sp.st.air < 0.1;
-  const head = a => { const f = a.sp.frame(), s = a.sp.scale; return add(f.o, add(mul(f.y, 0.85 * s), mul(f.z, 0.75 * s))); };
+  const head = a => { const f = a.sp.frame(), s = a.sp.scale; return add(f.o, add(mul(f.y, 0.85 * s), mul(f.z, 0.55 * s))); };
 
   const E = {
     wave: { icon: '👋', label: 'Wave', dur: 1.9,

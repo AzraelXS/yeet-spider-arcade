@@ -301,7 +301,7 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
     const S = { w, legs, T, C, rest, idx, scale: SC };
     const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
     const TOP = part(sv(0, 0.35, 0), 1, 0.25, 0.4), BOT = part(sv(0, -0.3, 0), 1, 0.25, 0.4);
-    const FRONT = part(sv(0, 0.02, 1.05), 1, 0.25, 0.4), BACK = part(sv(0, 0.08, -1.55), 1, 0.42, 0.4); // inside the abdomen
+    const FRONT = part(sv(0, 0.02, 0.83), 1, 0.25, 0.4), BACK = part(sv(0, 0.08, -1.55), 1, 0.42, 0.4); // inside the abdomen
     const hips = [];
     for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, 0.4));
     const body = idx.slice(); // body particle indices
@@ -382,8 +382,8 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
     S.goTo = (x, z, onArrive, r = 0.7) => { st.target = { x, z, r, onArrive }; st.walk = true; };
     // face a point (null to stop); it turns on the spot and stands still once facing it
     S.lookAt = p => { st.look = p ? p.slice() : null; if (!p) { st.walk = false; st.fwd = 1; st.turn = 0; } };
-    // where food goes: just in front of the chelicerae, under the face
-    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(); return add(f.o, add(mul(f.z, 1.24 * SC), mul(f.y, -0.22 * SC))); };
+    // where food goes: just in front of the chelicerae, under the face (YS.spiderShape.MOUTH)
+    S.mouth = pp => { const f = pp ? S.frameOf(pp) : S.frame(), m = YS.spiderShape ? YS.spiderShape.MOUTH : [0, -0.22, 1.02]; return add(f.o, add(mul(f.z, m[2] * SC), mul(f.y, m[1] * SC))); };
     S.yeet = () => {
       const spin = (Math.random() - 0.5) * 8;
       S.launch([(Math.random() - 0.5) * 6, 16 + Math.random() * 6, (Math.random() - 0.5) * 6], [0, spin, 0]);
@@ -766,11 +766,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // The carapace is lofted through these stations, front to back: [z, half width, top y, bottom y]. Tall and
   // square at the face, flat over the eyes, then dropping steeply to the waist; shorter than the abdomen, which is
   // the bigger part (as on a real jumping spider) and tucks under its back edge.
+  // The face sits just ahead of the front legs' hips (z 0.55), not out on a snout.
   const CARA = [
-    [1.07, 0.46, 0.42, -0.2],
-    [1.0, 0.52, 0.5, -0.25],
-    [0.62, 0.57, 0.53, -0.28],
-    [0.32, 0.58, 0.47, -0.29],
+    [0.85, 0.46, 0.42, -0.2],
+    [0.78, 0.52, 0.5, -0.25],
+    [0.5, 0.57, 0.53, -0.28],
+    [0.26, 0.58, 0.48, -0.29],
     [0.04, 0.54, 0.33, -0.28],
     [-0.22, 0.46, 0.17, -0.24],
     [-0.42, 0.33, 0.05, -0.17],
@@ -782,10 +783,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
     for (let i = 1; i < CARA.length; i++) if (z >= CARA[i][0]) { const a = CARA[i - 1], b = CARA[i], t = (z - b[0]) / (a[0] - b[0]); return b[2] + (a[2] - b[2]) * t; }
     return CARA[CARA.length - 1][2];
   };
-  const ABDO = { c: [0, 0.03, -1.2], s: [0.66, 0.5, 1.02] }; // its front sits under the carapace's back edge    // abdomen: centre and radii
+  const ABDO = { c: [0, 0.03, -1.2], s: [0.66, 0.5, 1.02] };    // abdomen: centre and radii; its front sits under the carapace's back edge
   // the eyes: AME = the two big headlights, ALE = the smaller pair beside them (all on the face, [x, y, r])
   const EYES = { AME: [0.155, 0.15, 0.13], ALE: [0.355, 0.2, 0.072] };
-  YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, 1.24] };
+  YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, MOUTH: [0, -0.22, FACE_Z + 0.17] }; // mouth: where food goes, in front of the chelicerae
 
   // chamfered rectangle cross-section; a little hand-carved wonk (mirror symmetric) so it reads as sculpted, not boxed
   function ring(st, out = 0, onlyBelow = null) {
@@ -858,7 +859,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     for (const [x, y, r] of [EYES.AME, EYES.ALE]) for (const s of [-1, 1])
       out.push([M.ico1, inFrame(f, [r, r * (1 - 0.7 * squint), r * 0.45], [s * x, y, FACE_Z]), eyeC, { e: eyeE }]);
     if (opts.fang) {
-      const a = opts.fang, base = add(f.o, add(mul(f.z, 1.05), mul(f.y, -0.3)));
+      const a = opts.fang, base = add(f.o, add(mul(f.z, FACE_Z - 0.02), mul(f.y, -0.3)));
       const tip = add(base, add(mul(f.z, 0.15 + 0.55 * a), mul(f.y, -0.05 * a)));
       out.push([M.hex, seg(base, tip, 0.035), P.joint, { spec: 1 }]);
     }
@@ -1137,7 +1138,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const spun = (f, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return { o: f.o, x: add(mul(f.x, c), mul(f.z, s)), y: f.y, z: add(mul(f.x, -s), mul(f.z, c)) }; };
 
   // where hats sit: on the flat top of the carapace, just behind the eyes, and how oversized they are (bigger = sillier)
-  const HZ = 0.7, HY = YS.spiderShape.TOP(0.7) - 0.01, HS = 1.7;
+  // (positions on the head below are given from the face, FZ, so they follow it if the carapace is reshaped)
+  const FZ = YS.spiderShape.FACE_Z, HZ = FZ - 0.37, HY = YS.spiderShape.TOP(HZ) - 0.01, HS = 1.7;
   function hat(out, M, F, L, t) {
     const st = L.hat.style; if (st === 'none') return;
     const c = colour(L.hat.col, 0.1, YS.palette.orange, t), W = YS.palette.white, D = YS.palette.dark, sp = { spec: 0.5 };
@@ -1217,14 +1219,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
     }
     if (F.bowtie) {
       // a chin bow under the face, its wings poking out either side of the chelicerae
-      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.11, 0.08, 0.035], [s * 0.2, -0.32, 0.99]), c, { spec: 0.5 }]);
-      out.push([M.ico1, inFrame(f, [0.045, 0.045, 0.045], [0, -0.32, 1.0]), shade(c, 0.7), { spec: 0.5 }]);
+      for (const s of [-1, 1]) out.push([M.ico1, inFrame(f, [0.11, 0.08, 0.035], [s * 0.2, -0.32, FZ - 0.08]), c, { spec: 0.5 }]);
+      out.push([M.ico1, inFrame(f, [0.045, 0.045, 0.045], [0, -0.32, FZ - 0.07]), shade(c, 0.7), { spec: 0.5 }]);
     }
   }
 
   // the rest of a jumping spider's eight: a tiny eye on each side of the head (PME), and the two big rear ones (PLE)
   // on the top corners behind them, looking out and backwards. They glow and squint with the front four.
-  const SIDE_EYE = { x: 0.548, y: 0.3, z: 0.84, r: 0.04 }, BACK_EYE = { x: 0.5, y: 0.46, z: 0.5, r: 0.065 };
+  const SIDE_EYE = { x: 0.548, y: 0.3, z: FZ - 0.23, r: 0.04 }, BACK_EYE = { x: 0.5, y: 0.46, z: FZ - 0.57, r: 0.065 };
   function sideEyes(out, M, f, eyeC, eyeE, squint) {
     const sq = 1 - 0.7 * squint, E = SIDE_EYE, B = BACK_EYE;
     for (const s of [-1, 1]) {
@@ -1307,16 +1309,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (walking) { const u = t * Math.PI * 2 * st.gaitFreq + (s > 0 ? 0 : Math.PI); reach += 0.07 * Math.sin(u); lift += 0.05 * Math.max(0, Math.cos(u)); }
       if (flail) { lift += 0.09 * Math.sin(t * 19 + ph * 1.7); reach += 0.05 * Math.sin(t * 13 + ph); }
       lift -= 0.12 * droop; reach -= 0.05 * droop;
-      const B = at([s * 0.29, -0.2, 0.98]);
-      const K = at([s * (0.38 - 0.04 * fang), -0.02 + lift * 0.6 + 0.06 * fang, 1.19 + reach * 0.5 + 0.08 * fang]);
-      const T = at([s * (0.33 - 0.15 * fang), -0.34 + lift + 0.18 * fang, 1.35 + reach + 0.2 * fang]); // fang out: hug the snack
+      const B = at([s * 0.29, -0.2, FZ - 0.09]);
+      const K = at([s * (0.38 - 0.04 * fang), -0.02 + lift * 0.6 + 0.06 * fang, FZ + 0.12 + reach * 0.5 + 0.08 * fang]);
+      const T = at([s * (0.33 - 0.15 * fang), -0.34 + lift + 0.18 * fang, FZ + 0.28 + reach + 0.2 * fang]); // fang out: hug the snack
       out.push([M.hex, seg(B, K, 0.055), c1, { spec: 0.8 }]);
       out.push([M.ico0, ball(K, 0.065), J, { spec: 1 }]);
       out.push([M.hex, seg(K, T, 0.05), c1, { spec: 0.8 }]);
       out.push([M.ico1, ball(T, 0.09), c2, { spec: 0.7 }]); // the bulb
     }
   }
-  const CHEL = { x: 0.12, y: -0.17, z: 1.02, tx: 0.085, ty: -0.5, tz: 1.1, r: 0.1 };
+  const CHEL = { x: 0.12, y: -0.17, z: FZ - 0.05, tx: 0.085, ty: -0.5, tz: FZ + 0.03, r: 0.1 };
 
   // stocky legs: segment radii (upper, middle, lower), joint ball radii (knee, ankle, foot), and a thickness per leg
   // pair from front to back; the front pair is the beefiest, like a jumping spider's

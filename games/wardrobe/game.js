@@ -89,12 +89,12 @@ function pickPart(x, y) {
   const cand = [
     ['body', at([0, 0.5, 0.2])], ['body', at([0, 0, -1.25])], ['body', at([0.6, 0.15, 0.1])], ['body', at([-0.6, 0.15, 0.1])],
     ['plate', at([0.62, -0.2, 0.3])], ['plate', at([-0.62, -0.2, 0.3])], ['plate', at([0, 0.53, -1.22])],
-    ['eyes', at([0.155, 0.15, 1.08])], ['eyes', at([-0.155, 0.15, 1.08])],
-    ['chels', at([0.11, -0.3, 1.07])], ['chels', at([-0.11, -0.3, 1.07])],
-    ['palps', at([0.36, -0.08, 1.15])], ['palps', at([-0.36, -0.08, 1.15])],
-    ['palptips', at([0.33, -0.34, 1.35])], ['palptips', at([-0.33, -0.34, 1.35])],
+    ['eyes', at([0.155, 0.15, 0.86])], ['eyes', at([-0.155, 0.15, 0.86])],
+    ['chels', at([0.11, -0.3, 0.85])], ['chels', at([-0.11, -0.3, 0.85])],
+    ['palps', at([0.36, -0.08, 0.93])], ['palps', at([-0.36, -0.08, 0.93])],
+    ['palptips', at([0.33, -0.34, 1.13])], ['palptips', at([-0.33, -0.34, 1.13])],
   ];
-  if (L.hat.style !== 'none') cand.push(['hat', at([0, 0.8, 0.7])]);
+  if (L.hat.style !== 'none') cand.push(['hat', at([0, 0.8, 0.48])]);
   spider.legs.forEach((g2, l) => {
     cand.push(['leg', YS.math.lerp(R[g2.hip], R[g2.knee], 0.6), l], ['leg', YS.math.lerp(R[g2.knee], R[g2.ankle], 0.5), l]);
     const foot = L.shoes.style !== 'none' ? 'shoes' : L.socks.style !== 'none' ? 'socks' : 'leg';
