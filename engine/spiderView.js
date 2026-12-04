@@ -4,7 +4,7 @@
 // and an oval abdomen behind. Draw items are built on the (interpolated) particle positions, in the body frame
 // (x = right, y = up, z = forward, origin between the TOP and BOT particles).
 (function (YS) {
-  const { inFrame, seg, ball, add, mul } = YS.math;
+  const { inFrame, seg, ball, add, sub, mul } = YS.math;
 
   // The carapace is lofted through these stations, front to back: [z, half width, top y, bottom y]. Tall and
   // square at the face, flat over the eyes, then dropping steeply to the waist; shorter than the abdomen, which is
@@ -29,9 +29,21 @@
   const ABDO = { c: [0, 0.03, -1.13], s: [0.66, 0.5, 0.95] };    // abdomen: centre and radii; its front sits under the carapace's back edge
   // the eyes: AME = the two big headlights, ALE = the smaller pair beside them (all on the face, [x, y, r])
   const EYES = { AME: [0.155, 0.15, 0.13], ALE: [0.355, 0.2, 0.072] };
-  // the golf ball spider (YS.Spider build 'ball'): a ball of radius r with a flat face at z = face
-  const BALL = { r: 0.85, face: 0.6 };
-  YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, BALL, MOUTH: [0, -0.22, FACE_Z + 0.17] }; // mouth: where food goes, in front of the chelicerae
+  // the golf ball spider (YS.Spider build 'ball'): the spider itself, wadded up small inside golf's round, invisible
+  // forcefield (radius r): shrunk to k, its carapace tipped nose-down by pitch and centred on `at` (body frame), and
+  // its abdomen curled under by curl (radians, about the waist: a point on the carapace)
+  const BALL = { r: 0.85, k: 0.62, at: [0, 0.2, 0.12], pitch: 0.3, waist: [0, -0.05, -0.42], curl: 2.2 };
+  const tip = (F, a) => { const c = Math.cos(a), s = Math.sin(a); return { o: F.o, x: F.x, y: add(mul(F.y, c), mul(F.z, s)), z: add(mul(F.z, c), mul(F.y, -s)) }; };
+  const at = (F, p) => add(F.o, add(add(mul(F.x, p[0]), mul(F.y, p[1])), mul(F.z, p[2])));
+  // the wad's carapace and abdomen frames, full size: draw the spider's parts in them, then shrink it all by k about f.o
+  function wad(f) {
+    const B = BALL, cara = tip({ ...f, o: at(f, mul(B.at, 1 / B.k)) }, B.pitch), ab = tip(cara, -B.curl);
+    ab.o = sub(at(cara, B.waist), sub(at(ab, B.waist), ab.o));
+    return { cara, ab };
+  }
+  const I = { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+  const wadPoint = p => mul(at(wad(I).cara, p), BALL.k); // a carapace point, where it ends up in the wad (body frame)
+  YS.spiderShape = { CARA, FACE_Z, TOP, ABDO, EYES, BALL, wad, wadPoint, MOUTH: [0, -0.22, FACE_Z + 0.17] }; // mouth: where food goes, in front of the chelicerae
 
   // chamfered rectangle cross-section; a little hand-carved wonk (mirror symmetric) so it reads as sculpted, not boxed
   function ring(st, out = 0, onlyBelow = null) {
@@ -82,27 +94,6 @@
     }
     return R;
   }
-  // The golf ball: a unit sphere with its front sliced flat for the face, cut into paint regions like the abdomen:
-  // the face, a stripe-coloured rim round it, the band across the middle, the saddle and spots on the back.
-  const BALL_SPOTS = [[[0, 0.8, -0.6], 0.3], [[0.5, 0.55, -0.67], 0.2], [[-0.5, 0.55, -0.67], 0.2], [[0, 0.3, -0.95], 0.2]]
-    .map(([d, s]) => [YS.math.norm(d), s]);
-  function ballTris() {
-    const fz = BALL.face / BALL.r, th0 = Math.acos(fz), NR = 16, NS = 28, nz = YS.math.norm;
-    const V = (i, j) => { const th = th0 + (Math.PI - th0) * i / NR, ph = j / NS * Math.PI * 2; return [Math.sin(th) * Math.cos(ph), Math.sin(th) * Math.sin(ph), Math.cos(th)]; };
-    const R = { face: [], rim: [], band: [], saddle: [], spots: [], base: [] }, region = c => {
-      const n = nz(c);
-      if (n[2] > fz - 0.13) return 'rim';
-      if (Math.abs(n[2] + 0.08) < 0.11 && n[1] > -0.35) return 'band';
-      if (n[2] < -0.19 && n[1] > 0.1) return BALL_SPOTS.some(([d, s]) => YS.math.len(YS.math.sub(n, d)) < s) ? 'spots' : 'saddle';
-      return 'base';
-    };
-    for (let j = 0; j < NS; j++) R.face.push([[0, 0, fz], V(0, j), V(0, j + 1)]);
-    for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) {
-      const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1);
-      for (const t of i === NR - 1 ? [[a, b, d]] : [[a, b, c], [a, c, d]]) R[region(add(add(t[0], t[1]), t[2]))].push(t);
-    }
-    return R;
-  }
   // meshes built once per renderer: carapace (sides, top, back), its face, a band around its lower edge, the abdomen's regions
   YS.spiderMeshes = g => g.M.cara ? g.M : Object.assign(g.M, (() => {
     // the band keeps only its outer walls (and end strips), so the underside stays body colour
@@ -110,7 +101,6 @@
     return {
       cara: g.mesh(body.sides), caraFace: g.mesh(body.front), caraBand: g.mesh([...band.sides, ...band.front]),
       abBase: g.mesh(ab.base), abSaddle: g.mesh(ab.saddle), abBand: g.mesh(ab.band), abSpots: g.mesh(ab.spots),
-      ...Object.fromEntries(Object.entries(ballTris()).map(([k, t]) => ['ball' + k[0].toUpperCase() + k.slice(1), g.mesh(t)])),
     };
   })());
 

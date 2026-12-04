@@ -21,7 +21,7 @@ const WORLD = [
 const TEE = [0, 1.1, 0], cupC = [CUP.x, 0, CUP.z];
 const world = YS.World({ maxSpeed: 120 });
 world.setBoxes(WORLD);
-const spider = YS.Spider(world, { pose: 'ball', build: 'ball' }); // a round body: it rolls like a golf ball
+const spider = YS.Spider(world, { pose: 'ball', build: 'ball' }); // wadded up in a round forcefield: it rolls like a golf ball
 g.green = [CUP.x, CUP.z, 10];
 
 const scenery = [

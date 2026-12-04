@@ -6,6 +6,7 @@
   const { v3, add, sub, mul, dot, cross, len, norm } = YS.math;
   const LEG_Z = [0.55, 0.25, -0.03, -0.3], LEG_YAW = [0.85, 0.3, -0.25, -0.8];
   const FLIP_W = 7, FLIP_V = 7, TENDON_K = 0.22;
+  const BALL_R = 0.85; // the ball build's forcefield radius (YS.spiderShape.BALL.r draws to it)
   // leg shape (jumping spider: short and stocky): each joint's rest spot as [out along the leg's direction, up] from its hip
   const LEG = { knee: [0.6, 0.45], ankle: [1.15, 0.05], foot: [1.35, -0.6] };
   // vision / obstacle avoidance tuning. Measured: walks ~1.5 u/s, turns ~0.55 rad/s at turn=1 (~0.9 at 1.6 on the spot),
@@ -50,15 +51,16 @@
     const rest = [], idx = [], legs = [], T = [], C = [];
     const S = { w, legs, T, C, rest, idx, scale: SC };
     const part = (loc, mass_w, r, fr) => { rest.push(loc); const i = w.addParticle(loc, { w: mass_w, r: r * SC, fr, owner: S }); idx.push(i); return i; };
-    // build 'ball' (golf): a round body that rolls like a ball, drawn as one by YS.spiderParts({ ball: true });
-    // otherwise the jumping spider's long one (the BACK particle sits inside the abdomen)
-    // (the ball grips a little more, so it rolls about as far as the long spider did: measured on golf's clubs)
+    // build 'ball' (golf): the spider wadded up inside a round forcefield (see S.ball below), drawn by
+    // YS.spiderParts({ ball: true }); otherwise the jumping spider's long body (the BACK particle sits inside the abdomen)
     const ballBuild = opt.build === 'ball', bodyFr = ballBuild ? 0.55 : 0.4;
     const B = ballBuild ? [[0, 0.5, 0, 0.35], [0, -0.5, 0, 0.35], [0, 0, 0.55, 0.35], [0, 0, -0.55, 0.35]]
       : [[0, 0.35, 0, 0.25], [0, -0.3, 0, 0.25], [0, 0.02, 0.83, 0.25], [0, 0.04, -1.5, 0.4]];
     const [TOP, BOT, FRONT, BACK] = B.map(([x, y, z, r]) => part(sv(x, y, z), 1, r, bodyFr));
     const hips = [];
-    for (let l = 0; l < 8; l++) hips.push(part(sv((l < 4 ? 1 : -1) * 0.5, 0, LEG_Z[l % 4]), 1, 0.15, bodyFr));
+    // (the ball's hips are where the wadded-up carapace has them: YS.spiderShape.wadPoint)
+    const hipAt = (x, z) => ballBuild && YS.spiderShape ? YS.spiderShape.wadPoint([x, 0, z]) : [x, 0, z];
+    for (let l = 0; l < 8; l++) hips.push(part(sv(...hipAt((l < 4 ? 1 : -1) * 0.5, LEG_Z[l % 4])), 1, 0.15, bodyFr));
     const body = idx.slice(); // body particle indices
     const R = i => rest[idx.indexOf(i)];
     for (let l = 0; l < 8; l++) {
@@ -68,6 +70,9 @@
       legs.push({ hip: hips[l], knee, ankle, foot, side: s, k, dir: d });
     }
     const legParts = idx.filter(i => !body.includes(i));
+    // the ball build rolls inside an invisible, perfectly round forcefield (YS.World addBall), so it rolls like a golf
+    // ball whatever the wadded-up spider inside looks like
+    if (ballBuild) S.ball = w.addBall(idx, { r: BALL_R * SC, fr: bodyFr, roll: 6, drag: 1, rep: BOT }); // roll, drag: tuned on golf's clubs
     const restDist = (a, b) => len(sub(R(a), R(b)));
     for (let i = 0; i < body.length; i++) for (let j = i + 1; j < body.length; j++) C.push(w.addConstraint(body[i], body[j], { L: restDist(body[i], body[j]) }));
     legs.forEach((g, l) => {
@@ -78,14 +83,15 @@
 
     // ---- poses (local, body-centred). Targets are per particle; tendon lengths follow them ----
     const restLocal = {}; idx.forEach((i, n) => restLocal[i] = rest[n]);
-    const tuck = Object.assign({}, restLocal); // curled ball: legs wrap the body (even over, odd under)
+    const tuck = Object.assign({}, restLocal); // curled ball: legs wrap the body (even over, odd under); snug round golf's little wad
+    const TW = ballBuild ? [0.72, 0.68] : [0.95, 0.8];
     legs.forEach(g => {
       const segs = [g.knee, g.ankle, g.foot], z0 = restLocal[g.hip][2], dir = g.k % 2 === 0 ? 1 : -1;
       let prev = restLocal[g.hip], th = 0;
       segs.forEach((pi, j) => {
         const L = len(sub(restLocal[pi], restLocal[j ? segs[j - 1] : g.hip])), z = z0 * (1 - 0.14 * (j + 1));
         let pt = prev;
-        for (let it = 0; it < 600; it++) { th += 0.01; pt = [g.side * 0.95 * SC * Math.cos(th), dir * 0.8 * SC * Math.sin(th), z]; if (len(sub(pt, prev)) >= L) break; }
+        for (let it = 0; it < 600; it++) { th += 0.01; pt = [g.side * TW[0] * SC * Math.cos(th), dir * TW[1] * SC * Math.sin(th), z]; if (len(sub(pt, prev)) >= L) break; }
         tuck[pi] = pt; prev = pt;
       });
     });

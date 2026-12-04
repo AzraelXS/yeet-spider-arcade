@@ -85,14 +85,16 @@ YS.loop(dt => {
 
 **World**: `addParticle(p, {w, r, fr})`, `addConstraint(a, b, {L, k})`, `setBoxes`, `on('pre'|'mid'|'post', fn)`,
 `colliders.push({active(t), pose(t), onHit?})`, `solvers.push(fn)` (custom constraint pass, e.g. the web),
+`addBall(idxs, {r, fr, roll, drag, bounce, rep})` (a round forcefield around a group: see the spider's ball build),
 `grab / moveGrab / release(vel)`, `setVelocity(idxs, fn)`, `step(dt)`, `renderPos()`.
 Options: `gravity` (-22), `maxSpeed`, `damping`, `bounce`. 120 substeps per second.
 
 **Spider**: options `scale` (a smaller or bigger spider: build, gait and reach shrink with it, and `YS.spiderParts` draws it
 to match; the vision tuning is full-size only), `home`, `walk`, `pose`, `groundY`, `avoidKinds`.
-`build: 'ball'` gives a round body (golf's curled-up ball: body particles spread evenly, a little more friction);
-draw it with `YS.spiderParts(..., { ball: true })`, which paints `YS.spiderShape.BALL` (a sphere with a flat face, the
-outfit's band, saddle and spots, hat on top) instead of the carapace and abdomen.
+`build: 'ball'` is golf's ball: the spider wadded up (`YS.spiderShape.BALL`/`wad`: carapace tipped forward, abdomen
+curled under, legs hugging it) inside an invisible, perfectly round forcefield, `spider.ball` (`world.addBall`: the
+particles stop touching boxes and the shell meets them as a sphere, rolling as one rigid body with rolling resistance
+and grass drag). Draw it with `YS.spiderParts(..., { ball: true })`, which dresses the wad in the outfit.
 `poseHook(tgt, restLocal)`: set it to bend the legs further each substep: `tgt` holds each particle's body-local target
 (x = right, y = up, z = forward; `restLocal` is the standing pose), see `games/school/emotes.js`.
 `place(pos, yaw, curled)`, `goTo(x, z, onArrive)` (walks straight there: obstacle avoidance is for wandering only), `lookAt(point | null)`, `mouth()`, `launch(V, W, jiggle)`,
