@@ -281,6 +281,13 @@ $('ssave').onclick = saveSpider;
 $('sclose').onclick = () => { delArm = null; $('shelf').hidden = true; };
 LK.onChange(() => { if (!$('shelf').hidden) renderShelf(); });
 window.__dress.shelf = shelf;
+// opened from disk: saves here stay in this browser's file:// storage, which the home server (server.py) can't see.
+// This carries the shelf and the outfit over in the address; players.js on the server's front page takes them in.
+const HOME_ARCADE = 'http://localhost:8000/';
+if (location.protocol === 'file:') {
+  $('ssend').hidden = false;
+  $('ssend').onclick = () => { location.href = HOME_ARCADE + '#bring=' + encodeURIComponent(JSON.stringify({ shelf: shelf.list(), look: LK.current })); };
+}
 
 // ---- camera + input: drag to spin around, pinch/wheel to zoom, tap to paint or tickle ----
 const cam = YS.Camera({ fov: 46 });

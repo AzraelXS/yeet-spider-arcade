@@ -52,7 +52,7 @@
       if (better) store.set(k, v);
       return better;
     },
-    flush: () => flush(false),
+    flush: () => flush(true), // keepalive: it gets there even if the page is about to go
   };
   YS.store = store;
 })(globalThis.YS = globalThis.YS || {});

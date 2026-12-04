@@ -12,8 +12,40 @@ if (ST.server) {
 
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'The arcade server didn’t answer.'); return j; });
+  // spiders brought over from the arcade opened from disk (game.js, "Move them to the home arcade"): they join
+  // the picked player's shelf. Until someone is picked they wait in the address, which restart() keeps.
+  let bring = (/[#&]bring=([^&]+)/.exec(location.hash) || [])[1];
   // back to the front page without any outfit in the address, so the new player's own outfit shows
-  const restart = () => { ST.flush(); location.replace(location.pathname); };
+  // (an address that differs only after the # doesn't load the page again, hence the reload)
+  const restart = () => { ST.flush(); history.replaceState(null, '', location.pathname + (bring ? '#bring=' + bring : '')); location.reload(); };
+  if (bring && me) {
+    history.replaceState(null, '', location.pathname);
+    const r = bringIn(bring); bring = null;
+    if (r) setTimeout(() => {
+      $('shelfbtn').click();
+      $('snote').textContent = r.added ? `${r.added} spider${r.added === 1 ? '' : 's'} moved onto ${me.name}’s shelf!` + (r.full ? ` ${r.full} didn’t fit (the shelf is full).` : '')
+        : r.full ? 'The shelf is full! Delete some to make room, then move them again.' : `${me.name} already has all of those spiders.`;
+    }, 300);
+  }
+  function bringIn(raw) {
+    let p; try { p = JSON.parse(decodeURIComponent(raw)); } catch (e) { return null; }
+    if (!p || typeof p !== 'object') return null;
+    const KEY = 'ys.shelf.v1', MAX = 40, same = (a, b) => JSON.stringify({ ...a, t: 0 }) === JSON.stringify({ ...b, t: 0 });
+    let list = []; try { list = JSON.parse(ST.get(KEY) || '[]'); } catch (e) { /* unreadable: start empty */ }
+    if (!Array.isArray(list)) list = [];
+    const incoming = (Array.isArray(p.shelf) ? p.shelf : []).filter(x => x && x.look).map(x => LK.clean(x.look));
+    const worn = p.look ? LK.clean(p.look) : null;
+    if (worn && !same(worn, LK.fresh())) incoming.push(worn); // the outfit it was wearing, in case it was never saved
+    let added = 0, full = 0;
+    for (const L of incoming) {
+      if (list.some(e => same(LK.clean(e.look), L))) continue;
+      if (list.length >= MAX) { full++; continue; }
+      list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), look: L }); added++;
+    }
+    ST.set(KEY, JSON.stringify(list));
+    if (worn && !ST.get(LK.KEY)) LK.set(worn); // a brand-new player starts out wearing it
+    return { added, full };
+  }
 
   function dots(look) {
     const span = document.createElement('span'); span.className = 'dots';
