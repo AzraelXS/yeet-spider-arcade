@@ -44,7 +44,7 @@ const ITEMS = {
 };
 const CHEERS = ['Fancy!', 'Ooh la la!', 'So stylish!', 'Looking good!', 'Fabulous!', 'Wow!', 'Snazzy!', 'Dashing!'];
 const FINISH_LABELS = [['', 'Glossy'], ['metal', 'Metal'], ['chrome', 'Mirror'], ['pearl', 'Iridescent']];
-const UI = { tab: 'paint', paint: '#ff4fa3', sock2: false };
+const UI = { tab: 'paint', paint: '#ff4fa3', sock2: false, min: false };
 window.__dress = { UI, spider, world, web, LK, get cam() { return cam; } };
 
 // ---- changing the outfit: copy, change, save, celebrate ----
@@ -158,9 +158,12 @@ function btn(label, on, pressed) {
 function renderDock() {
   const L = LK.current, tabs = $('tabs'), items = $('items'), sw = $('sw');
   tabs.replaceChildren(...TABS.map(t => {
-    const b = btn(t.label, () => { UI.tab = t.id; YS.ui.text('status', t.hint); renderDock(); });
+    const b = btn(t.label, () => { UI.min = UI.tab === t.id && !UI.min; UI.tab = t.id; YS.ui.text('status', UI.min ? MIN_HINT : t.hint); renderDock(); });
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', UI.tab === t.id ? 'true' : 'false'); return b;
   }));
+  $('dock').classList.toggle('min', UI.min);
+  $('dockt').textContent = UI.min ? 'Wardrobe ▴' : 'Hide ▾';
+  $('dockt').setAttribute('aria-expanded', UI.min ? 'false' : 'true');
   const T = UI.tab, row = [];
   if (T === 'paint') {
     row.push(btn('Body', () => paint('body')), btn('Stripes', () => paint('plate')), btn('Spots', () => paint('spots')), btn('Band', () => paint('band')), btn('All legs', () => paint('legs')), btn('Joints', () => paint('joints')), btn('Eyes', () => paint('eyes')), btn('Chels', () => paint('chels')), btn('Palps', () => paint('palps')), btn('Palp tips', () => paint('palptips')));
@@ -193,6 +196,9 @@ function renderDock() {
     Object.assign(btn('✨ Sparkles', () => pickFinish(cur.fin, !cur.glit), cur.glit), { className: 'spark' }));
   if ($('name') !== document.activeElement) $('name').value = L.name;
 }
+// fold the wardrobe down to its tabs to see the spider; tapping a tab (or the handle) opens it again
+const MIN_HINT = 'Tap a tab to open the wardrobe again';
+$('dockt').onclick = () => { UI.min = !UI.min; YS.ui.text('status', UI.min ? MIN_HINT : TABS.find(t => t.id === UI.tab).hint); renderDock(); };
 LK.onChange(() => { if (!$('items').contains(document.activeElement)) renderDock(); });
 let nameT = 0;
 $('name').addEventListener('input', e => { clearTimeout(nameT); const v = e.target.value; nameT = setTimeout(() => change(L => { L.name = v; }, false), 250); });
@@ -312,10 +318,13 @@ let offWeb = 0, first = true;
 YS.loop(dt => {
   const aspect = g.resize();
   if (first) { view.dist = Math.min(12, 7.2 * Math.max(1, 0.8 / aspect)); first = false; }
-  // keep the spider centred in the space between the title and the wardrobe dock
-  const H = canvas.clientHeight || 1, dockH = document.querySelector('.dock').offsetHeight, topH = 96;
-  const lift = (dockH - topH) / 2 / (H / 2) * view.dist * Math.tan(cam.fov / 2);
-  const tgt = [0, WEB_C[1] + 0.75, 0], o = YS.orbit(tgt, view.yaw, view.pitch, view.dist);
+  // keep the spider centred in the space between the top bar and the wardrobe dock (and its handle),
+  // backing the camera off when that space is a small slice of the screen, as on a phone held upright
+  const H = canvas.clientHeight || 1, dock = $('dock');
+  const dockH = H - dock.getBoundingClientRect().top + $('dockt').offsetHeight, topH = document.querySelector('.top').offsetHeight + 8;
+  const free = Math.max(0.2, (H - dockH - topH) / H), dist = view.dist * clamp(0.62 / free, 1, 1.8);
+  const lift = (dockH - topH) / 2 / (H / 2) * dist * Math.tan(cam.fov / 2);
+  const tgt = [0, WEB_C[1] + 0.75, 0], o = YS.orbit(tgt, view.yaw, view.pitch, dist);
   const up = [-Math.sin(view.pitch) * Math.sin(view.yaw), Math.cos(view.pitch), -Math.sin(view.pitch) * Math.cos(view.yaw)];
   const shift = mul(up, -lift);
   cam.follow({ e: add(o.e, shift), t: add(o.t, shift) }, dt, 10);
