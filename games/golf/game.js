@@ -78,7 +78,7 @@ world.on('mid', DT => {
 // ---- input ----
 YS.Pointers(canvas, {
   drag(p, dx, dy, n) { if (n === 1 && (G.state === 'aim' || G.state === 'meter')) { G.yaw -= dx * 0.004; $('hint').classList.add('gone'); } },
-  zoom(f) { G.zoom = Math.max(0.5, Math.min(3, G.zoom * f)); },
+  zoomRange: [0.5, 3], zoom(f) { return G.zoom = Math.max(0.5, Math.min(3, G.zoom * f)); },
 });
 $('clubs').innerHTML = Club.CLUBS.map((c, i) => `<button data-i="${i}" aria-pressed="false">${c.name}</button>`).join('');
 $('clubs').addEventListener('click', e => { const b = e.target.closest('button'); if (b && (G.state === 'aim' || G.state === 'meter')) setClub(+b.dataset.i); });

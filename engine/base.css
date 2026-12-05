@@ -25,5 +25,12 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
 .modal h2{font-size:38px;line-height:1.05;margin:0 0 6px;color:var(--acc)}
 .modal p{margin:0 0 16px;color:var(--dim)}
 [hidden]{display:none!important}
+/* touch zoom slider (YS.ZoomSlider): hidden until called up by a tap at the left edge */
+.zoomer{position:fixed;left:max(8px,env(safe-area-inset-left));top:var(--zoom-top,50%);transform:translateY(-50%);height:var(--zoom-h,min(250px,40vh));width:48px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;background:var(--panel);border:1px solid rgba(255,255,255,.12);border-radius:24px;backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .45s;touch-action:none;z-index:5}
+.zoomer.on{opacity:1;pointer-events:auto;transition-duration:.15s}
+.zoomer button{width:40px;min-height:40px;border-radius:50%;padding:0;font-size:24px;line-height:1;background:none;border:0}
+.ztrack{position:relative;flex:1;width:100%;cursor:pointer}
+.ztrack::before{content:"";position:absolute;left:50%;top:14px;bottom:14px;width:4px;margin-left:-2px;border-radius:2px;background:rgba(255,255,255,.22)}
+.ztrack i{--t:.5;position:absolute;left:50%;top:calc(14px + var(--t) * (100% - 28px));width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:var(--acc);box-shadow:0 2px 8px rgba(0,0,0,.45)}
 @media (prefers-reduced-motion:reduce){#toast,#hint{transition:none}}
 @media (max-width:420px){h1{font-size:18px}.card{gap:10px;padding:6px 10px}button{font-size:14px;padding:0 4px}}

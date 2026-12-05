@@ -60,7 +60,7 @@ YS.Pointers(canvas, {
     } else if (!grab && n === 1) { orbit.yaw -= dx * 0.007; orbit.pitch = Math.max(0.06, Math.min(1.45, orbit.pitch + dy * 0.006)); }
   },
   up(p) { if (grab && grab.id === p.id) { world.release(flick.velocity(80)); grab = null; } },
-  zoom(f) { if (!grab) orbit.dist = Math.max(5, Math.min(40, orbit.dist * f)); },
+  zoomRange: [5, 40], zoom(f) { if (!grab) orbit.dist = Math.max(5, Math.min(40, orbit.dist * f)); return orbit.dist; },
 });
 
 // ---- HUD ----

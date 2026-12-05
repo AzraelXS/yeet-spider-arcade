@@ -40,6 +40,13 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
 .modal h2{font-size:38px;line-height:1.05;margin:0 0 6px;color:var(--acc)}
 .modal p{margin:0 0 16px;color:var(--dim)}
 [hidden]{display:none!important}
+/* touch zoom slider (YS.ZoomSlider): hidden until called up by a tap at the left edge */
+.zoomer{position:fixed;left:max(8px,env(safe-area-inset-left));top:var(--zoom-top,50%);transform:translateY(-50%);height:var(--zoom-h,min(250px,40vh));width:48px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;background:var(--panel);border:1px solid rgba(255,255,255,.12);border-radius:24px;backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .45s;touch-action:none;z-index:5}
+.zoomer.on{opacity:1;pointer-events:auto;transition-duration:.15s}
+.zoomer button{width:40px;min-height:40px;border-radius:50%;padding:0;font-size:24px;line-height:1;background:none;border:0}
+.ztrack{position:relative;flex:1;width:100%;cursor:pointer}
+.ztrack::before{content:"";position:absolute;left:50%;top:14px;bottom:14px;width:4px;margin-left:-2px;border-radius:2px;background:rgba(255,255,255,.22)}
+.ztrack i{--t:.5;position:absolute;left:50%;top:calc(14px + var(--t) * (100% - 28px));width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:var(--acc);box-shadow:0 2px 8px rgba(0,0,0,.45)}
 @media (prefers-reduced-motion:reduce){#toast,#hint{transition:none}}
 @media (max-width:420px){h1{font-size:18px}.card{gap:10px;padding:6px 10px}button{font-size:14px;padding:0 4px}}
 
@@ -1276,13 +1283,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // YS engine · input: unified pointer handling (mouse, touch, pen) with pinch + wheel zoom
 // handlers: down(p) -> return true to claim the pointer · drag(p, dx, dy) · up(p) · zoom(factor) · tap(p)
+// zoomRange: [near, far] plus a zoom(factor) that returns the distance it settled on adds the touch zoom slider (YS.ZoomSlider)
 (function (YS) {
   YS.Pointers = function (el, h = {}) {
     const ptrs = new Map(); let pinch0 = 0;
+    const slider = h.zoom && h.zoomRange ? YS.ZoomSlider(h) : null;
     const pos = e => { const r = el.getBoundingClientRect(); return { id: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
     el.addEventListener('pointerdown', e => {
       el.setPointerCapture(e.pointerId);
-      const p = pos(e); p.x0 = p.x; p.y0 = p.y; p.t0 = p.t;
+      const p = pos(e); p.x0 = p.x; p.y0 = p.y; p.t0 = p.t; p.touch = e.pointerType === 'touch';
       ptrs.set(e.pointerId, p);
       p.claimed = h.down ? !!h.down(p, ptrs.size) : false;
       if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); }
@@ -1292,18 +1301,46 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const n = pos(e), dx = n.x - p.x, dy = n.y - p.y; p.x = n.x; p.y = n.y; p.t = n.t;
       if (ptrs.size === 2 && pinch0 && h.zoom && ![...ptrs.values()].some(q => q.claimed)) {
         const [a, b] = [...ptrs.values()], d = Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
-        h.zoom(pinch0 / d); pinch0 = d;
+        h.zoom(pinch0 / d); pinch0 = d; if (slider) slider.show();
       } else if (h.drag) h.drag(p, dx, dy, ptrs.size);
     });
     const end = e => {
       const p = ptrs.get(e.pointerId); if (!p) return;
       ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
-      if (h.tap && !p.claimed && Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350) h.tap(p);
+      const tapped = Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350;
+      // a quick tap by the left edge on a touch screen calls up the zoom slider instead of tapping the game
+      if (slider && p.touch && tapped && p.x0 < slider.reach()) slider.show();
+      else if (h.tap && !p.claimed && tapped) h.tap(p);
       if (h.up) h.up(p);
     };
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', e => { e.preventDefault(); if (h.zoom) h.zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
     return { count: () => ptrs.size };
+  };
+  // the touch zoom slider: a vertical +/- track on the left edge, out of sight until a tap by that edge (or a pinch)
+  // calls it up, and fading away again after a few idle seconds. Top is near, bottom is far, on a log scale.
+  // Pages can place it with the CSS variables --zoom-top (its centre) and --zoom-h on the root.
+  YS.ZoomSlider = function (h) {
+    const [lo, hi] = h.zoomRange, span = Math.log(hi / lo), IDLE = 2600;
+    const box = document.createElement('div'); box.className = 'zoomer';
+    box.innerHTML = '<button class="zin" aria-label="Zoom in">+</button><div class="ztrack" role="slider" aria-label="Zoom"><i></i></div><button class="zout" aria-label="Zoom out">\u2212</button>';
+    document.body.append(box);
+    const track = box.querySelector('.ztrack'), thumb = track.firstChild;
+    let cur = null, hideT = 0, held = null;
+    const read = () => { const v = h.zoom(1); if (typeof v === 'number') cur = v; };
+    const draw = () => { if (cur !== null) thumb.style.setProperty('--t', Math.min(1, Math.max(0, Math.log(cur / lo) / span))); };
+    const goTo = d => { if (cur === null) return; const v = h.zoom(d / cur); cur = typeof v === 'number' ? v : d; draw(); };
+    const wake = () => { clearTimeout(hideT); if (held === null) hideT = setTimeout(() => box.classList.remove('on'), IDLE); };
+    const show = () => { read(); draw(); box.classList.add('on'); wake(); };
+    const fromY = y => { const r = track.getBoundingClientRect(), t = Math.min(1, Math.max(0, (y - r.top - 14) / Math.max(1, r.height - 28))); goTo(lo * Math.exp(t * span)); };
+    track.addEventListener('pointerdown', e => { e.preventDefault(); track.setPointerCapture(e.pointerId); held = e.pointerId; read(); fromY(e.clientY); clearTimeout(hideT); });
+    track.addEventListener('pointermove', e => { if (held === e.pointerId) fromY(e.clientY); });
+    const let_go = e => { if (held === e.pointerId) { held = null; wake(); } };
+    track.addEventListener('pointerup', let_go); track.addEventListener('pointercancel', let_go);
+    const step = k => e => { e.preventDefault(); read(); if (cur !== null) goTo(cur * k); wake(); };
+    box.querySelector('.zin').addEventListener('click', step(0.8));
+    box.querySelector('.zout').addEventListener('click', step(1.25));
+    return { show, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
   };
   // velocity of a dragged point from a short history (for flicks / throws)
   YS.FlickTracker = function (windowMs = 110) {
@@ -2296,13 +2333,13 @@ if (location.protocol === 'file:') {
   $('ssend').onclick = () => { location.href = HOME_ARCADE + '#bring=' + encodeURIComponent(JSON.stringify({ shelf: shelf.list(), look: LK.current })); };
 }
 
-// ---- camera + input: drag to spin around, pinch/wheel to zoom, tap to paint or tickle ----
+// ---- camera + input: drag to spin around, pinch/wheel/slider to zoom, tap to paint or tickle ----
 const cam = YS.Camera({ fov: 46 });
 const view = { yaw: 0.35, pitch: 0.32, dist: 7.2 };
 let lastDrag = -9;
 YS.Pointers(canvas, {
   drag(p, dx, dy, n) { if (n !== 1) return; view.yaw -= dx * 0.008; view.pitch = clamp(view.pitch + dy * 0.005, 0.05, 1.15); lastDrag = performance.now() / 1000; },
-  zoom(k) { view.dist = clamp(view.dist * k, 3.6, 14); },
+  zoomRange: [3.6, 14], zoom(k) { return view.dist = clamp(view.dist * k, 3.6, 14); },
   tap(p) {
     const hit = pickPart(p.x, p.y);
     if (UI.tab === 'paint' && hit) { paint(hit.kind, hit.leg); return; }
@@ -2323,6 +2360,10 @@ YS.loop(dt => {
   // backing the camera off when that space is a small slice of the screen, as on a phone held upright
   const H = canvas.clientHeight || 1, dock = $('dock');
   const dockH = H - dock.getBoundingClientRect().top + $('dockt').offsetHeight, topH = document.querySelector('.top').offsetHeight + 8;
+  // the zoom slider goes in that space too
+  const zTop = Math.round((topH + H - dockH) / 2) + 'px', zH = Math.round(Math.max(120, Math.min(250, H - dockH - topH - 16))) + 'px', rs = document.documentElement.style;
+  if (rs.getPropertyValue('--zoom-top') !== zTop) rs.setProperty('--zoom-top', zTop);
+  if (rs.getPropertyValue('--zoom-h') !== zH) rs.setProperty('--zoom-h', zH);
   const free = Math.max(0.2, (H - dockH - topH) / H), dist = view.dist * clamp(0.62 / free, 1, 1.8);
   const lift = (dockH - topH) / 2 / (H / 2) * dist * Math.tan(cam.fov / 2);
   const tgt = [0, WEB_C[1] + 0.75, 0], o = YS.orbit(tgt, view.yaw, view.pitch, dist);

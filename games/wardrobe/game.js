@@ -295,13 +295,13 @@ if (location.protocol === 'file:') {
   $('ssend').onclick = () => { location.href = HOME_ARCADE + '#bring=' + encodeURIComponent(JSON.stringify({ shelf: shelf.list(), look: LK.current })); };
 }
 
-// ---- camera + input: drag to spin around, pinch/wheel to zoom, tap to paint or tickle ----
+// ---- camera + input: drag to spin around, pinch/wheel/slider to zoom, tap to paint or tickle ----
 const cam = YS.Camera({ fov: 46 });
 const view = { yaw: 0.35, pitch: 0.32, dist: 7.2 };
 let lastDrag = -9;
 YS.Pointers(canvas, {
   drag(p, dx, dy, n) { if (n !== 1) return; view.yaw -= dx * 0.008; view.pitch = clamp(view.pitch + dy * 0.005, 0.05, 1.15); lastDrag = performance.now() / 1000; },
-  zoom(k) { view.dist = clamp(view.dist * k, 3.6, 14); },
+  zoomRange: [3.6, 14], zoom(k) { return view.dist = clamp(view.dist * k, 3.6, 14); },
   tap(p) {
     const hit = pickPart(p.x, p.y);
     if (UI.tab === 'paint' && hit) { paint(hit.kind, hit.leg); return; }
@@ -322,6 +322,10 @@ YS.loop(dt => {
   // backing the camera off when that space is a small slice of the screen, as on a phone held upright
   const H = canvas.clientHeight || 1, dock = $('dock');
   const dockH = H - dock.getBoundingClientRect().top + $('dockt').offsetHeight, topH = document.querySelector('.top').offsetHeight + 8;
+  // the zoom slider goes in that space too
+  const zTop = Math.round((topH + H - dockH) / 2) + 'px', zH = Math.round(Math.max(120, Math.min(250, H - dockH - topH - 16))) + 'px', rs = document.documentElement.style;
+  if (rs.getPropertyValue('--zoom-top') !== zTop) rs.setProperty('--zoom-top', zTop);
+  if (rs.getPropertyValue('--zoom-h') !== zH) rs.setProperty('--zoom-h', zH);
   const free = Math.max(0.2, (H - dockH - topH) / H), dist = view.dist * clamp(0.62 / free, 1, 1.8);
   const lift = (dockH - topH) / 2 / (H / 2) * dist * Math.tan(cam.fov / 2);
   const tgt = [0, WEB_C[1] + 0.75, 0], o = YS.orbit(tgt, view.yaw, view.pitch, dist);

@@ -291,7 +291,7 @@ function tapSpot(px, py) {
 }
 YS.Pointers(canvas, {
   drag(p, dx, dy, n) { if (n === 1) { orbit.yaw -= dx * 0.007; orbit.pitch = Math.max(0.15, Math.min(1.35, orbit.pitch + dy * 0.006)); } },
-  zoom(f) { orbit.dist = Math.max(7, Math.min(32, orbit.dist * f)); },
+  zoomRange: [7, 32], zoom(f) { return orbit.dist = Math.max(7, Math.min(32, orbit.dist * f)); },
   tap(p) {
     $('hint').classList.add('gone');
     // a spider under the finger? boop it

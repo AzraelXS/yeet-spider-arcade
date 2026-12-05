@@ -33,7 +33,7 @@ const orbit = { yaw: 0.6, pitch: 0.5, dist: 12, tgt: [0, 0.6, 0] };
 let marker = null;                                      // where the spider is heading
 YS.Pointers(canvas, {
   drag(p, dx, dy, n) { if (n === 1) { orbit.yaw -= dx * 0.007; orbit.pitch = Math.max(0.1, Math.min(1.4, orbit.pitch + dy * 0.006)); } },
-  zoom(f) { orbit.dist = Math.max(5, Math.min(30, orbit.dist * f)); },
+  zoomRange: [5, 30], zoom(f) { return orbit.dist = Math.max(5, Math.min(30, orbit.dist * f)); },
   tap(p) {                                              // tap -> point on the floor (y = 0) under the finger
     const d = cam.ray(p.x, p.y, canvas.clientWidth, canvas.clientHeight); if (d[1] > -0.01) return;
     const t = -cam.eye[1] / d[1], x = cam.eye[0] + d[0] * t, z = cam.eye[2] + d[2] * t;

@@ -125,7 +125,7 @@ YS.Pointers(canvas, {
     if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !ups.held) lookBy(dx * 0.006, dy * 0.006);
   },
   up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
-  zoom(f) { view.dist = clamp(view.dist * f, 2.5, 14); },
+  zoomRange: [2.5, 14], zoom(f) { return view.dist = clamp(view.dist * f, 2.5, 14); },
   tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
 });
 const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => { charge = -1; }); } };

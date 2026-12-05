@@ -1,12 +1,14 @@
 // YS engine · input: unified pointer handling (mouse, touch, pen) with pinch + wheel zoom
 // handlers: down(p) -> return true to claim the pointer · drag(p, dx, dy) · up(p) · zoom(factor) · tap(p)
+// zoomRange: [near, far] plus a zoom(factor) that returns the distance it settled on adds the touch zoom slider (YS.ZoomSlider)
 (function (YS) {
   YS.Pointers = function (el, h = {}) {
     const ptrs = new Map(); let pinch0 = 0;
+    const slider = h.zoom && h.zoomRange ? YS.ZoomSlider(h) : null;
     const pos = e => { const r = el.getBoundingClientRect(); return { id: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
     el.addEventListener('pointerdown', e => {
       el.setPointerCapture(e.pointerId);
-      const p = pos(e); p.x0 = p.x; p.y0 = p.y; p.t0 = p.t;
+      const p = pos(e); p.x0 = p.x; p.y0 = p.y; p.t0 = p.t; p.touch = e.pointerType === 'touch';
       ptrs.set(e.pointerId, p);
       p.claimed = h.down ? !!h.down(p, ptrs.size) : false;
       if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); }
@@ -16,18 +18,46 @@
       const n = pos(e), dx = n.x - p.x, dy = n.y - p.y; p.x = n.x; p.y = n.y; p.t = n.t;
       if (ptrs.size === 2 && pinch0 && h.zoom && ![...ptrs.values()].some(q => q.claimed)) {
         const [a, b] = [...ptrs.values()], d = Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
-        h.zoom(pinch0 / d); pinch0 = d;
+        h.zoom(pinch0 / d); pinch0 = d; if (slider) slider.show();
       } else if (h.drag) h.drag(p, dx, dy, ptrs.size);
     });
     const end = e => {
       const p = ptrs.get(e.pointerId); if (!p) return;
       ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
-      if (h.tap && !p.claimed && Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350) h.tap(p);
+      const tapped = Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350;
+      // a quick tap by the left edge on a touch screen calls up the zoom slider instead of tapping the game
+      if (slider && p.touch && tapped && p.x0 < slider.reach()) slider.show();
+      else if (h.tap && !p.claimed && tapped) h.tap(p);
       if (h.up) h.up(p);
     };
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', e => { e.preventDefault(); if (h.zoom) h.zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
     return { count: () => ptrs.size };
+  };
+  // the touch zoom slider: a vertical +/- track on the left edge, out of sight until a tap by that edge (or a pinch)
+  // calls it up, and fading away again after a few idle seconds. Top is near, bottom is far, on a log scale.
+  // Pages can place it with the CSS variables --zoom-top (its centre) and --zoom-h on the root.
+  YS.ZoomSlider = function (h) {
+    const [lo, hi] = h.zoomRange, span = Math.log(hi / lo), IDLE = 2600;
+    const box = document.createElement('div'); box.className = 'zoomer';
+    box.innerHTML = '<button class="zin" aria-label="Zoom in">+</button><div class="ztrack" role="slider" aria-label="Zoom"><i></i></div><button class="zout" aria-label="Zoom out">\u2212</button>';
+    document.body.append(box);
+    const track = box.querySelector('.ztrack'), thumb = track.firstChild;
+    let cur = null, hideT = 0, held = null;
+    const read = () => { const v = h.zoom(1); if (typeof v === 'number') cur = v; };
+    const draw = () => { if (cur !== null) thumb.style.setProperty('--t', Math.min(1, Math.max(0, Math.log(cur / lo) / span))); };
+    const goTo = d => { if (cur === null) return; const v = h.zoom(d / cur); cur = typeof v === 'number' ? v : d; draw(); };
+    const wake = () => { clearTimeout(hideT); if (held === null) hideT = setTimeout(() => box.classList.remove('on'), IDLE); };
+    const show = () => { read(); draw(); box.classList.add('on'); wake(); };
+    const fromY = y => { const r = track.getBoundingClientRect(), t = Math.min(1, Math.max(0, (y - r.top - 14) / Math.max(1, r.height - 28))); goTo(lo * Math.exp(t * span)); };
+    track.addEventListener('pointerdown', e => { e.preventDefault(); track.setPointerCapture(e.pointerId); held = e.pointerId; read(); fromY(e.clientY); clearTimeout(hideT); });
+    track.addEventListener('pointermove', e => { if (held === e.pointerId) fromY(e.clientY); });
+    const let_go = e => { if (held === e.pointerId) { held = null; wake(); } };
+    track.addEventListener('pointerup', let_go); track.addEventListener('pointercancel', let_go);
+    const step = k => e => { e.preventDefault(); read(); if (cur !== null) goTo(cur * k); wake(); };
+    box.querySelector('.zin').addEventListener('click', step(0.8));
+    box.querySelector('.zout').addEventListener('click', step(1.25));
+    return { show, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
   };
   // velocity of a dragged point from a short history (for flicks / throws)
   YS.FlickTracker = function (windowMs = 110) {

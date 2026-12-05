@@ -93,7 +93,7 @@ YS.Pointers(canvas, {
     else if (!G.grab && n === 1) { view.yaw = clamp(view.yaw - dx * 0.006, -0.9, 0.9); view.pitch = clamp(view.pitch + dy * 0.005, 0.12, 1.1); }
   },
   up(p) { if (G.grab && G.grab.id === p.id) { const f = G.grab.f; if (f.prop.holding()) { world.release(mul(flick.velocity(25), 1)); f.state = 'free'; f.t = 0; } G.grab = null; } },
-  zoom(k) { view.dist = clamp(view.dist * k, 7, 26); },
+  zoomRange: [7, 26], zoom(k) { return view.dist = clamp(view.dist * k, 7, 26); },
 });
 canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !G.grab) { const r = canvas.getBoundingClientRect(); G.hover = rampPoint(e.clientX - r.left, e.clientY - r.top); } });
 canvas.addEventListener('pointerleave', () => { G.hover = null; });
