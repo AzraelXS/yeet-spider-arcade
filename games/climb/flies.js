@@ -1,6 +1,8 @@
 // climb · flies: robot flies to hunt. They buzz between open spots, land on any surface (walls and ceilings too),
 // take off when the spider rushes them, and stick fast in web strands. Painted in the wardrobe's shiny finishes.
 //   state: 'fly' | 'land' | 'stuck' | 'eaten' | 'gone'
+// Playing together, one page (the host) runs them with update() and sends snap() to the others, which show them with
+// follow() + mirror() and tell the host what they catch (claim()). A page that becomes host carries on with adopt().
 (function (YS) {
   const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp } = YS.math;
   const F = YS.FLIES = {
@@ -36,19 +38,24 @@
     const strandAt = p => { for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); if (len(sub(p, add(s.a, mul(ab, t)))) < 0.3) return s; } return null; };
     const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3); fl.goal = openSpot(); fl.alarm = -1; };
 
-    // spider: {p, speed, air (bool), sneak (bool), mouth}. Returns what happened: [{type: 'eat', fly}]
+    const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 3 ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 ? F.SPOOK_SNEAK : F.SPOOK_WALK;
+    const eatenBy = (fl, spiders) => { const s = spiders.find(s => s.id === fl.by); if (s) fl.p = s.mouth; };
+    // spiders: [{id, p, speed, air (bool), sneak (bool), mouth, remote}], this page's own spider first. Every spider
+    // spooks them; only this page's spider catches here (the others claim theirs). Returns [{type: 'eat', fly}]
     const ev = [];
-    function update(dt, spider, t) {
+    function update(dt, spiders, t) {
       ev.length = 0;
+      const me = spiders[0];
       for (const fl of list) {
-        if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, spider.p); continue; }
-        if (fl.state === 'eaten') { fl.p = spider.mouth; fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
-        const toS = sub(fl.p, spider.p), d = len(toS);
-        if (d < F.CATCH) { fl.state = 'eaten'; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
+        if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
+        if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
+        if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); continue; }
-        // does it notice the spider? a rush is seen from further away than a sneak
-        const reach = spider.air ? F.SPOOK_AIR : spider.speed > 3 ? F.SPOOK_RUN : spider.sneak || spider.speed < 0.3 ? F.SPOOK_SNEAK : F.SPOOK_WALK;
-        if (d < reach && fl.alarm < 0) fl.alarm = F.REACT;
+        // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
+        let spider = me, worst = -Infinity;
+        for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        const toS = sub(fl.p, spider.p);
+        if (worst > 0 && fl.alarm < 0) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), F.FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
         if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0) takeOff(fl); continue; }
         // flying: head for the goal with a wobble, keep off surfaces unless landing
@@ -92,6 +99,57 @@
       return out;
     }
     const alive = () => list.filter(f => f.state === 'fly' || f.state === 'land' || f.state === 'stuck');
-    return { list, update, parts, alive, spawn };
+
+    // ---- playing together ----
+    const STATES = ['fly', 'land', 'stuck', 'eaten', 'gone'], r2 = x => Math.round(x * 100) / 100, v2 = v => v.map(r2);
+    // the host's flies, small enough to send ten times a second
+    const snap = () => list.map(fl => [STATES.indexOf(fl.state), v2(fl.p), fl.state === 'fly' ? v2(fl.v) : [0, 0, 0], v2(fl.fwd), v2(fl.up), fl.paint, r2(fl.seed), fl.gold ? 1 : 0, fl.by == null ? null : fl.by]);
+    // from the host: where each fly is headed (mirror() glides there). A fly this page has just caught stays caught
+    // here for a moment, until the host has heard about it
+    function follow(rows) {
+      if (!Array.isArray(rows)) return;
+      rows.forEach((r, i) => {
+        const fl = list[i]; if (!fl || !Array.isArray(r) || !STATES[r[0]]) return;
+        if (fl.hold > 0 && r[0] < 3) return;
+        const ok = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+        if (![r[1], r[2], r[3], r[4]].every(ok)) return;
+        const was = fl.state;
+        fl.state = STATES[r[0]]; fl.to = r[1]; fl.v = r[2]; fl.fwd = r[3]; fl.up = r[4];
+        if (typeof r[5] === 'string') fl.paint = r[5];
+        fl.seed = +r[6] || 0; fl.gold = !!r[7]; fl.by = r[8];
+        if (fl.state === 'eaten' && was !== 'eaten') fl.timer = 0.9;
+        if (was === 'gone' || len(sub(fl.p, fl.to)) > 6) fl.p = fl.to.slice();
+      });
+    }
+    // not the host: glide toward what the host said, and catch flies this page's spider reaches (send the claims)
+    function mirror(dt, me) {
+      ev.length = 0;
+      for (const [i, fl] of list.entries()) {
+        fl.hold = Math.max(0, (fl.hold || 0) - dt);
+        if (fl.state === 'gone') continue;
+        if (fl.state === 'eaten') { if (fl.by === me.id) fl.p = me.mouth; else if (fl.to) fl.p = lerp(fl.p, fl.to, damp(14, dt)); fl.timer = Math.max(0.2, (fl.timer || 0.9) - dt); continue; }
+        if (fl.to) { fl.to = add(fl.to, mul(fl.v, dt)); fl.p = lerp(add(fl.p, mul(fl.v, dt)), fl.to, damp(8, dt)); }
+        if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; fl.hold = 1.5; ev.push({ type: 'eat', fly: fl, i }); }
+      }
+      return ev;
+    }
+    // the host hears another page caught fly i near p: theirs, unless it is gone already or nowhere near
+    function claim(i, p, by) {
+      const fl = list[i];
+      if (!fl || !(fl.state === 'fly' || fl.state === 'land' || fl.state === 'stuck') || len(sub(fl.p, p)) > 2.5) return false;
+      fl.state = 'eaten'; fl.by = by; fl.timer = 0.9; fl.spot = null;
+      return true;
+    }
+    // this page has just become the host: carry on from what the old host last said
+    function adopt() {
+      for (const fl of list) {
+        if (fl.to) fl.p = fl.to; fl.alarm = -1; fl.flee = 0; fl.spot = null; fl.hold = 0;
+        if (fl.state === 'fly') fl.goal = openSpot();
+        else if (fl.state === 'land') fl.timer = 3 + rnd() * 6;
+        else if (fl.state === 'stuck') { fl.strand = strandAt(fl.p); if (!fl.strand) takeOff(fl); }
+        else { fl.state = 'gone'; fl.timer = F.RESPAWN / 2; }
+      }
+    }
+    return { list, update, parts, alive, spawn, snap, follow, mirror, claim, adopt };
   };
 })(globalThis.YS = globalThis.YS || {});

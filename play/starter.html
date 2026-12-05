@@ -1761,9 +1761,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // ---- webs in the outfit's colour (rainbow = concentric bands drifting outward) ----
   // the outfit's web colour at `phase` (0..1 across a web, or along a thread): null for the factory web.
   // Rainbow and cotton candy drift with time and glow a little brighter. Used by YS.Web below and by any game that
-  // spins its own silk (the fly hunt's strands and safety line).
-  look.webColour = (phase = 0, t = now()) => {
-    const v = look.current.web; if (!v) return null;
+  // spins its own silk (the fly hunt's strands and safety line). `v` is another web colour to use (another player's).
+  look.webColour = (phase = 0, t = now(), v = look.current.web) => {
+    if (!v) return null;
     const fancy = v === 'rainbow' || v === 'candy';
     return { c: v === 'rainbow' ? hsv(phase * 0.85 - t * 0.12, 0.85, 1) : v === 'candy' ? candy(phase - t * 0.12) : hex(v), e: fancy ? 0.5 : null, fancy };
   };

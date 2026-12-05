@@ -74,10 +74,12 @@
       "scripts": [
         "@arcade-link",
         "@fly",
+        "@net",
         "sdf.js",
         "kitchen.js",
         "climber.js",
         "flies.js",
+        "together.js",
         "game.js"
       ]
     }

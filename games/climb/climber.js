@@ -43,12 +43,21 @@
       e = sdf.smooth(p);
       return { p, n: e.n, off: Math.abs(e.d - T.RIDE) };
     }
+    const plant = () => { const F = frame(); legs.forEach((g, l) => { const s2 = sdf.onSurface(toWorld(F, rest[g.foot]), FOOT); feet[l] = { p: s2.p, n: s2.n, from: null, t: 1 }; }); };
     C.place = (p, f = [0, 0, 1]) => {
       const s = settle(p);
       C.p = s.p; C.n = C.up = s.n; C.f = norm(flat(f, s.n)); C.v = [0, 0, 0]; C.state = 'stick'; C.airT = 0; C.land = null; C.hit = C.squash = 0;
       C.line = null;
-      const F = frame();
-      legs.forEach((g, l) => { const s2 = sdf.onSurface(toWorld(F, rest[g.foot]), FOOT); feet[l] = { p: s2.p, n: s2.n, from: null, t: 1 }; });
+      plant();
+    };
+    // ---- playing together (together.js): what another page needs to show this spider, and showing one from there ----
+    C.snap = () => ({ p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
+    // another player's spider: the body comes from the network, the legs step for themselves here
+    C.puppet = (o, dt) => {
+      const far = len(sub(o.p, C.p)) > 3;
+      C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
+      if (far) plant();
+      stepFeet(dt);
     };
 
     // ---- the safety line: anchor, then any corners it is bent around, then the spider ----
@@ -71,10 +80,17 @@
       if (!C.line) { C.line = { pts: [at], taut: false, L: T.LINE }; return 'anchor'; }
       const q = [...C.line.pts, at];
       C.line = null;
-      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4) sdf.strands.push({ type: 'cap', a: q[i - 1], b: q[i], r: 0.05 });
-      while (sdf.strands.length > T.STRANDS) sdf.strands.shift();
+      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4) {
+        const s = { type: 'cap', a: q[i - 1], b: q[i], r: 0.05, id: Math.random().toString(36).slice(2, 10), web: YS.look.current.web, mine: true };
+        sdf.strands.push(s); if (C.onWeb) C.onWeb('add', s);
+      }
+      const mine = sdf.strands.filter(s => s.mine);
+      while (mine.length > T.STRANDS) unweb(mine.shift());
       return 'strand';
     };
+    // strands are this spider's (mine: true) or, playing together, someone else's; any of them can be walked on and snipped
+    function unweb(s) { const i = sdf.strands.indexOf(s); if (i >= 0) { sdf.strands.splice(i, 1); if (C.onWeb) C.onWeb('remove', s); } }
+    C.clearWebs = () => { for (const s of sdf.strands.filter(s => s.mine)) unweb(s); };
     C.cut = () => { const had = !!C.line; C.line = null; return had; };
     // the placed strand closest to the spider, if one is within reach
     C.nearStrand = () => {
@@ -86,7 +102,7 @@
     C.snip = () => {
       if (C.line) { const hung = C.hanging(); C.line = null; if (hung) C.leap(C.v); return 'line'; }
       const s = C.nearStrand(); if (!s) return null;
-      sdf.strands.splice(sdf.strands.indexOf(s), 1);
+      unweb(s);
       return 'strand';
     };
 
@@ -218,6 +234,7 @@
       return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
     }
     C.drawFrame = drawFrame;
+    C.mouth = () => { const F = drawFrame(), M = YS.spiderShape.MOUTH; return add(F.o, add(mul(F.z, M[2] * SIZE), mul(F.y, M[1] * SIZE))); };
     // where the line meets the spider, as points after the line's last fixed point: it leaves from the spinnerets at
     // the tip of the abdomen; hanging, the front feet hold it above the head (hand over hand) and the dragline runs
     // from there down under the belly to the spinnerets

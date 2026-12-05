@@ -5,6 +5,10 @@ const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN;
 const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
 const flies = YS.Flies(sdf);
+// playing together, when served by the home server (together.js). Each spider starts in its own spot along the
+// counter; one still waiting at the start when the others are found moves over to it
+const startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * Math.ceil(n / 2), 0, 0]);
+const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < 1) sp.place(startAt(n)); });
 let caught = 0, eatT = 0;
 
 const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
@@ -46,7 +50,8 @@ const glue = () => {
   if (r) YS.ui.toast({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
 };
 const cutLine = () => { const r = sp.snip(); if (r) YS.ui.toast(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); };
-const reset = () => { sp.place(KIT.start); sdf.strands.length = 0; for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
+// playing together, a reset only takes back this spider's strands and leaves the shared flies be
+const reset = () => { sp.place(startAt(crew.crew().length)); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -123,6 +128,8 @@ function hud() {
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
   $('freed').hidden = !locked();
+  const others = crew.crew();
+  YS.ui.text('crew', others.length ? 'Hunting with ' + others.join(', ') : '');
 }
 
 // ---- drawing helpers ----
@@ -130,7 +137,7 @@ function disc(p, n, r, c, alpha, e = 1) {
   const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);
   g.draw(g.M.ring, model(mul(x, r), mul(n, 0.01), mul(z, r), add(p, mul(n, 0.03))), c, { alpha, e });
 }
-function shadows() { // the engine's shadows only know the floor; these sit on whatever the spider is on
+function shadows(sp) { // the engine's shadows only know the floor; these sit on whatever the spider is on
   const dark = [0.02, 0.03, 0.05], s = sdf.onSurface(sp.p), h = len(sub(sp.p, s.p)), Z = T.SIZE;
   const flatness = r => { const x = norm(cross(Math.abs(s.n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], s.n)), z = cross(x, s.n); let m = 0; for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, Math.abs(sdf.exact(add(s.p, add(mul(x, a), mul(z, b)))).d)); return m; };
   if (h < 5) { const a = 0.34 * (1 - h / 5) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
@@ -138,14 +145,28 @@ function shadows() { // the engine's shadows only know the floor; these sit on w
 }
 // silk in the outfit's web colour (the wardrobe's web, the feeder's glow jelly); the factory web is glow-jelly cyan.
 // Rainbow and cotton candy are cut into short pieces so their colour bands drift along each thread.
-function silk(a, b, r, glow) {
-  const d = len(sub(b, a)), wc = YS.look.webColour(0), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 0.6))) : 1;
+// web: the colour of whoever spun it (a strand's .web, another player's outfit); this player's by default
+function silk(a, b, r, glow, web = YS.look.current.web) {
+  const d = len(sub(b, a)), wc = YS.look.webColour(0, undefined, web), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 0.6))) : 1;
   for (let i = 0; i < n; i++) {
-    const c = n > 1 ? YS.look.webColour((i + 0.5) * 0.6 / 6) : wc;
+    const c = n > 1 ? YS.look.webColour((i + 0.5) * 0.6 / 6, undefined, web) : wc;
     g.draw(g.M.hex, seg(lerp(a, b, i / n), lerp(a, b, (i + 1) / n), r), c ? c.c : P.eye, { e: c && c.e != null ? c.e : glow });
   }
 }
 let world_t = 0, onTarget = false, sneaking = false, ghost = 1;
+// the light comes from above: keep an upside-down spider readable
+function lit(parts, c) {
+  const under = clamp(-c.up[1], 0, 1) * 0.35;
+  if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
+  return parts;
+}
+// a spider's safety line, from the glue blob to its spinnerets
+function lineOf(c, web = YS.look.current.web) {
+  if (!c.line) return;
+  const q = [...c.line.pts, ...c.lineEnd()];
+  for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03, 0.6, web);
+  const a = YS.look.webColour(0, undefined, web); g.draw(g.M.ico0, ball(q[0], 0.14), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
+}
 
 // see-through spider: a first pass writes only its depth, then its front surface is blended over the room,
 // so it fades as one shape instead of showing its legs and insides through itself
@@ -218,8 +239,8 @@ YS.loop(dt => {
   pollPad(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
   sp.step(dt, inp);
-  const Fr = sp.drawFrame(), M = YS.spiderShape.MOUTH, mouth = add(Fr.o, add(mul(Fr.z, M[2] * T.SIZE), mul(Fr.y, M[1] * T.SIZE)));
-  for (const e of flies.update(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth }, world_t)) {
+  crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught });
+  for (const e of crew.hunt(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth: sp.mouth() }, world_t)) {
     caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
   }
@@ -228,19 +249,19 @@ YS.loop(dt => {
   if (sp.hit > 20) { cam.shake(0.25, 0.6); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
   sp.hit = 0;
   moveCamera(dt);
-  const parts = YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 });
-  const under = clamp(-sp.up[1], 0, 1) * 0.35; // the light comes from above: keep an upside-down spider readable
-  if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
+  const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 }), sp);
   g.begin(cam);
   g.drawAll(scenery);
-  for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5);
-  if (sp.line) {
-    const q = [...sp.line.pts, ...sp.lineEnd()];
-    for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03, 0.6);
-    const a = YS.look.webColour(0); g.draw(g.M.ico0, ball(q[0], 0.14), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
+  for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5, s.web);
+  lineOf(sp);
+  // the others playing (together.js): dressed in their own outfits, trailing their own silk
+  const crewSp = crew.others();
+  for (const o of crewSp) {
+    g.drawAll(lit(YS.spiderParts(g, o.c.rig, o.c.pose(), { look: o.look, squint: o.squint ? 0.4 : 0, fang: o.eat > 0 ? 0.5 + 0.5 * Math.sin(o.eat * 30) : 0 }), o.c));
+    lineOf(o.c, o.look.web);
   }
   g.drawAll(flies.parts(g, world_t));
-  g.blended(shadows);
+  g.blended(() => { shadows(sp); for (const o of crewSp) shadows(o.c); });
   if (charge >= 0) {
     const a = sp.predict(sp.p, sp.leapV(viewFwd(), power()));
     onTarget = flies.alive().some(fl => a.pts.some(p => len(sub(p, fl.p)) < YS.FLIES.CATCH));
@@ -253,9 +274,10 @@ YS.loop(dt => {
   ghost += (want - ghost) * damp(10, dt);
   drawSpider(parts, ghost);
   pointer();
+  crew.label(cam, canvas.clientWidth, canvas.clientHeight);
   sfx.buzz(flies, cam);
   hud();
 });
 if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line.';
-YS.climbGame = { ghost: () => ghost, pad, sp, sdf, view, cam, keys, reset, flies, caught: () => caught };
+YS.climbGame = { ghost: () => ghost, pad, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
 }

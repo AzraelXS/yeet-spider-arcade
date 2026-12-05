@@ -11,14 +11,17 @@ How it fits together:
   - The front page asks "Who's playing?" (games/wardrobe/players.js). Picking a player sets the ys_player cookie.
   - Every page this serves gets that player's saved data put into it (window.YS_SERVER), so the games
     start up with it without waiting; engine/store.js sends changes back to POST /api/data.
+  - Playing together (engine/net.js): a game that plays together opens a WebSocket to /api/live?game=<name>.
+    Everyone in that game on this server shares one room. The server passes each spider's moves to the others
+    and keeps the room's web strands for whoever joins later; one player's page, the host, runs the flies.
 
 Made for a home network: there are no passwords, and anyone who can reach it can pick any player.
 Don't forward it to the internet as it is.
 """
-import argparse, json, os, re, sqlite3, sys, time
+import argparse, base64, hashlib, json, math, os, queue, re, socket, sqlite3, struct, sys, threading, time
 from http import cookies
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, unquote
+from urllib.parse import urlsplit, unquote, parse_qs
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PLAY = os.path.join(ROOT, 'play')
@@ -30,6 +33,12 @@ MAX_KEYS = 64
 MAX_PLAYERS = 24
 NAME_MAX = 20
 BESTS = ('ys-crossing-best', 'ys-golf-best', 'ys-climb-best', 'ys-lab-best')  # shown in the picker (see engine/store.js)
+LIVE_GAMES = ('climb',)     # games that play together
+LIVE_MAX = 8                # spiders in one room
+LIVE_MSG = 64 * 1024        # biggest message a page may send
+LIVE_STRANDS = 240          # web strands a room keeps
+LIVE_IDLE = 75              # seconds of silence before a page counts as gone (pages ping every 10)
+LIVE_RELAY = ('s', 'flies', 'eat')  # passed on as they are, marked with who sent them
 
 
 class DB:
@@ -117,6 +126,207 @@ class Conn:
             self.c.close()
 
 
+# ---- playing together: a tiny WebSocket (RFC 6455, text frames only) and one room per game ----
+WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+
+
+class Closed(Exception):
+    pass
+
+
+class Ws:
+    """One page's connection. Reading happens on the handler's thread; writing on a thread of its own, through a
+    queue, so a slow tablet never holds up the others."""
+    def __init__(self, sock, rfile):
+        self.sock, self.rfile, self.q, self.open = sock, rfile, queue.Queue(), True
+        threading.Thread(target=self._writer, daemon=True).start()
+
+    def send(self, obj):
+        if not self.open:
+            return
+        if self.q.qsize() > 400:  # it isn't keeping up: let it go (it reconnects)
+            return self.close()
+        data = json.dumps(obj, separators=(',', ':')).encode()
+        n = len(data)
+        head = bytes([0x81, n]) if n < 126 else bytes([0x81, 126]) + struct.pack('>H', n) if n < 65536 else bytes([0x81, 127]) + struct.pack('>Q', n)
+        self.q.put(head + data)
+
+    def close(self):
+        if self.open:
+            self.open = False
+            self.q.put(None)
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def _writer(self):
+        while True:
+            b = self.q.get()
+            if b is None:
+                return
+            try:
+                self.sock.sendall(b)
+            except OSError:
+                return self.close()
+
+    def _read(self, n):
+        b = self.rfile.read(n)
+        if len(b) < n:
+            raise Closed
+        return b
+
+    def recv(self):
+        """The next text message, or None when the page has gone."""
+        buf = b''
+        try:
+            while True:
+                h = self._read(2)
+                fin, op, n = h[0] & 0x80, h[0] & 0x0f, h[1] & 0x7f
+                if not h[1] & 0x80:  # pages always mask what they send
+                    return None
+                if n == 126:
+                    n = struct.unpack('>H', self._read(2))[0]
+                elif n == 127:
+                    n = struct.unpack('>Q', self._read(8))[0]
+                if len(buf) + n > LIVE_MSG:
+                    return None
+                mask = self._read(4)
+                data = self._read(n)
+                if n:
+                    data = (int.from_bytes(data, 'big') ^ int.from_bytes((mask * (n // 4 + 1))[:n], 'big')).to_bytes(n, 'big')
+                if op == 8:     # close
+                    return None
+                if op == 9:     # ping
+                    self.q.put(bytes([0x8a, len(data)]) + data if len(data) < 126 else b'')
+                    continue
+                if op == 10:    # pong
+                    continue
+                buf += data
+                if fin:
+                    return buf.decode('utf-8', 'replace')
+        except (Closed, OSError, ValueError):
+            return None
+
+
+def finite(v, n):
+    return isinstance(v, list) and len(v) == n and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and abs(x) < 1e4 for x in v)
+
+
+def clean_strand(s):
+    """A web strand as the fly hunt makes them: {id, a, b, r, web}, or None."""
+    if not isinstance(s, dict) or not isinstance(s.get('id'), str) or not 0 < len(s['id']) <= 40:
+        return None
+    if not finite(s.get('a'), 3) or not finite(s.get('b'), 3) or not finite([s.get('r', 0)], 1) or not 0 < s['r'] <= 1:
+        return None
+    web = s.get('web')
+    if web is not None and not (isinstance(web, str) and len(web) <= 40):
+        return None
+    return {'id': s['id'], 'a': s['a'], 'b': s['b'], 'r': s['r'], 'web': web}
+
+
+class Live:
+    """The rooms. Everyone who opens the same game is in the same room; the host is the earliest one still looking
+    at their page (a page in the background stops running, and the host's page runs the flies)."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.rooms = {}
+        self.next = 1
+
+    def _host(self, room):
+        ps = sorted(room['peers'].values(), key=lambda p: p['id'])
+        here = [p for p in ps if not p['away']]
+        return (here or ps)[0]['id'] if ps else None
+
+    def _tell(self, room, msg, but=None):
+        for p in room['peers'].values():
+            if p['id'] != but:
+                p['ws'].send(msg)
+
+    def _rehost(self, room):
+        h = self._host(room)
+        if h != room['host']:
+            room['host'] = h
+            return True
+        return False
+
+    def run(self, game, player, ws):
+        first = ws.recv()
+        try:
+            hi = json.loads(first) if first else None
+        except ValueError:
+            hi = None
+        if not isinstance(hi, dict) or hi.get('t') != 'hi':
+            return
+        with self.lock:
+            room = self.rooms.setdefault(game, {'peers': {}, 'strands': {}, 'host': None})
+            if len(room['peers']) >= LIVE_MAX:
+                ws.send({'t': 'full'})
+                return
+            me = {'id': self.next, 'name': player['name'] if player else 'Guest', 'player': player['id'] if player else None,
+                  'look': hi.get('look') if isinstance(hi.get('look'), dict) else None, 'away': bool(hi.get('away')), 'ws': ws}
+            self.next += 1
+            room['peers'][me['id']] = me
+            self._rehost(room)
+            pub = lambda p: {'id': p['id'], 'name': p['name'], 'player': p['player'], 'look': p['look']}
+            ws.send({'t': 'welcome', 'you': me['id'], 'host': room['host'], 'peers': [pub(p) for p in room['peers'].values() if p is not me],
+                     'strands': list(room['strands'].values())})
+            self._tell(room, {'t': 'join', **pub(me), 'host': room['host']}, but=me['id'])
+        try:
+            while True:
+                raw = ws.recv()
+                if raw is None:
+                    return
+                try:
+                    m = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(m, dict):
+                    continue
+                t = m.get('t')
+                with self.lock:
+                    if t in LIVE_RELAY:
+                        m['from'] = me['id']
+                        to = m.get('to')
+                        if to is not None:
+                            p = room['peers'].get(to)
+                            if p:
+                                p['ws'].send(m)
+                        else:
+                            self._tell(room, m, but=me['id'])
+                    elif t == 'web+':
+                        s = clean_strand(m.get('s'))
+                        if s:
+                            st = room['strands']
+                            st.pop(s['id'], None)
+                            st[s['id']] = s
+                            while len(st) > LIVE_STRANDS:
+                                st.pop(next(iter(st)))
+                            self._tell(room, {'t': 'web+', 's': s, 'from': me['id']}, but=me['id'])
+                    elif t == 'web-':
+                        ids = [i for i in m.get('ids', ()) if isinstance(i, str)][:64] if isinstance(m.get('ids'), list) else []
+                        for i in ids:
+                            room['strands'].pop(i, None)
+                        if ids:
+                            self._tell(room, {'t': 'web-', 'ids': ids, 'from': me['id']}, but=me['id'])
+                    elif t == 'away':
+                        me['away'] = bool(m.get('v'))
+                        if self._rehost(room):
+                            self._tell(room, {'t': 'host', 'host': room['host']})
+                    # 'ping' and anything else: nothing to do (it just kept the connection alive)
+        finally:
+            with self.lock:
+                room['peers'].pop(me['id'], None)
+                if not room['peers']:
+                    self.rooms.pop(game, None)  # everyone left: the next game starts with a clean kitchen
+                else:
+                    self._rehost(room)
+                    self._tell(room, {'t': 'leave', 'id': me['id'], 'host': room['host']})
+
+
+LIVE = Live()
+
+
 def clean_name(v):
     if not isinstance(v, str):
         return None
@@ -193,6 +403,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         if path == '/api/players':
             return self.send(200, {'players': self.db.players(), 'current': self.player_id()})
+        if path == '/api/live':
+            return self.live()
         if path.startswith('/api/'):
             return self.fail(404, 'no such thing')
         if path == '/':
@@ -213,6 +425,29 @@ class Handler(SimpleHTTPRequestHandler):
         tag = '<script>window.YS_SERVER=' + json.dumps(boot).replace('<', '\\u003c') + ';</script>\n'
         html = html.replace('<head>\n', '<head>\n' + tag, 1)
         self.send(200, html.encode('utf-8'), 'text/html; charset=utf-8')
+
+    def live(self):
+        game = (parse_qs(urlsplit(self.path).query).get('game') or [''])[0]
+        key = self.headers.get('Sec-WebSocket-Key', '')
+        if game not in LIVE_GAMES or self.headers.get('Upgrade', '').lower() != 'websocket' or not key:
+            return self.fail(400, 'expected a WebSocket for a game that plays together')
+        # only pages from this server (another site open in the same browser can't join in)
+        origin = self.headers.get('Origin')
+        if origin and urlsplit(origin).netloc != self.headers.get('Host'):
+            return self.fail(403, 'not from here')
+        accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+        self.wfile.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                          f'Sec-WebSocket-Accept: {accept}\r\n\r\n').encode())
+        self.close_connection = True
+        self.request.settimeout(LIVE_IDLE)
+        ws = Ws(self.request, self.rfile)
+        player = self.db.player(self.player_id())
+        self.log_message('live %s: %s joined', game, player['name'] if player else 'a guest')
+        try:
+            LIVE.run(game, player, ws)
+        finally:
+            ws.close()
+            self.log_message('live %s: %s left', game, player['name'] if player else 'a guest')
 
     def list_directory(self, path):
         self.send(404, b'Not found', 'text/plain; charset=utf-8')

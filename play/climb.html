@@ -45,6 +45,12 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 @media (pointer:coarse){button kbd{display:none}}
 #ptr{position:fixed;left:0;top:0;width:40px;height:40px;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,60,40,.9) 0 5px,transparent 6px);filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
 #ptr::after{content:'';position:absolute;right:0;top:12px;border:8px solid transparent;border-left:14px solid #ff4a32}
+#crew{font-size:13px;color:var(--dim);text-shadow:0 1px 6px rgba(0,0,0,.8)}#crew:empty{display:none}
+/* name tags over the other players' spiders (together.js) */
+#tags{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;left:0;top:0;font-size:14px;font-weight:700;color:var(--ink);background:var(--panel);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:2px 8px;white-space:nowrap;transition:opacity .2s}
+.tag span{font-weight:500;color:var(--acc)}
+.tag.behind{opacity:.5}
 #freed{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:13px;color:var(--dim);background:var(--panel);padding:6px 12px;border-radius:9px;pointer-events:none}
 
 #ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
@@ -54,11 +60,12 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 <body>
 <canvas id="c" aria-label="3D kitchen a robot spider can climb all over, hunting robot flies"></canvas>
 <div class="top">
-  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div></div>
+  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
 <div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
+<div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
 <div id="toast"></div>
 <div class="dock"><div class="row">
@@ -1773,9 +1780,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // ---- webs in the outfit's colour (rainbow = concentric bands drifting outward) ----
   // the outfit's web colour at `phase` (0..1 across a web, or along a thread): null for the factory web.
   // Rainbow and cotton candy drift with time and glow a little brighter. Used by YS.Web below and by any game that
-  // spins its own silk (the fly hunt's strands and safety line).
-  look.webColour = (phase = 0, t = now()) => {
-    const v = look.current.web; if (!v) return null;
+  // spins its own silk (the fly hunt's strands and safety line). `v` is another web colour to use (another player's).
+  look.webColour = (phase = 0, t = now(), v = look.current.web) => {
+    if (!v) return null;
     const fancy = v === 'rainbow' || v === 'candy';
     return { c: v === 'rainbow' ? hsv(phase * 0.85 - t * 0.12, 0.85, 1) : v === 'candy' ? candy(phase - t * 0.12) : hex(v), e: fancy ? 0.5 : null, fancy };
   };
@@ -1824,6 +1831,56 @@ gl_FragColor=vec4(col,uAlpha);}`;
       out.push([g.M.box, inFrame({ o: add(hinge, mul(x, side * 0.16 * s)), x, y, z: f.z }, [0.32 * s, 0.02 * s, 0.14 * s], [0, 0, 0]), wing, o.wingO || { e: 0.3 }]);
     }
     return out;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · net: playing together on the home server (server.py, /api/live). Everyone who opens the same game on
+// the server is in one room. Only when served with players (YS.store.server); opened from disk it returns null and
+// the game plays alone as before.
+//   const net = YS.Net('climb', { look: () => YS.look.current, welcome(m), join(peer), leave(peer), host(isMe), lost(), message(m, peer) });
+//   net.send({ t: 's', ... })   to everyone else ('to: id' for one); the server marks it with `from`
+//   net.id, net.host, net.peers (Map id -> {id, name, player, look}), net.open, net.isHost()
+// It reconnects by itself. While it is not connected this page counts as its own host.
+(function (YS) {
+  YS.Net = function (game, on = {}) {
+    if (!YS.store.server || !globalThis.WebSocket) return null;
+    const N = { id: null, host: null, peers: new Map(), open: false };
+    N.isHost = () => !N.open || N.host === N.id;
+    let ws = null, retry = 1;
+    const call = (k, ...a) => { try { if (on[k]) on[k](...a); } catch (e) { console.error(e); } };
+    function connect() {
+      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live?game=${encodeURIComponent(game)}`);
+      ws.onopen = () => { retry = 1; ws.send(JSON.stringify({ t: 'hi', look: on.look ? on.look() : null, away: document.hidden })); };
+      ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } if (m && typeof m === 'object') handle(m); };
+      ws.onclose = () => {
+        const was = N.open, host = N.isHost();
+        N.open = false; N.id = null; N.peers.clear();
+        if (was) { call('lost'); if (!host) call('host', true); }
+        setTimeout(connect, retry * 1000); retry = Math.min(retry * 2, 15);
+      };
+    }
+    function handle(m) {
+      if (m.t === 'full') { call('full'); return; }
+      if (m.t === 'welcome') {
+        const was = N.isHost();
+        N.id = m.you; N.host = m.host; N.open = true;
+        for (const p of m.peers || []) N.peers.set(p.id, p);
+        call('welcome', m);
+        if (was !== N.isHost()) call('host', N.isHost());
+        return;
+      }
+      if (m.t === 'join') { N.peers.set(m.id, m); call('join', m); }
+      if (m.t === 'leave') { const p = N.peers.get(m.id); N.peers.delete(m.id); if (p) call('leave', p); }
+      if ('host' in m && m.t !== 'welcome' && m.host !== N.host) { const was = N.isHost(); N.host = m.host; if (was !== N.isHost()) call('host', N.isHost()); }
+      if (m.t === 'join' || m.t === 'leave' || m.t === 'host') return;
+      call('message', m, N.peers.get(m.from));
+    }
+    N.send = m => { if (N.open && ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+    // a page in the background stops running: let the others know, so someone else runs the shared things
+    document.addEventListener('visibilitychange', () => N.send({ t: 'away', v: document.hidden }));
+    setInterval(() => N.send({ t: 'ping' }), 10000);
+    connect();
+    return N;
   };
 })(globalThis.YS = globalThis.YS || {});
 
@@ -1994,12 +2051,21 @@ gl_FragColor=vec4(col,uAlpha);}`;
       e = sdf.smooth(p);
       return { p, n: e.n, off: Math.abs(e.d - T.RIDE) };
     }
+    const plant = () => { const F = frame(); legs.forEach((g, l) => { const s2 = sdf.onSurface(toWorld(F, rest[g.foot]), FOOT); feet[l] = { p: s2.p, n: s2.n, from: null, t: 1 }; }); };
     C.place = (p, f = [0, 0, 1]) => {
       const s = settle(p);
       C.p = s.p; C.n = C.up = s.n; C.f = norm(flat(f, s.n)); C.v = [0, 0, 0]; C.state = 'stick'; C.airT = 0; C.land = null; C.hit = C.squash = 0;
       C.line = null;
-      const F = frame();
-      legs.forEach((g, l) => { const s2 = sdf.onSurface(toWorld(F, rest[g.foot]), FOOT); feet[l] = { p: s2.p, n: s2.n, from: null, t: 1 }; });
+      plant();
+    };
+    // ---- playing together (together.js): what another page needs to show this spider, and showing one from there ----
+    C.snap = () => ({ p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
+    // another player's spider: the body comes from the network, the legs step for themselves here
+    C.puppet = (o, dt) => {
+      const far = len(sub(o.p, C.p)) > 3;
+      C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
+      if (far) plant();
+      stepFeet(dt);
     };
 
     // ---- the safety line: anchor, then any corners it is bent around, then the spider ----
@@ -2022,10 +2088,17 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (!C.line) { C.line = { pts: [at], taut: false, L: T.LINE }; return 'anchor'; }
       const q = [...C.line.pts, at];
       C.line = null;
-      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4) sdf.strands.push({ type: 'cap', a: q[i - 1], b: q[i], r: 0.05 });
-      while (sdf.strands.length > T.STRANDS) sdf.strands.shift();
+      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4) {
+        const s = { type: 'cap', a: q[i - 1], b: q[i], r: 0.05, id: Math.random().toString(36).slice(2, 10), web: YS.look.current.web, mine: true };
+        sdf.strands.push(s); if (C.onWeb) C.onWeb('add', s);
+      }
+      const mine = sdf.strands.filter(s => s.mine);
+      while (mine.length > T.STRANDS) unweb(mine.shift());
       return 'strand';
     };
+    // strands are this spider's (mine: true) or, playing together, someone else's; any of them can be walked on and snipped
+    function unweb(s) { const i = sdf.strands.indexOf(s); if (i >= 0) { sdf.strands.splice(i, 1); if (C.onWeb) C.onWeb('remove', s); } }
+    C.clearWebs = () => { for (const s of sdf.strands.filter(s => s.mine)) unweb(s); };
     C.cut = () => { const had = !!C.line; C.line = null; return had; };
     // the placed strand closest to the spider, if one is within reach
     C.nearStrand = () => {
@@ -2037,7 +2110,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     C.snip = () => {
       if (C.line) { const hung = C.hanging(); C.line = null; if (hung) C.leap(C.v); return 'line'; }
       const s = C.nearStrand(); if (!s) return null;
-      sdf.strands.splice(sdf.strands.indexOf(s), 1);
+      unweb(s);
       return 'strand';
     };
 
@@ -2169,6 +2242,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
     }
     C.drawFrame = drawFrame;
+    C.mouth = () => { const F = drawFrame(), M = YS.spiderShape.MOUTH; return add(F.o, add(mul(F.z, M[2] * SIZE), mul(F.y, M[1] * SIZE))); };
     // where the line meets the spider, as points after the line's last fixed point: it leaves from the spinnerets at
     // the tip of the abdomen; hanging, the front feet hold it above the head (hand over hand) and the dragline runs
     // from there down under the belly to the spinnerets
@@ -2202,6 +2276,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // climb · flies: robot flies to hunt. They buzz between open spots, land on any surface (walls and ceilings too),
 // take off when the spider rushes them, and stick fast in web strands. Painted in the wardrobe's shiny finishes.
 //   state: 'fly' | 'land' | 'stuck' | 'eaten' | 'gone'
+// Playing together, one page (the host) runs them with update() and sends snap() to the others, which show them with
+// follow() + mirror() and tell the host what they catch (claim()). A page that becomes host carries on with adopt().
 (function (YS) {
   const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp } = YS.math;
   const F = YS.FLIES = {
@@ -2237,19 +2313,24 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const strandAt = p => { for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); if (len(sub(p, add(s.a, mul(ab, t)))) < 0.3) return s; } return null; };
     const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3); fl.goal = openSpot(); fl.alarm = -1; };
 
-    // spider: {p, speed, air (bool), sneak (bool), mouth}. Returns what happened: [{type: 'eat', fly}]
+    const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 3 ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 ? F.SPOOK_SNEAK : F.SPOOK_WALK;
+    const eatenBy = (fl, spiders) => { const s = spiders.find(s => s.id === fl.by); if (s) fl.p = s.mouth; };
+    // spiders: [{id, p, speed, air (bool), sneak (bool), mouth, remote}], this page's own spider first. Every spider
+    // spooks them; only this page's spider catches here (the others claim theirs). Returns [{type: 'eat', fly}]
     const ev = [];
-    function update(dt, spider, t) {
+    function update(dt, spiders, t) {
       ev.length = 0;
+      const me = spiders[0];
       for (const fl of list) {
-        if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, spider.p); continue; }
-        if (fl.state === 'eaten') { fl.p = spider.mouth; fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
-        const toS = sub(fl.p, spider.p), d = len(toS);
-        if (d < F.CATCH) { fl.state = 'eaten'; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
+        if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
+        if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
+        if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); continue; }
-        // does it notice the spider? a rush is seen from further away than a sneak
-        const reach = spider.air ? F.SPOOK_AIR : spider.speed > 3 ? F.SPOOK_RUN : spider.sneak || spider.speed < 0.3 ? F.SPOOK_SNEAK : F.SPOOK_WALK;
-        if (d < reach && fl.alarm < 0) fl.alarm = F.REACT;
+        // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
+        let spider = me, worst = -Infinity;
+        for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        const toS = sub(fl.p, spider.p);
+        if (worst > 0 && fl.alarm < 0) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), F.FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
         if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0) takeOff(fl); continue; }
         // flying: head for the goal with a wobble, keep off surfaces unless landing
@@ -2293,7 +2374,217 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return out;
     }
     const alive = () => list.filter(f => f.state === 'fly' || f.state === 'land' || f.state === 'stuck');
-    return { list, update, parts, alive, spawn };
+
+    // ---- playing together ----
+    const STATES = ['fly', 'land', 'stuck', 'eaten', 'gone'], r2 = x => Math.round(x * 100) / 100, v2 = v => v.map(r2);
+    // the host's flies, small enough to send ten times a second
+    const snap = () => list.map(fl => [STATES.indexOf(fl.state), v2(fl.p), fl.state === 'fly' ? v2(fl.v) : [0, 0, 0], v2(fl.fwd), v2(fl.up), fl.paint, r2(fl.seed), fl.gold ? 1 : 0, fl.by == null ? null : fl.by]);
+    // from the host: where each fly is headed (mirror() glides there). A fly this page has just caught stays caught
+    // here for a moment, until the host has heard about it
+    function follow(rows) {
+      if (!Array.isArray(rows)) return;
+      rows.forEach((r, i) => {
+        const fl = list[i]; if (!fl || !Array.isArray(r) || !STATES[r[0]]) return;
+        if (fl.hold > 0 && r[0] < 3) return;
+        const ok = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+        if (![r[1], r[2], r[3], r[4]].every(ok)) return;
+        const was = fl.state;
+        fl.state = STATES[r[0]]; fl.to = r[1]; fl.v = r[2]; fl.fwd = r[3]; fl.up = r[4];
+        if (typeof r[5] === 'string') fl.paint = r[5];
+        fl.seed = +r[6] || 0; fl.gold = !!r[7]; fl.by = r[8];
+        if (fl.state === 'eaten' && was !== 'eaten') fl.timer = 0.9;
+        if (was === 'gone' || len(sub(fl.p, fl.to)) > 6) fl.p = fl.to.slice();
+      });
+    }
+    // not the host: glide toward what the host said, and catch flies this page's spider reaches (send the claims)
+    function mirror(dt, me) {
+      ev.length = 0;
+      for (const [i, fl] of list.entries()) {
+        fl.hold = Math.max(0, (fl.hold || 0) - dt);
+        if (fl.state === 'gone') continue;
+        if (fl.state === 'eaten') { if (fl.by === me.id) fl.p = me.mouth; else if (fl.to) fl.p = lerp(fl.p, fl.to, damp(14, dt)); fl.timer = Math.max(0.2, (fl.timer || 0.9) - dt); continue; }
+        if (fl.to) { fl.to = add(fl.to, mul(fl.v, dt)); fl.p = lerp(add(fl.p, mul(fl.v, dt)), fl.to, damp(8, dt)); }
+        if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; fl.hold = 1.5; ev.push({ type: 'eat', fly: fl, i }); }
+      }
+      return ev;
+    }
+    // the host hears another page caught fly i near p: theirs, unless it is gone already or nowhere near
+    function claim(i, p, by) {
+      const fl = list[i];
+      if (!fl || !(fl.state === 'fly' || fl.state === 'land' || fl.state === 'stuck') || len(sub(fl.p, p)) > 2.5) return false;
+      fl.state = 'eaten'; fl.by = by; fl.timer = 0.9; fl.spot = null;
+      return true;
+    }
+    // this page has just become the host: carry on from what the old host last said
+    function adopt() {
+      for (const fl of list) {
+        if (fl.to) fl.p = fl.to; fl.alarm = -1; fl.flee = 0; fl.spot = null; fl.hold = 0;
+        if (fl.state === 'fly') fl.goal = openSpot();
+        else if (fl.state === 'land') fl.timer = 3 + rnd() * 6;
+        else if (fl.state === 'stuck') { fl.strand = strandAt(fl.p); if (!fl.strand) takeOff(fl); }
+        else { fl.state = 'gone'; fl.timer = F.RESPAWN / 2; }
+      }
+    }
+    return { list, update, parts, alive, spawn, snap, follow, mirror, claim, adopt };
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · together: the fly hunt with everyone else on the home server (engine/net.js, server.py /api/live).
+//   - the others' spiders show up in their own outfits, with their names (and flies caught) over them. Each page
+//     sends its spider's body 20 times a second; here it is shown a moment late, smoothly between those, and the
+//     legs step for themselves on this side (Climber.puppet)
+//   - everyone's web strands are shared: walk on them, trap flies in them, snip them. The server keeps them for
+//     whoever comes in later, until everyone has gone
+//   - one page, the host, runs the flies for everyone (flies.js); the others show them and claim what they catch
+// Opened from disk, or with nobody else around, it changes nothing: the game plays alone as before.
+(function (YS) {
+  const { add, sub, mul, len, lerp } = YS.math;
+  const SEND = 1 / 20, FLY_SEND = 1 / 10, DELAY = 0.12, BUF = 24;
+  const r2 = x => Math.round(x * 100) / 100, r3 = x => Math.round(x * 1000) / 1000, v3 = v => v.map(r3);
+  const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(x => Number.isFinite(x) && Math.abs(x) < 1e4);
+  const nl = (a, b, t) => { const v = lerp(a, b, t), l = len(v); return l > 1e-6 ? mul(v, 1 / l) : b; };
+  const now = () => performance.now() / 1000;
+
+  // joined(n): called on coming into a room with n others already in it
+  YS.ClimbTogether = function (sp, sdf, flies, joined) {
+    const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
+    const tags = document.getElementById('tags'), toast = (m, ms) => YS.ui.toast(m, ms);
+    let sendT = 0, flyT = 0;
+    const net = YS.Net('climb', { look: () => YS.look.current, welcome, join, leave, host, lost, full, message });
+    const myId = () => net && net.open ? net.id : 'me';
+
+    // ---- the others ----
+    function look(L) { try { return L ? YS.look.clean(L) : YS.look.fresh(); } catch (e) { return YS.look.fresh(); } }
+    function add1(p) {
+      if (others.has(p.id)) return others.get(p.id);
+      const tag = document.createElement('div'); tag.className = 'tag'; tag.hidden = true;
+      const nm = document.createElement('b'); nm.textContent = p.name || 'Spider'; const n = document.createElement('span');
+      tag.append(nm, n); if (tags) tags.append(tag);
+      const o = { id: p.id, name: p.name || 'Spider', look: look(p.look), c: YS.Climber(sdf), buf: [], off: null, sneak: false, squint: false, eat: 0, caught: 0, seen: false, tag, count: n };
+      others.set(p.id, o);
+      return o;
+    }
+    function drop(id) { const o = others.get(id); if (o) { o.tag.remove(); others.delete(id); } }
+    const names = list => list.length < 3 ? list.join(' and ') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+
+    // ---- web strands ----
+    const wire = s => ({ id: s.id, a: v3(s.a), b: v3(s.b), r: s.r, web: s.web || null });
+    function strandIn(s) {
+      if (!s || typeof s.id !== 'string' || !ok3(s.a) || !ok3(s.b) || !(s.r > 0 && s.r <= 1)) return;
+      const web = typeof s.web === 'string' ? (look({ web: s.web }).web || null) : null;
+      const at = sdf.strands.findIndex(x => x.id === s.id), it = { type: 'cap', a: s.a, b: s.b, r: s.r, id: s.id, web };
+      if (at >= 0) { if (!sdf.strands[at].mine) sdf.strands[at] = it; } else sdf.strands.push(it);
+    }
+    function strandsOut(ids) { for (const id of ids) { const i = sdf.strands.findIndex(x => x.id === id); if (i >= 0) sdf.strands.splice(i, 1); } }
+    sp.onWeb = (kind, s) => { if (net) net.send(kind === 'add' ? { t: 'web+', s: wire(s) } : { t: 'web-', ids: [s.id] }); };
+
+    // ---- what the server says ----
+    function welcome(m) {
+      for (const id of [...others.keys()]) drop(id);
+      for (const p of m.peers || []) add1(p);
+      // the room's strands, plus mine it doesn't have yet (made before connecting, or while the connection was down)
+      const mine = sdf.strands.filter(s => s.mine), theirs = new Set((m.strands || []).map(s => s.id));
+      strandsOut(sdf.strands.filter(s => !s.mine).map(s => s.id));
+      for (const s of m.strands || []) strandIn(s);
+      for (const s of mine) if (!theirs.has(s.id)) net.send({ t: 'web+', s: wire(s) });
+      if (others.size) toast(`Hunting with ${names([...others.values()].map(o => o.name))}!`, 1800);
+      if (joined) joined(others.size);
+    }
+    function join(p) { const o = add1(p); toast(`${o.name} joined the hunt!`, 1500); sendT = SEND; }
+    function leave(p) { const o = others.get(p.id); if (o) toast(`${o.name} went home`, 1300); drop(p.id); }
+    function host(mine) { if (mine) flies.adopt(); }
+    function lost() { const had = others.size; for (const id of [...others.keys()]) drop(id); if (had) toast('Lost the arcade server', 1500); }
+    function full() { toast('The kitchen is full!', 1800); }
+    function message(m) {
+      if (m.t === 's') return state(m);
+      if (m.t === 'flies') { if (!net.isHost() && m.from === net.host) flies.follow(m.f); return; }
+      if (m.t === 'eat') { if (net.isHost() && Number.isInteger(m.i) && ok3(m.p)) flies.claim(m.i, m.p, m.from); return; }
+      if (m.t === 'web+') return strandIn(m.s);
+      if (m.t === 'web-' && Array.isArray(m.ids)) strandsOut(m.ids.filter(i => typeof i === 'string'));
+    }
+    function state(m) {
+      const o = others.get(m.from);
+      if (!o || !Number.isFinite(m.ts) || ![m.p, m.up, m.n, m.f, m.v].every(ok3) || (m.st !== 'stick' && m.st !== 'air')) return;
+      let line = null;
+      if (m.li && Array.isArray(m.li.pts) && m.li.pts.length && m.li.pts.length <= 12 && m.li.pts.every(ok3)) line = { pts: m.li.pts, taut: !!m.li.taut };
+      const t = now(), lag = t - m.ts;
+      o.off = o.off === null || lag < o.off ? lag : o.off + 0.0005; // the quickest a message has come: clock gap + least delay
+      const last = o.buf[o.buf.length - 1];
+      if (last && m.ts <= last.ts) return;
+      o.buf.push({ ts: m.ts, o: { p: m.p, up: m.up, n: m.n, f: m.f, v: m.v, state: m.st, airT: +m.at || 0, squash: +m.q || 0, line } });
+      if (o.buf.length > BUF) o.buf.shift();
+      o.sneak = !!m.sn; o.squint = !!m.sq; o.caught = m.c | 0;
+      if (m.et > 0.5 && o.eat <= 0) o.eat = 0.9;
+    }
+
+    // where another spider is now: a moment behind, between the two messages around then
+    function body(o) {
+      const b = o.buf, rt = now() - o.off - DELAY;
+      if (!b.length) return null;
+      let i = b.length - 1; while (i > 0 && b[i - 1].ts > rt) i--;
+      const B = b[i], A = b[i - 1];
+      if (!A || rt >= B.ts) { // past the newest: carry on a little the way it was going
+        const ahead = Math.min(0.2, Math.max(0, rt - B.ts));
+        return { ...B.o, p: add(B.o.p, mul(B.o.v, ahead)) };
+      }
+      const k = Math.max(0, Math.min(1, (rt - A.ts) / (B.ts - A.ts))), a = A.o, c = B.o, near = k < 0.5 ? a : c;
+      return { p: lerp(a.p, c.p, k), up: nl(a.up, c.up, k), n: nl(a.n, c.n, k), f: nl(a.f, c.f, k), v: lerp(a.v, c.v, k),
+        state: near.state, airT: lerp([a.airT], [c.airT], k)[0], squash: a.squash + (c.squash - a.squash) * k, line: near.line };
+    }
+
+    // ---- every frame ----
+    // mine: {sneak, squint, eatT, caught}
+    function tick(dt, mine) {
+      for (const o of others.values()) {
+        const s = body(o); o.eat = Math.max(0, o.eat - dt);
+        if (s) { o.c.puppet(s, dt); o.seen = true; }
+      }
+      if (!net || !net.open) return;
+      sendT += dt; flyT += dt;
+      if (sendT >= SEND) {
+        sendT = 0;
+        const s = sp.snap();
+        net.send({ t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
+          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, et: r2(mine.eatT), c: mine.caught });
+      }
+      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) net.send({ t: 'flies', f: flies.snap() }); }
+    }
+    // the flies for this frame. me: {p, speed, air, sneak, mouth}. Host: run them, scared of every spider here.
+    // Otherwise: show the host's, and tell the host what this spider catches. Returns flies.update's events
+    function hunt(dt, me, t) {
+      const mine = { ...me, id: myId() };
+      if (net && !net.isHost()) {
+        const ev = flies.mirror(dt, mine);
+        for (const e of ev) net.send({ t: 'eat', i: e.i, p: v3(me.p), to: net.host });
+        return ev;
+      }
+      const all = [mine];
+      for (const o of others.values()) if (o.seen) {
+        const c = o.c;
+        all.push({ id: o.id, p: c.p, speed: c.state === 'stick' ? len(c.v) : 0, air: c.state === 'air', sneak: o.sneak, mouth: c.mouth(), remote: true });
+      }
+      return flies.update(dt, all, t);
+    }
+    // name tags over the others (dimmed when something is in the way: they still show where everyone is)
+    function label(cam, W, H) {
+      for (const o of others.values()) {
+        const at = add(o.c.p, mul(o.c.up, 0.75)), q = o.seen && cam.project(at, W, H);
+        if (!q || q[0] < -60 || q[0] > W + 60 || q[1] < -30 || q[1] > H + 30) { o.tag.hidden = true; continue; }
+        o.tag.hidden = false;
+        o.tag.style.transform = `translate(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px) translate(-50%, -100%)`;
+        const far = len(sub(at, cam.eye));
+        o.tag.classList.toggle('behind', sdf.march(cam.eye, at, 0) < far - 0.3);
+        const n = o.caught ? ` · ${o.caught}` : ''; if (o.count._v !== n) { o.count._v = n; o.count.textContent = n; }
+      }
+    }
+
+    return {
+      net, tick, hunt, label,
+      others: () => [...others.values()].filter(o => o.seen),
+      crew: () => [...others.values()].map(o => o.name),
+      alone: () => !net || !net.open || !others.size,
+      isHost: () => !net || net.isHost(),
+    };
   };
 })(globalThis.YS = globalThis.YS || {});
 
@@ -2304,6 +2595,10 @@ const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN;
 const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
 const flies = YS.Flies(sdf);
+// playing together, when served by the home server (together.js). Each spider starts in its own spot along the
+// counter; one still waiting at the start when the others are found moves over to it
+const startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * Math.ceil(n / 2), 0, 0]);
+const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < 1) sp.place(startAt(n)); });
 let caught = 0, eatT = 0;
 
 const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
@@ -2345,7 +2640,8 @@ const glue = () => {
   if (r) YS.ui.toast({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
 };
 const cutLine = () => { const r = sp.snip(); if (r) YS.ui.toast(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); };
-const reset = () => { sp.place(KIT.start); sdf.strands.length = 0; for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
+// playing together, a reset only takes back this spider's strands and leaves the shared flies be
+const reset = () => { sp.place(startAt(crew.crew().length)); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -2422,6 +2718,8 @@ function hud() {
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
   $('freed').hidden = !locked();
+  const others = crew.crew();
+  YS.ui.text('crew', others.length ? 'Hunting with ' + others.join(', ') : '');
 }
 
 // ---- drawing helpers ----
@@ -2429,7 +2727,7 @@ function disc(p, n, r, c, alpha, e = 1) {
   const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);
   g.draw(g.M.ring, model(mul(x, r), mul(n, 0.01), mul(z, r), add(p, mul(n, 0.03))), c, { alpha, e });
 }
-function shadows() { // the engine's shadows only know the floor; these sit on whatever the spider is on
+function shadows(sp) { // the engine's shadows only know the floor; these sit on whatever the spider is on
   const dark = [0.02, 0.03, 0.05], s = sdf.onSurface(sp.p), h = len(sub(sp.p, s.p)), Z = T.SIZE;
   const flatness = r => { const x = norm(cross(Math.abs(s.n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], s.n)), z = cross(x, s.n); let m = 0; for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, Math.abs(sdf.exact(add(s.p, add(mul(x, a), mul(z, b)))).d)); return m; };
   if (h < 5) { const a = 0.34 * (1 - h / 5) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
@@ -2437,14 +2735,28 @@ function shadows() { // the engine's shadows only know the floor; these sit on w
 }
 // silk in the outfit's web colour (the wardrobe's web, the feeder's glow jelly); the factory web is glow-jelly cyan.
 // Rainbow and cotton candy are cut into short pieces so their colour bands drift along each thread.
-function silk(a, b, r, glow) {
-  const d = len(sub(b, a)), wc = YS.look.webColour(0), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 0.6))) : 1;
+// web: the colour of whoever spun it (a strand's .web, another player's outfit); this player's by default
+function silk(a, b, r, glow, web = YS.look.current.web) {
+  const d = len(sub(b, a)), wc = YS.look.webColour(0, undefined, web), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 0.6))) : 1;
   for (let i = 0; i < n; i++) {
-    const c = n > 1 ? YS.look.webColour((i + 0.5) * 0.6 / 6) : wc;
+    const c = n > 1 ? YS.look.webColour((i + 0.5) * 0.6 / 6, undefined, web) : wc;
     g.draw(g.M.hex, seg(lerp(a, b, i / n), lerp(a, b, (i + 1) / n), r), c ? c.c : P.eye, { e: c && c.e != null ? c.e : glow });
   }
 }
 let world_t = 0, onTarget = false, sneaking = false, ghost = 1;
+// the light comes from above: keep an upside-down spider readable
+function lit(parts, c) {
+  const under = clamp(-c.up[1], 0, 1) * 0.35;
+  if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
+  return parts;
+}
+// a spider's safety line, from the glue blob to its spinnerets
+function lineOf(c, web = YS.look.current.web) {
+  if (!c.line) return;
+  const q = [...c.line.pts, ...c.lineEnd()];
+  for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03, 0.6, web);
+  const a = YS.look.webColour(0, undefined, web); g.draw(g.M.ico0, ball(q[0], 0.14), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
+}
 
 // see-through spider: a first pass writes only its depth, then its front surface is blended over the room,
 // so it fades as one shape instead of showing its legs and insides through itself
@@ -2517,8 +2829,8 @@ YS.loop(dt => {
   pollPad(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
   sp.step(dt, inp);
-  const Fr = sp.drawFrame(), M = YS.spiderShape.MOUTH, mouth = add(Fr.o, add(mul(Fr.z, M[2] * T.SIZE), mul(Fr.y, M[1] * T.SIZE)));
-  for (const e of flies.update(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth }, world_t)) {
+  crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught });
+  for (const e of crew.hunt(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth: sp.mouth() }, world_t)) {
     caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
   }
@@ -2527,19 +2839,19 @@ YS.loop(dt => {
   if (sp.hit > 20) { cam.shake(0.25, 0.6); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
   sp.hit = 0;
   moveCamera(dt);
-  const parts = YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 });
-  const under = clamp(-sp.up[1], 0, 1) * 0.35; // the light comes from above: keep an upside-down spider readable
-  if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
+  const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 }), sp);
   g.begin(cam);
   g.drawAll(scenery);
-  for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5);
-  if (sp.line) {
-    const q = [...sp.line.pts, ...sp.lineEnd()];
-    for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03, 0.6);
-    const a = YS.look.webColour(0); g.draw(g.M.ico0, ball(q[0], 0.14), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
+  for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5, s.web);
+  lineOf(sp);
+  // the others playing (together.js): dressed in their own outfits, trailing their own silk
+  const crewSp = crew.others();
+  for (const o of crewSp) {
+    g.drawAll(lit(YS.spiderParts(g, o.c.rig, o.c.pose(), { look: o.look, squint: o.squint ? 0.4 : 0, fang: o.eat > 0 ? 0.5 + 0.5 * Math.sin(o.eat * 30) : 0 }), o.c));
+    lineOf(o.c, o.look.web);
   }
   g.drawAll(flies.parts(g, world_t));
-  g.blended(shadows);
+  g.blended(() => { shadows(sp); for (const o of crewSp) shadows(o.c); });
   if (charge >= 0) {
     const a = sp.predict(sp.p, sp.leapV(viewFwd(), power()));
     onTarget = flies.alive().some(fl => a.pts.some(p => len(sub(p, fl.p)) < YS.FLIES.CATCH));
@@ -2552,11 +2864,12 @@ YS.loop(dt => {
   ghost += (want - ghost) * damp(10, dt);
   drawSpider(parts, ghost);
   pointer();
+  crew.label(cam, canvas.clientWidth, canvas.clientHeight);
   sfx.buzz(flies, cam);
   hud();
 });
 if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line.';
-YS.climbGame = { ghost: () => ghost, pad, sp, sdf, view, cam, keys, reset, flies, caught: () => caught };
+YS.climbGame = { ghost: () => ghost, pad, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
 }
 
 </script>

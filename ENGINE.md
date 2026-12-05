@@ -26,6 +26,7 @@ engine/              shared code, stitched into every game in the order listed i
   look.js            YS.look: the outfit (colours, joints, chels, palps, hats, leg hair, socks, shoes, face, web), saved + carried between pages;
                      replaces YS.spiderParts with the dressed spider and tints YS.Web
   arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
+  net.js             YS.Net: playing together through server.py's /api/live (a room per game, reconnects, host); "@net", used by the fly hunt
   base.css           shared look: palette, HUD, dock, buttons, toast, modal
 games/<src>/         one folder per page
   template.html      the page's markup and its own CSS, with two slots: /*BASE_CSS*/ and /*SCRIPTS*/
@@ -46,7 +47,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
 | school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess (the class climbs all over the room), tap anywhere to walk or climb there, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering and climbing over the crates and up the rims |
-| climb.html | games/climb | Fly hunt: walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble) |
+| climb.html | games/climb | Fly hunt: walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble); played together on the home server (`together.js`) |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow
@@ -70,7 +71,29 @@ deploy/install.sh           # or: run it at boot as a systemd user service (yeet
 Pages still work straight from disk; served by `server.py`, the front page asks who's playing and each page
 arrives with that player's saved data in it (`window.YS_SERVER`). Games save through `YS.store` (never
 `localStorage` directly) so that works everywhere. After a build the server serves the new pages at once.
+A change to `server.py` itself only takes effect after a restart (`systemctl --user restart yeet-spider-arcade`).
 Home network only: anyone who can reach it can pick any player.
+
+## Playing together
+
+Served by `server.py`, everyone who opens the fly hunt is in the same kitchen (up to 8). `engine/net.js` opens a
+WebSocket to `/api/live?game=climb` (the server's own small WebSocket, still standard library only); the server
+passes messages on and keeps the room's web strands for whoever comes in later, until everyone has left.
+`games/climb/together.js` does the game's side:
+
+- **Spiders**: each page sends its spider's body (`Climber.snap()`: position, up, heading, velocity, state, line) 20
+  times a second. The others are shown 0.12 s late, smoothly between messages, with their own outfit and name tag;
+  their legs step on this side (`Climber.puppet`).
+- **Webs**: every strand has an id and its maker's web colour (`mine` marks this page's). Any strand can be walked on,
+  trap flies, and be snipped by anyone. Reset only takes back your own.
+- **Flies**: one page is the host (the earliest one still looking at its page) and runs them (`flies.update` with every
+  spider scaring them), sending `flies.snap()` 10 times a second. The others glide after that (`follow`/`mirror`) and
+  claim what their spider catches (`eat` -> `flies.claim`); each page counts its own catches. When the host leaves or
+  goes to the background, the next page takes over (`flies.adopt`).
+
+Opened from disk, `YS.Net` returns null and the game plays alone. To try it on one machine, open the game in two
+browsers (or `127.0.0.1` in one and `localhost` in the other, so they can be different players); one browser pane only
+runs the page in front, so two tabs of the same window don't both play.
 
 ## Make a new minigame
 
