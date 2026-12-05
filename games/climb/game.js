@@ -39,11 +39,62 @@ function moveCamera(dt) {
   cam.update(g.resize(), dt);
 }
 
+// ---- uppies: jumping spiders raise their front legs and hold them out before they jump. The spider does it while
+// aiming a leap (higher as the power builds) and reaches ahead in the first moments of the leap. Hold Q (the Uppies
+// button, the pad's Y) to work them yourself: up and down raises them, side to side tips one up and the other down;
+// a quick tap does a random gesture ----
+const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const GESTURES = [ // u = seconds in; returns [left, right] lift
+  { name: 'Uppies!', dur: 1.5, f: u => { const a = 0.2 + 0.8 * smooth01(u / 0.5); return [a, a]; } },
+  { name: 'Hi there!', dur: 2, f: u => { const s = Math.sin(u * 8); return [0.25 + 0.65 * s, 0.25 - 0.65 * s]; } },
+  { name: 'Woo!', dur: 1.7, f: u => { const a = 0.4 + 0.55 * Math.sin(u * 11); return [a, a]; } },
+  { name: 'Wiggle wiggle', dur: 1.4, f: u => [0.3 + 0.18 * Math.sin(u * 34), 0.3 + 0.18 * Math.sin(u * 34 + 2)] },
+  { name: 'That way!', dur: 1.7, side: true, f: u => [-0.85, 0.85 + 0.1 * Math.sin(u * 20)] },
+  { name: 'Ta-da!', dur: 1.6, f: u => { const a = u < 0.35 ? -0.3 : 1; return [a, a]; } },
+];
+const ups = {
+  held: false, heldT: 0, moved: 0, l: 0.2, r: 0.2, reach: false, gest: null, t: 0,
+  down() { if (this.held) return; this.held = true; this.heldT = 0; this.moved = 0; this.gest = null; this.l = this.r = 0.2; },
+  up() {
+    if (!this.held) return; this.held = false;
+    if (this.heldT < 0.25 && this.moved < 0.08) this.play();
+  },
+  move(dx, dy) { // screen pixels-ish: up raises both, sideways tips them
+    this.moved += Math.abs(dx) + Math.abs(dy);
+    const lean = dx * 0.6;
+    this.l = clamp(this.l - dy - lean, -1, 1); this.r = clamp(this.r - dy + lean, -1, 1);
+  },
+  play(i = Math.floor(Math.random() * GESTURES.length)) {
+    const G = GESTURES[i];
+    this.gest = { G, u: 0, flip: G.side && Math.random() < 0.5 };
+    YS.ui.toast(G.name, 900);
+  },
+  // what the front legs should do this frame
+  tick(dt) {
+    this.t += dt;
+    if (this.held) this.heldT += dt;
+    if (sp.state === 'stick' || sp.hanging() || sp.airT > 0.45) this.reach = false;
+    let w = 0, l = sp.uppies.l, r = sp.uppies.r;
+    if (this.held) { w = 1; l = this.l; r = this.r; this.gest = null; }
+    else if (charge >= 0) { // getting ready to jump: up they go, higher with power, trembling at full
+      const p = power(), a = 0.05 + 0.75 * p + (p >= 1 ? 0.06 * Math.sin(this.t * 40) : 0);
+      w = smooth01(charge / 0.2); l = r = a; this.gest = null;
+    } else if (this.reach) { w = 1; l = r = -0.9; } // reaching ahead to grab the landing
+    else if (this.gest) {
+      const g2 = this.gest, D = g2.G.dur; g2.u += dt;
+      [l, r] = g2.G.f(g2.u); if (g2.flip) [l, r] = [r, l];
+      w = Math.min(smooth01(g2.u / 0.2), smooth01((D - g2.u) / 0.3));
+      if (g2.u >= D) this.gest = null;
+    }
+    sp.uppiesWant = { w, l, r };
+  },
+};
+
 // ---- input: keys, mouse (click to capture), touch (left thumb stick, right thumb look) ----
 const keys = new Set(), coarse = matchMedia('(pointer: coarse)').matches;
 let stickV = [0, 0], charge = -1;
 const aimDown = () => { if (sp.hanging()) { sp.cut(); sp.leap(sp.v); YS.ui.toast('Let go!', 700); return; } if (sp.state === 'stick') charge = 0; };
-const aimUp = () => { if (charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(viewFwd(), power())); hideHint(); } charge = -1; };
+const aimUp = () => { if (charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(viewFwd(), power())); hideHint(); ups.reach = true; } charge = -1; };
 const power = () => Math.min(1, charge / T.CHARGE);
 const hideHint = () => $('hint').classList.add('gone');
 const glue = () => {
@@ -57,28 +108,34 @@ addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === 'Space') aimDown(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset(); else if (e.code === 'KeyM') toggleSound();
+  if (e.code === 'Space') aimDown(); else if (e.code === 'KeyQ') ups.down(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset(); else if (e.code === 'KeyM') toggleSound();
 });
-addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') aimUp(); });
-addEventListener('blur', () => { keys.clear(); charge = -1; });
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') aimUp(); else if (e.code === 'KeyQ') ups.up(); });
+addEventListener('blur', () => { keys.clear(); charge = -1; ups.held = false; });
 const locked = () => document.pointerLockElement === canvas;
 canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) aimDown(); else if (e.button === 2) glue(); } });
 addEventListener('mouseup', e => { if (locked() && e.button === 0) aimUp(); });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('mousemove', e => { if (locked()) lookBy(e.movementX * 0.0026, e.movementY * 0.0026); });
+document.addEventListener('mousemove', e => { if (ups.held) ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) lookBy(e.movementX * 0.0026, e.movementY * 0.0026); });
 document.addEventListener('pointerlockchange', () => { if (!locked()) charge = -1; });
 let stickId = null;
 YS.Pointers(canvas, {
   down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; return true; },
   drag(p, dx, dy) {
-    if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked()) lookBy(dx * 0.006, dy * 0.006);
+    if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !ups.held) lookBy(dx * 0.006, dy * 0.006);
   },
   up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
   zoom(f) { view.dist = clamp(view.dist * f, 2.5, 14); },
   tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
 });
 const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => { charge = -1; }); } };
-btn('leap', aimDown, aimUp); btn('snd', () => toggleSound()); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
+btn('leap', aimDown, aimUp);
+{ // the Uppies button: tap for a gesture, hold and drag to move the legs yourself
+  const b = $('uppies'); let last = null;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; ups.down(); });
+  b.addEventListener('pointermove', e => { if (!last) return; ups.move((e.clientX - last[0]) * 0.012, (e.clientY - last[1]) * 0.012); last = [e.clientX, e.clientY]; });
+  for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { if (last) ups.up(); last = null; });
+} btn('snd', () => toggleSound()); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
 
 // ---- game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
 // X or RB glues a web, B or LB snips, LT sneaks, View resets, Menu mutes. Xbox pads report the 'standard' layout in
@@ -95,20 +152,22 @@ function pollPad(dt) {
   pad.move = [L[0], -L[1]];
   const lm = Math.hypot(L[0], L[1]);
   pad.sneak = LT > 0.35 || lm > 0 && lm < 0.55;
-  const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed
-  if (rl > 0) lookBy(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
+  const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed; holding Y it works the uppies instead
+  if (bt(3) && rl > 0) ups.move(R[0] * 3 * dt, R[1] * 3 * dt);
+  else if (rl > 0) lookBy(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
   const now = {
     leap: bt(0) || RT > 0.5, glue: bt(2) || bt(5), snip: bt(1) || bt(4),
-    reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7),
+    reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7), uppies: bt(3),
   };
   const press = k => now[k] && !pad.held[k], release = k => !now[k] && pad.held[k];
   if (press('leap')) aimDown(); if (release('leap')) aimUp();
   if (press('glue')) glue(); if (press('snip')) cutLine(); if (press('reset')) reset(); if (press('sound')) toggleSound();
+  if (press('uppies')) ups.down(); if (release('uppies')) ups.up();
   pad.held = now;
 }
 // a little rumble, where the pad and browser support it
 const rumble = (strong, weak, ms) => { const a = pad.gp && pad.gp.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); };
-addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim, let go to leap. X webs, B snips, LT sneaks.'; });
+addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim, let go to leap. X webs, B snips, LT sneaks. Tap Y for uppies, hold Y and use the right stick to wave.'; });
 addEventListener('gamepaddisconnected', () => YS.ui.toast('Controller gone', 1200));
 
 const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
@@ -238,6 +297,7 @@ YS.loop(dt => {
   if (charge >= 0) { charge += dt; if (sp.state !== 'stick') charge = -1; }
   if (charge >= 0) sp.face(viewFwd(), 8, dt);
   pollPad(dt);
+  ups.tick(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
   crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught }); // the others, and riding on them
   sp.step(dt, inp);
@@ -279,6 +339,6 @@ YS.loop(dt => {
   sfx.buzz(flies, cam);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line.';
-YS.climbGame = { ghost: () => ghost, pad, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag.';
+YS.climbGame = { ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
 }

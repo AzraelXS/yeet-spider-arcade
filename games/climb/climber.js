@@ -31,7 +31,7 @@
 
   YS.Climber = function (sdf) {
     const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
-    const C = { rig, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
+    const C = { rig, uppies: { w: 0, l: 0, r: 0 }, uppiesWant: { w: 0, l: 0, r: 0 }, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
     const lens = legs.map(g => [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].map(([a, b]) => len(sub(rest[a], rest[b]))));
     const feet = legs.map(() => ({ p: [0, 0, 0], n: [0, 1, 0], from: null, t: 1 }));
     let acc = 0, landT = 0;
@@ -56,7 +56,7 @@
       plant();
     };
     // ---- playing together (together.js): what another page needs to show this spider, and showing one from there ----
-    C.snap = () => ({ p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
+    C.snap = () => ({ u: C.uppiesWant, p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
     // carried along by what it stands on (another spider) as that moves from frame F0 to F1: body, heading and feet
     C.carry = (F0, F1) => {
       const P = q => outF(F1, inF(F0, q)), D = v => dirOut(F1, dirIn(F0, v));
@@ -72,6 +72,7 @@
     // another player's spider: the body comes from the network, the legs step for themselves here
     C.puppet = (o, dt) => {
       const far = len(sub(o.p, C.p)) > 3;
+      if (o.u) C.uppiesWant = o.u;
       C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
       if (far) plant();
       stepFeet(dt);
@@ -222,6 +223,8 @@
     const GRIP = [0, 0.05, 1.4], BELLY = [0, -0.4, 0.3], SPINNERETS = [0, -0.08, -1.98];
     const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
     function stepFeet(dt) {
+      const U = C.uppies, W = C.uppiesWant, k = damp(16, dt); // front legs ease toward where the game wants them
+      U.w += ((C.hanging() ? 0 : W.w) - U.w) * damp(11, dt); U.l += (W.l - U.l) * k; U.r += (W.r - U.r) * k;
       const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
       const busy = [0, 1].map(k => feet.some((ft, l) => grp(l) === k && ft.t < 1));
       legs.forEach((g, l) => {
@@ -259,15 +262,32 @@
       const F = drawFrame(), at = l => toWorld(F, mul(l, SIZE));
       return C.hanging() ? [at(GRIP), at(BELLY), at(SPINNERETS)] : [at(SPINNERETS)];
     };
+    // 'uppies': the front pair raised and held out, as jumping spiders do before a leap. lift -1 reaches straight
+    // ahead, 0 is the classic held-up pose, 1 points at the sky. Body frame, full-size units, the right leg (x mirrored)
+    const UP_KEYS = [ // [foot, knee guess, ankle guess] at lift -1, 0, 1
+      [[0.8, 0.25, 2.25], [0.85, 0.7, 1.15], [0.85, 0.65, 1.75]],
+      [[0.75, 1.2, 1.95], [0.95, 0.7, 0.95], [0.95, 1.15, 1.45]],
+      [[0.55, 2.0, 1.0], [0.95, 0.75, 0.75], [0.8, 1.45, 0.85]],
+    ];
+    function raised(lift) {
+      const a = clamp(lift, -1, 1), i = a < 0 ? 0 : 1, t = a < 0 ? a + 1 : a;
+      return UP_KEYS[i].map((v, j) => lerp(v, UP_KEYS[i + 1][j], t));
+    }
     // joint positions, indexed like a YS.Spider's particles
     C.pose = () => {
       const F = drawFrame(), R = [];
       for (const i of rig.body) R[i] = toWorld(F, rest[i]);
       legs.forEach((g, l) => {
         const L = lens[l], total = L[0] + L[1] + L[2], hip = R[g.hip];
-        let tip = feet[l].p; const d = sub(tip, hip), dl = len(d);
+        let tip = feet[l].p, kneeG = toWorld(F, rest[g.knee]), ankleG = toWorld(F, rest[g.ankle]);
+        const uw = g.k === 0 ? C.uppies.w : 0;
+        if (uw > 0.002) {
+          const [ft, kn, an] = raised(g.side > 0 ? C.uppies.r : C.uppies.l).map(v => toWorld(F, mul([v[0] * g.side, v[1], v[2]], SIZE)));
+          tip = lerp(tip, ft, uw); kneeG = lerp(kneeG, kn, uw); ankleG = lerp(ankleG, an, uw);
+        }
+        const d = sub(tip, hip), dl = len(d);
         if (dl > total * 0.98) tip = add(hip, mul(d, total * 0.98 / dl));
-        const j = [hip, toWorld(F, rest[g.knee]), toWorld(F, rest[g.ankle]), tip];
+        const j = [hip, kneeG, ankleG, tip];
         for (let it = 0; it < 8; it++) { // FABRIK from the resting bend, so knees stay up
           j[3] = tip; for (let i = 2; i >= 1; i--) j[i] = add(j[i + 1], mul(norm(sub(j[i], j[i + 1])), L[i]));
           j[0] = hip; for (let i = 1; i <= 3; i++) j[i] = add(j[i - 1], mul(norm(sub(j[i], j[i - 1])), L[i - 1]));

@@ -40,7 +40,7 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
 @media (max-width:420px){h1{font-size:18px}.card{gap:10px;padding:6px 10px}button{font-size:14px;padding:0 4px}}
 
 h1,#status{text-shadow:0 1px 6px rgba(0,0,0,.8)}
-#leap,#glue,#cut{touch-action:none;user-select:none;-webkit-user-select:none}
+#leap,#glue,#cut,#uppies{touch-action:none;user-select:none;-webkit-user-select:none}
 button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px solid currentColor;border-radius:5px;padding:0 5px}
 @media (pointer:coarse){button kbd{display:none}}
 #ptr{position:fixed;left:0;top:0;width:40px;height:40px;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,60,40,.9) 0 5px,transparent 6px);filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
@@ -63,13 +63,14 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. M mutes. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
 <div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
 <div id="toast"></div>
 <div class="dock"><div class="row">
   <button id="leap" class="primary">Leap<kbd>Space</kbd></button>
+  <button id="uppies">Uppies<kbd>Q</kbd></button>
   <button id="glue">Web<kbd>E</kbd></button>
   <button id="cut">Snip<kbd>X</kbd></button>
   <button id="reset">Reset<kbd>R</kbd></button>
@@ -2047,7 +2048,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
   YS.Climber = function (sdf) {
     const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
-    const C = { rig, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
+    const C = { rig, uppies: { w: 0, l: 0, r: 0 }, uppiesWant: { w: 0, l: 0, r: 0 }, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
     const lens = legs.map(g => [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].map(([a, b]) => len(sub(rest[a], rest[b]))));
     const feet = legs.map(() => ({ p: [0, 0, 0], n: [0, 1, 0], from: null, t: 1 }));
     let acc = 0, landT = 0;
@@ -2072,7 +2073,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       plant();
     };
     // ---- playing together (together.js): what another page needs to show this spider, and showing one from there ----
-    C.snap = () => ({ p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
+    C.snap = () => ({ u: C.uppiesWant, p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
     // carried along by what it stands on (another spider) as that moves from frame F0 to F1: body, heading and feet
     C.carry = (F0, F1) => {
       const P = q => outF(F1, inF(F0, q)), D = v => dirOut(F1, dirIn(F0, v));
@@ -2088,6 +2089,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // another player's spider: the body comes from the network, the legs step for themselves here
     C.puppet = (o, dt) => {
       const far = len(sub(o.p, C.p)) > 3;
+      if (o.u) C.uppiesWant = o.u;
       C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
       if (far) plant();
       stepFeet(dt);
@@ -2238,6 +2240,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const GRIP = [0, 0.05, 1.4], BELLY = [0, -0.4, 0.3], SPINNERETS = [0, -0.08, -1.98];
     const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
     function stepFeet(dt) {
+      const U = C.uppies, W = C.uppiesWant, k = damp(16, dt); // front legs ease toward where the game wants them
+      U.w += ((C.hanging() ? 0 : W.w) - U.w) * damp(11, dt); U.l += (W.l - U.l) * k; U.r += (W.r - U.r) * k;
       const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
       const busy = [0, 1].map(k => feet.some((ft, l) => grp(l) === k && ft.t < 1));
       legs.forEach((g, l) => {
@@ -2275,15 +2279,32 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const F = drawFrame(), at = l => toWorld(F, mul(l, SIZE));
       return C.hanging() ? [at(GRIP), at(BELLY), at(SPINNERETS)] : [at(SPINNERETS)];
     };
+    // 'uppies': the front pair raised and held out, as jumping spiders do before a leap. lift -1 reaches straight
+    // ahead, 0 is the classic held-up pose, 1 points at the sky. Body frame, full-size units, the right leg (x mirrored)
+    const UP_KEYS = [ // [foot, knee guess, ankle guess] at lift -1, 0, 1
+      [[0.8, 0.25, 2.25], [0.85, 0.7, 1.15], [0.85, 0.65, 1.75]],
+      [[0.75, 1.2, 1.95], [0.95, 0.7, 0.95], [0.95, 1.15, 1.45]],
+      [[0.55, 2.0, 1.0], [0.95, 0.75, 0.75], [0.8, 1.45, 0.85]],
+    ];
+    function raised(lift) {
+      const a = clamp(lift, -1, 1), i = a < 0 ? 0 : 1, t = a < 0 ? a + 1 : a;
+      return UP_KEYS[i].map((v, j) => lerp(v, UP_KEYS[i + 1][j], t));
+    }
     // joint positions, indexed like a YS.Spider's particles
     C.pose = () => {
       const F = drawFrame(), R = [];
       for (const i of rig.body) R[i] = toWorld(F, rest[i]);
       legs.forEach((g, l) => {
         const L = lens[l], total = L[0] + L[1] + L[2], hip = R[g.hip];
-        let tip = feet[l].p; const d = sub(tip, hip), dl = len(d);
+        let tip = feet[l].p, kneeG = toWorld(F, rest[g.knee]), ankleG = toWorld(F, rest[g.ankle]);
+        const uw = g.k === 0 ? C.uppies.w : 0;
+        if (uw > 0.002) {
+          const [ft, kn, an] = raised(g.side > 0 ? C.uppies.r : C.uppies.l).map(v => toWorld(F, mul([v[0] * g.side, v[1], v[2]], SIZE)));
+          tip = lerp(tip, ft, uw); kneeG = lerp(kneeG, kn, uw); ankleG = lerp(ankleG, an, uw);
+        }
+        const d = sub(tip, hip), dl = len(d);
         if (dl > total * 0.98) tip = add(hip, mul(d, total * 0.98 / dl));
-        const j = [hip, toWorld(F, rest[g.knee]), toWorld(F, rest[g.ankle]), tip];
+        const j = [hip, kneeG, ankleG, tip];
         for (let it = 0; it < 8; it++) { // FABRIK from the resting bend, so knees stay up
           j[3] = tip; for (let i = 2; i >= 1; i--) j[i] = add(j[i + 1], mul(norm(sub(j[i], j[i + 1])), L[i]));
           j[0] = hip; for (let i = 1; i <= 3; i++) j[i] = add(j[i - 1], mul(norm(sub(j[i], j[i - 1])), L[i - 1]));
@@ -2544,6 +2565,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const rel = (typeof m.on === 'number' || typeof m.on === 'string') && [m.lp, m.lu, m.ln, m.lf].every(ok3) ? { on: m.on, lp: m.lp, lu: m.lu, ln: m.ln, lf: m.lf } : { on: null };
       o.buf.push({ ts: m.ts, o: { p: m.p, up: m.up, n: m.n, f: m.f, v: m.v, state: m.st, airT: +m.at || 0, squash: +m.q || 0, line, ...rel } });
       if (o.buf.length > BUF) o.buf.shift();
+      const u = Array.isArray(m.u) && m.u.length === 3 && m.u.every(Number.isFinite) ? m.u.map(x => Math.max(-1, Math.min(1, x))) : [0, 0, 0];
+      o.u = { w: Math.max(0, u[0]), l: u[1], r: u[2] }; // uppies: the front legs raised
       o.sneak = !!m.sn; o.squint = !!m.sq; o.caught = m.c | 0;
       if (m.et > 0.5 && o.eat <= 0) o.eat = 0.9;
     }
@@ -2583,7 +2606,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       o.carF = Fc; o.carOn = Fc ? s.on : null; o.on = s.on;
       const all = sdf.bodies; sdf.bodies = all.filter(b => b.owner !== o.id); // its feet don't stand on itself
-      o.c.puppet(s, dt); sdf.bodies = all;
+      s.u = o.u; o.c.puppet(s, dt); sdf.bodies = all;
       o.seen = true; o.F = o.c.drawFrame();
       return o.F;
     }
@@ -2611,7 +2634,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         sendT = 0;
         const s = sp.snap();
         const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
-          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, et: r2(mine.eatT), c: mine.caught };
+          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), et: r2(mine.eatT), c: mine.caught };
         if (ride && ride.F) Object.assign(m, { on, lp: v3(inF(ride.F, s.p)), lu: v3(dirIn(ride.F, s.up)), ln: v3(dirIn(ride.F, s.n)), lf: v3(dirIn(ride.F, s.f)) });
         net.send(m);
       }
@@ -2699,11 +2722,62 @@ function moveCamera(dt) {
   cam.update(g.resize(), dt);
 }
 
+// ---- uppies: jumping spiders raise their front legs and hold them out before they jump. The spider does it while
+// aiming a leap (higher as the power builds) and reaches ahead in the first moments of the leap. Hold Q (the Uppies
+// button, the pad's Y) to work them yourself: up and down raises them, side to side tips one up and the other down;
+// a quick tap does a random gesture ----
+const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const GESTURES = [ // u = seconds in; returns [left, right] lift
+  { name: 'Uppies!', dur: 1.5, f: u => { const a = 0.2 + 0.8 * smooth01(u / 0.5); return [a, a]; } },
+  { name: 'Hi there!', dur: 2, f: u => { const s = Math.sin(u * 8); return [0.25 + 0.65 * s, 0.25 - 0.65 * s]; } },
+  { name: 'Woo!', dur: 1.7, f: u => { const a = 0.4 + 0.55 * Math.sin(u * 11); return [a, a]; } },
+  { name: 'Wiggle wiggle', dur: 1.4, f: u => [0.3 + 0.18 * Math.sin(u * 34), 0.3 + 0.18 * Math.sin(u * 34 + 2)] },
+  { name: 'That way!', dur: 1.7, side: true, f: u => [-0.85, 0.85 + 0.1 * Math.sin(u * 20)] },
+  { name: 'Ta-da!', dur: 1.6, f: u => { const a = u < 0.35 ? -0.3 : 1; return [a, a]; } },
+];
+const ups = {
+  held: false, heldT: 0, moved: 0, l: 0.2, r: 0.2, reach: false, gest: null, t: 0,
+  down() { if (this.held) return; this.held = true; this.heldT = 0; this.moved = 0; this.gest = null; this.l = this.r = 0.2; },
+  up() {
+    if (!this.held) return; this.held = false;
+    if (this.heldT < 0.25 && this.moved < 0.08) this.play();
+  },
+  move(dx, dy) { // screen pixels-ish: up raises both, sideways tips them
+    this.moved += Math.abs(dx) + Math.abs(dy);
+    const lean = dx * 0.6;
+    this.l = clamp(this.l - dy - lean, -1, 1); this.r = clamp(this.r - dy + lean, -1, 1);
+  },
+  play(i = Math.floor(Math.random() * GESTURES.length)) {
+    const G = GESTURES[i];
+    this.gest = { G, u: 0, flip: G.side && Math.random() < 0.5 };
+    YS.ui.toast(G.name, 900);
+  },
+  // what the front legs should do this frame
+  tick(dt) {
+    this.t += dt;
+    if (this.held) this.heldT += dt;
+    if (sp.state === 'stick' || sp.hanging() || sp.airT > 0.45) this.reach = false;
+    let w = 0, l = sp.uppies.l, r = sp.uppies.r;
+    if (this.held) { w = 1; l = this.l; r = this.r; this.gest = null; }
+    else if (charge >= 0) { // getting ready to jump: up they go, higher with power, trembling at full
+      const p = power(), a = 0.05 + 0.75 * p + (p >= 1 ? 0.06 * Math.sin(this.t * 40) : 0);
+      w = smooth01(charge / 0.2); l = r = a; this.gest = null;
+    } else if (this.reach) { w = 1; l = r = -0.9; } // reaching ahead to grab the landing
+    else if (this.gest) {
+      const g2 = this.gest, D = g2.G.dur; g2.u += dt;
+      [l, r] = g2.G.f(g2.u); if (g2.flip) [l, r] = [r, l];
+      w = Math.min(smooth01(g2.u / 0.2), smooth01((D - g2.u) / 0.3));
+      if (g2.u >= D) this.gest = null;
+    }
+    sp.uppiesWant = { w, l, r };
+  },
+};
+
 // ---- input: keys, mouse (click to capture), touch (left thumb stick, right thumb look) ----
 const keys = new Set(), coarse = matchMedia('(pointer: coarse)').matches;
 let stickV = [0, 0], charge = -1;
 const aimDown = () => { if (sp.hanging()) { sp.cut(); sp.leap(sp.v); YS.ui.toast('Let go!', 700); return; } if (sp.state === 'stick') charge = 0; };
-const aimUp = () => { if (charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(viewFwd(), power())); hideHint(); } charge = -1; };
+const aimUp = () => { if (charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(viewFwd(), power())); hideHint(); ups.reach = true; } charge = -1; };
 const power = () => Math.min(1, charge / T.CHARGE);
 const hideHint = () => $('hint').classList.add('gone');
 const glue = () => {
@@ -2717,28 +2791,34 @@ addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === 'Space') aimDown(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset(); else if (e.code === 'KeyM') toggleSound();
+  if (e.code === 'Space') aimDown(); else if (e.code === 'KeyQ') ups.down(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset(); else if (e.code === 'KeyM') toggleSound();
 });
-addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') aimUp(); });
-addEventListener('blur', () => { keys.clear(); charge = -1; });
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') aimUp(); else if (e.code === 'KeyQ') ups.up(); });
+addEventListener('blur', () => { keys.clear(); charge = -1; ups.held = false; });
 const locked = () => document.pointerLockElement === canvas;
 canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) aimDown(); else if (e.button === 2) glue(); } });
 addEventListener('mouseup', e => { if (locked() && e.button === 0) aimUp(); });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('mousemove', e => { if (locked()) lookBy(e.movementX * 0.0026, e.movementY * 0.0026); });
+document.addEventListener('mousemove', e => { if (ups.held) ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) lookBy(e.movementX * 0.0026, e.movementY * 0.0026); });
 document.addEventListener('pointerlockchange', () => { if (!locked()) charge = -1; });
 let stickId = null;
 YS.Pointers(canvas, {
   down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; return true; },
   drag(p, dx, dy) {
-    if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked()) lookBy(dx * 0.006, dy * 0.006);
+    if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !ups.held) lookBy(dx * 0.006, dy * 0.006);
   },
   up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
   zoom(f) { view.dist = clamp(view.dist * f, 2.5, 14); },
   tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
 });
 const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => { charge = -1; }); } };
-btn('leap', aimDown, aimUp); btn('snd', () => toggleSound()); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
+btn('leap', aimDown, aimUp);
+{ // the Uppies button: tap for a gesture, hold and drag to move the legs yourself
+  const b = $('uppies'); let last = null;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; ups.down(); });
+  b.addEventListener('pointermove', e => { if (!last) return; ups.move((e.clientX - last[0]) * 0.012, (e.clientY - last[1]) * 0.012); last = [e.clientX, e.clientY]; });
+  for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { if (last) ups.up(); last = null; });
+} btn('snd', () => toggleSound()); btn('glue', glue); btn('cut', cutLine); btn('reset', reset);
 
 // ---- game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
 // X or RB glues a web, B or LB snips, LT sneaks, View resets, Menu mutes. Xbox pads report the 'standard' layout in
@@ -2755,20 +2835,22 @@ function pollPad(dt) {
   pad.move = [L[0], -L[1]];
   const lm = Math.hypot(L[0], L[1]);
   pad.sneak = LT > 0.35 || lm > 0 && lm < 0.55;
-  const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed
-  if (rl > 0) lookBy(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
+  const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed; holding Y it works the uppies instead
+  if (bt(3) && rl > 0) ups.move(R[0] * 3 * dt, R[1] * 3 * dt);
+  else if (rl > 0) lookBy(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
   const now = {
     leap: bt(0) || RT > 0.5, glue: bt(2) || bt(5), snip: bt(1) || bt(4),
-    reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7),
+    reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7), uppies: bt(3),
   };
   const press = k => now[k] && !pad.held[k], release = k => !now[k] && pad.held[k];
   if (press('leap')) aimDown(); if (release('leap')) aimUp();
   if (press('glue')) glue(); if (press('snip')) cutLine(); if (press('reset')) reset(); if (press('sound')) toggleSound();
+  if (press('uppies')) ups.down(); if (release('uppies')) ups.up();
   pad.held = now;
 }
 // a little rumble, where the pad and browser support it
 const rumble = (strong, weak, ms) => { const a = pad.gp && pad.gp.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); };
-addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim, let go to leap. X webs, B snips, LT sneaks.'; });
+addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim, let go to leap. X webs, B snips, LT sneaks. Tap Y for uppies, hold Y and use the right stick to wave.'; });
 addEventListener('gamepaddisconnected', () => YS.ui.toast('Controller gone', 1200));
 
 const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
@@ -2898,6 +2980,7 @@ YS.loop(dt => {
   if (charge >= 0) { charge += dt; if (sp.state !== 'stick') charge = -1; }
   if (charge >= 0) sp.face(viewFwd(), 8, dt);
   pollPad(dt);
+  ups.tick(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
   crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught }); // the others, and riding on them
   sp.step(dt, inp);
@@ -2939,8 +3022,8 @@ YS.loop(dt => {
   sfx.buzz(flies, cam);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line.';
-YS.climbGame = { ghost: () => ghost, pad, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag.';
+YS.climbGame = { ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
 }
 
 </script>

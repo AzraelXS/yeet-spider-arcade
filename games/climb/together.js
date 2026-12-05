@@ -88,6 +88,8 @@
       const rel = (typeof m.on === 'number' || typeof m.on === 'string') && [m.lp, m.lu, m.ln, m.lf].every(ok3) ? { on: m.on, lp: m.lp, lu: m.lu, ln: m.ln, lf: m.lf } : { on: null };
       o.buf.push({ ts: m.ts, o: { p: m.p, up: m.up, n: m.n, f: m.f, v: m.v, state: m.st, airT: +m.at || 0, squash: +m.q || 0, line, ...rel } });
       if (o.buf.length > BUF) o.buf.shift();
+      const u = Array.isArray(m.u) && m.u.length === 3 && m.u.every(Number.isFinite) ? m.u.map(x => Math.max(-1, Math.min(1, x))) : [0, 0, 0];
+      o.u = { w: Math.max(0, u[0]), l: u[1], r: u[2] }; // uppies: the front legs raised
       o.sneak = !!m.sn; o.squint = !!m.sq; o.caught = m.c | 0;
       if (m.et > 0.5 && o.eat <= 0) o.eat = 0.9;
     }
@@ -127,7 +129,7 @@
       }
       o.carF = Fc; o.carOn = Fc ? s.on : null; o.on = s.on;
       const all = sdf.bodies; sdf.bodies = all.filter(b => b.owner !== o.id); // its feet don't stand on itself
-      o.c.puppet(s, dt); sdf.bodies = all;
+      s.u = o.u; o.c.puppet(s, dt); sdf.bodies = all;
       o.seen = true; o.F = o.c.drawFrame();
       return o.F;
     }
@@ -155,7 +157,7 @@
         sendT = 0;
         const s = sp.snap();
         const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
-          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, et: r2(mine.eatT), c: mine.caught };
+          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), et: r2(mine.eatT), c: mine.caught };
         if (ride && ride.F) Object.assign(m, { on, lp: v3(inF(ride.F, s.p)), lu: v3(dirIn(ride.F, s.up)), ln: v3(dirIn(ride.F, s.n)), lf: v3(dirIn(ride.F, s.f)) });
         net.send(m);
       }
