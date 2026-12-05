@@ -22,7 +22,12 @@
     return v => rot(v, ax, t);
   }
   const flat = (v, n) => sub(v, mul(n, dot(v, n)));
-  YS.climbMath = { rot, turn, flat };
+  // frames {o, x, y, z}: a point or a direction into the frame's own coordinates and back out
+  const inF = (F, q) => { const d = sub(q, F.o); return [dot(d, F.x), dot(d, F.y), dot(d, F.z)]; };
+  const dirIn = (F, v) => [dot(v, F.x), dot(v, F.y), dot(v, F.z)];
+  const dirOut = (F, l) => add(add(mul(F.x, l[0]), mul(F.y, l[1])), mul(F.z, l[2]));
+  const outF = (F, l) => add(F.o, dirOut(F, l));
+  YS.climbMath = { rot, turn, flat, inF, outF, dirIn, dirOut };
 
   YS.Climber = function (sdf) {
     const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
@@ -52,6 +57,18 @@
     };
     // ---- playing together (together.js): what another page needs to show this spider, and showing one from there ----
     C.snap = () => ({ p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
+    // carried along by what it stands on (another spider) as that moves from frame F0 to F1: body, heading and feet
+    C.carry = (F0, F1) => {
+      const P = q => outF(F1, inF(F0, q)), D = v => dirOut(F1, dirIn(F0, v));
+      C.p = P(C.p); C.up = norm(D(C.up)); C.n = norm(D(C.n)); C.f = norm(D(C.f)); C.v = D(C.v);
+      for (const ft of feet) { ft.p = P(ft.p); ft.n = norm(D(ft.n)); if (ft.from) ft.from = P(ft.from); }
+    };
+    // where it can be climbed: head and abdomen as two capsules (body frame, full-size units) for sdf.bodies
+    C.shapes = (owner, k) => {
+      const F = drawFrame(), at = l => outF(F, mul(l, SIZE));
+      return [{ type: 'cap', a: at([0, 0.12, -0.3]), b: at([0, 0.12, 0.6]), r: 0.42 * SIZE, k, owner },
+        { type: 'cap', a: at([0, 0.05, -1.55]), b: at([0, 0.05, -0.75]), r: 0.48 * SIZE, k, owner }];
+    };
     // another player's spider: the body comes from the network, the legs step for themselves here
     C.puppet = (o, dt) => {
       const far = len(sub(o.p, C.p)) > 3;

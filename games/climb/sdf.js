@@ -1,5 +1,7 @@
 // climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
 //   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
+// Three lists: solids (the kitchen), strands (web) and bodies (the other players' spiders, rebuilt every frame by
+// together.js, so spiders can climb on each other). A shape's own `k` replaces K, the inside-corner rounding.
 // exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K) so the body can roll
 // from floor to wall to ceiling; outside corners round themselves, because the body rides at a fixed distance.
 (function (YS) {
@@ -32,17 +34,23 @@
 
   // K: inside-corner rounding; must leave room for the spider's nose
   YS.Sdf = function (solids, K = 2.4) {
-    const S = { solids, strands: [] };
+    const S = { solids, strands: [], bodies: [] };
     const nearest = (list, p, best) => { for (const s of list) { const e = eval1(s, p); if (!best || e.d < best.d) best = e; } return best; };
     S.solid = p => nearest(solids, p, null);
-    S.exact = p => nearest(S.strands, p, S.solid(p));
+    S.exact = p => nearest(S.bodies, p, nearest(S.strands, p, S.solid(p)));
+    // the body (another spider) that is the nearest surface to p, if one is within reach
+    S.bodyAt = (p, reach) => {
+      let best = null, bd = reach;
+      for (const s of S.bodies) { const d = eval1(s, p).d; if (d < bd) { bd = d; best = s; } }
+      return best && bd < nearest(S.strands, p, S.solid(p)).d ? best : null;
+    };
     S.smooth = p => {
       let d = Infinity, g = [0, 1, 0];
-      for (const list of [solids, S.strands]) for (const s of list) {
-        const e = eval1(s, p);
-        if (e.d > d + K) continue;
-        if (d > e.d + K) { d = e.d; g = e.n; continue; }
-        const k = K * clamp(1 - dot(g, e.n) / (len(g) || 1), 0, 1); // flush surfaces meet without a bump
+      for (const list of [solids, S.strands, S.bodies]) for (const s of list) {
+        const e = eval1(s, p), sk = s.k || K;
+        if (e.d > d + sk) continue;
+        if (d > e.d + sk) { d = e.d; g = e.n; continue; }
+        const k = sk * clamp(1 - dot(g, e.n) / (len(g) || 1), 0, 1); // flush surfaces meet without a bump
         if (k < 1e-4) { if (e.d < d) { d = e.d; g = e.n; } continue; }
         const h = clamp(0.5 + 0.5 * (d - e.d) / k, 0, 1);
         d = d + (e.d - d) * h - k * h * (1 - h); g = lerp(g, e.n, h);

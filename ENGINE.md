@@ -86,6 +86,12 @@ passes messages on and keeps the room's web strands for whoever comes in later, 
   their legs step on this side (`Climber.puppet`).
 - **Webs**: every strand has an id and its maker's web colour (`mine` marks this page's). Any strand can be walked on,
   trap flies, and be snipped by anyone. Reset only takes back your own.
+- **Climbing on each other**: every other spider is two capsules (head, abdomen) in the climb field (`sdf.bodies`,
+  `Climber.shapes`), so walking into a friend takes you up onto their back, and a leap can land there. A spider
+  standing on another is carried along with it (`Climber.carry`, from the carrier's last frame to this one), through
+  turns and leaps. The rider sends where it is in the carrier's own frame (`on`, `lp`...), so every page shows it on
+  the carrier as that page shows the carrier. A spider standing still only climbs one that is under it, so a climber
+  doesn't shove it about, and nobody stands on their own rider.
 - **Flies**: one page is the host (the earliest one still looking at its page) and runs them (`flies.update` with every
   spider scaring them), sending `flies.snap()` 10 times a second. The others glide after that (`follow`/`mirror`) and
   claim what their spider catches (`eat` -> `flies.claim`); each page counts its own catches. When the host leaves or

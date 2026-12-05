@@ -6,7 +6,8 @@ const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
 const flies = YS.Flies(sdf);
 // playing together, when served by the home server (together.js). Each spider starts in its own spot along the
-// counter; one still waiting at the start when the others are found moves over to it
+// counter (the server's number for the page picks it); one still waiting at the start when the others are found
+// moves over to it
 const startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * Math.ceil(n / 2), 0, 0]);
 const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < 1) sp.place(startAt(n)); });
 let caught = 0, eatT = 0;
@@ -51,7 +52,7 @@ const glue = () => {
 };
 const cutLine = () => { const r = sp.snip(); if (r) YS.ui.toast(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); };
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
-const reset = () => { sp.place(startAt(crew.crew().length)); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
+const reset = () => { sp.place(startAt(crew.slot())); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -122,7 +123,7 @@ function input() {
 function hud() {
   const hang = sp.hanging(), li = sp.line, u = sp.up[1];
   YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
-    : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
+    : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : crew.riding() ? `Riding on ${crew.riding()}` : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
   YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE}` : 'none');
   YS.ui.text('flies', String(caught));
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
@@ -238,8 +239,8 @@ YS.loop(dt => {
   if (charge >= 0) sp.face(viewFwd(), 8, dt);
   pollPad(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
+  crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught }); // the others, and riding on them
   sp.step(dt, inp);
-  crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught });
   for (const e of crew.hunt(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth: sp.mouth() }, world_t)) {
     caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);

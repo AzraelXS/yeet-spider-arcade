@@ -1886,6 +1886,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
 //   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
+// Three lists: solids (the kitchen), strands (web) and bodies (the other players' spiders, rebuilt every frame by
+// together.js, so spiders can climb on each other). A shape's own `k` replaces K, the inside-corner rounding.
 // exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K) so the body can roll
 // from floor to wall to ceiling; outside corners round themselves, because the body rides at a fixed distance.
 (function (YS) {
@@ -1918,17 +1920,23 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
   // K: inside-corner rounding; must leave room for the spider's nose
   YS.Sdf = function (solids, K = 2.4) {
-    const S = { solids, strands: [] };
+    const S = { solids, strands: [], bodies: [] };
     const nearest = (list, p, best) => { for (const s of list) { const e = eval1(s, p); if (!best || e.d < best.d) best = e; } return best; };
     S.solid = p => nearest(solids, p, null);
-    S.exact = p => nearest(S.strands, p, S.solid(p));
+    S.exact = p => nearest(S.bodies, p, nearest(S.strands, p, S.solid(p)));
+    // the body (another spider) that is the nearest surface to p, if one is within reach
+    S.bodyAt = (p, reach) => {
+      let best = null, bd = reach;
+      for (const s of S.bodies) { const d = eval1(s, p).d; if (d < bd) { bd = d; best = s; } }
+      return best && bd < nearest(S.strands, p, S.solid(p)).d ? best : null;
+    };
     S.smooth = p => {
       let d = Infinity, g = [0, 1, 0];
-      for (const list of [solids, S.strands]) for (const s of list) {
-        const e = eval1(s, p);
-        if (e.d > d + K) continue;
-        if (d > e.d + K) { d = e.d; g = e.n; continue; }
-        const k = K * clamp(1 - dot(g, e.n) / (len(g) || 1), 0, 1); // flush surfaces meet without a bump
+      for (const list of [solids, S.strands, S.bodies]) for (const s of list) {
+        const e = eval1(s, p), sk = s.k || K;
+        if (e.d > d + sk) continue;
+        if (d > e.d + sk) { d = e.d; g = e.n; continue; }
+        const k = sk * clamp(1 - dot(g, e.n) / (len(g) || 1), 0, 1); // flush surfaces meet without a bump
         if (k < 1e-4) { if (e.d < d) { d = e.d; g = e.n; } continue; }
         const h = clamp(0.5 + 0.5 * (d - e.d) / k, 0, 1);
         d = d + (e.d - d) * h - k * h * (1 - h); g = lerp(g, e.n, h);
@@ -2030,7 +2038,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
     return v => rot(v, ax, t);
   }
   const flat = (v, n) => sub(v, mul(n, dot(v, n)));
-  YS.climbMath = { rot, turn, flat };
+  // frames {o, x, y, z}: a point or a direction into the frame's own coordinates and back out
+  const inF = (F, q) => { const d = sub(q, F.o); return [dot(d, F.x), dot(d, F.y), dot(d, F.z)]; };
+  const dirIn = (F, v) => [dot(v, F.x), dot(v, F.y), dot(v, F.z)];
+  const dirOut = (F, l) => add(add(mul(F.x, l[0]), mul(F.y, l[1])), mul(F.z, l[2]));
+  const outF = (F, l) => add(F.o, dirOut(F, l));
+  YS.climbMath = { rot, turn, flat, inF, outF, dirIn, dirOut };
 
   YS.Climber = function (sdf) {
     const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
@@ -2060,6 +2073,18 @@ gl_FragColor=vec4(col,uAlpha);}`;
     };
     // ---- playing together (together.js): what another page needs to show this spider, and showing one from there ----
     C.snap = () => ({ p: C.p, up: C.up, n: C.n, f: C.f, v: C.v, state: C.state, airT: C.airT, squash: C.squash, line: C.line && { pts: C.line.pts, taut: C.line.taut } });
+    // carried along by what it stands on (another spider) as that moves from frame F0 to F1: body, heading and feet
+    C.carry = (F0, F1) => {
+      const P = q => outF(F1, inF(F0, q)), D = v => dirOut(F1, dirIn(F0, v));
+      C.p = P(C.p); C.up = norm(D(C.up)); C.n = norm(D(C.n)); C.f = norm(D(C.f)); C.v = D(C.v);
+      for (const ft of feet) { ft.p = P(ft.p); ft.n = norm(D(ft.n)); if (ft.from) ft.from = P(ft.from); }
+    };
+    // where it can be climbed: head and abdomen as two capsules (body frame, full-size units) for sdf.bodies
+    C.shapes = (owner, k) => {
+      const F = drawFrame(), at = l => outF(F, mul(l, SIZE));
+      return [{ type: 'cap', a: at([0, 0.12, -0.3]), b: at([0, 0.12, 0.6]), r: 0.42 * SIZE, k, owner },
+        { type: 'cap', a: at([0, 0.05, -1.55]), b: at([0, 0.05, -0.75]), r: 0.48 * SIZE, k, owner }];
+    };
     // another player's spider: the body comes from the network, the legs step for themselves here
     C.puppet = (o, dt) => {
       const far = len(sub(o.p, C.p)) > 3;
@@ -2436,20 +2461,25 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   - everyone's web strands are shared: walk on them, trap flies in them, snip them. The server keeps them for
 //     whoever comes in later, until everyone has gone
 //   - one page, the host, runs the flies for everyone (flies.js); the others show them and claim what they catch
+//   - spiders can climb on each other: every other spider is two capsules in the world (sdf.bodies), and one standing
+//     on another is carried along by it. A rider sends where it is on its carrier (in the carrier's own frame), so
+//     on every page it sits on the carrier as shown there, however late the messages are
 // Opened from disk, or with nobody else around, it changes nothing: the game plays alone as before.
 (function (YS) {
-  const { add, sub, mul, len, lerp } = YS.math;
+  const { add, sub, mul, dot, len, lerp } = YS.math;
+  const { inF, outF, dirIn, dirOut } = YS.climbMath, T = YS.CLIMB;
+  const BODY_K = 0.25, RIDE_REACH = 1.6; // corner rounding where a spider meets the floor; how near (x RIDE) counts as on it
   const SEND = 1 / 20, FLY_SEND = 1 / 10, DELAY = 0.12, BUF = 24;
   const r2 = x => Math.round(x * 100) / 100, r3 = x => Math.round(x * 1000) / 1000, v3 = v => v.map(r3);
   const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(x => Number.isFinite(x) && Math.abs(x) < 1e4);
   const nl = (a, b, t) => { const v = lerp(a, b, t), l = len(v); return l > 1e-6 ? mul(v, 1 / l) : b; };
   const now = () => performance.now() / 1000;
 
-  // joined(n): called on coming into a room with n others already in it
+  // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot
   YS.ClimbTogether = function (sp, sdf, flies, joined) {
     const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
     const tags = document.getElementById('tags'), toast = (m, ms) => YS.ui.toast(m, ms);
-    let sendT = 0, flyT = 0;
+    let sendT = 0, flyT = 0, stamp = 0, on = null, onSince = 0, meF = null;
     const net = YS.Net('climb', { look: () => YS.look.current, welcome, join, leave, host, lost, full, message });
     const myId = () => net && net.open ? net.id : 'me';
 
@@ -2488,7 +2518,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (const s of m.strands || []) strandIn(s);
       for (const s of mine) if (!theirs.has(s.id)) net.send({ t: 'web+', s: wire(s) });
       if (others.size) toast(`Hunting with ${names([...others.values()].map(o => o.name))}!`, 1800);
-      if (joined) joined(others.size);
+      if (joined && others.size) joined(1 + (m.you - 1) % 4);
     }
     function join(p) { const o = add1(p); toast(`${o.name} joined the hunt!`, 1500); sendT = SEND; }
     function leave(p) { const o = others.get(p.id); if (o) toast(`${o.name} went home`, 1300); drop(p.id); }
@@ -2511,7 +2541,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       o.off = o.off === null || lag < o.off ? lag : o.off + 0.0005; // the quickest a message has come: clock gap + least delay
       const last = o.buf[o.buf.length - 1];
       if (last && m.ts <= last.ts) return;
-      o.buf.push({ ts: m.ts, o: { p: m.p, up: m.up, n: m.n, f: m.f, v: m.v, state: m.st, airT: +m.at || 0, squash: +m.q || 0, line } });
+      const rel = (typeof m.on === 'number' || typeof m.on === 'string') && [m.lp, m.lu, m.ln, m.lf].every(ok3) ? { on: m.on, lp: m.lp, lu: m.lu, ln: m.ln, lf: m.lf } : { on: null };
+      o.buf.push({ ts: m.ts, o: { p: m.p, up: m.up, n: m.n, f: m.f, v: m.v, state: m.st, airT: +m.at || 0, squash: +m.q || 0, line, ...rel } });
       if (o.buf.length > BUF) o.buf.shift();
       o.sneak = !!m.sn; o.squint = !!m.sq; o.caught = m.c | 0;
       if (m.et > 0.5 && o.eat <= 0) o.eat = 0.9;
@@ -2528,24 +2559,61 @@ gl_FragColor=vec4(col,uAlpha);}`;
         return { ...B.o, p: add(B.o.p, mul(B.o.v, ahead)) };
       }
       const k = Math.max(0, Math.min(1, (rt - A.ts) / (B.ts - A.ts))), a = A.o, c = B.o, near = k < 0.5 ? a : c;
+      const ride = a.on !== null && a.on === c.on; // on the same spider both times: slide along its back
       return { p: lerp(a.p, c.p, k), up: nl(a.up, c.up, k), n: nl(a.n, c.n, k), f: nl(a.f, c.f, k), v: lerp(a.v, c.v, k),
-        state: near.state, airT: lerp([a.airT], [c.airT], k)[0], squash: a.squash + (c.squash - a.squash) * k, line: near.line };
+        state: near.state, airT: lerp([a.airT], [c.airT], k)[0], squash: a.squash + (c.squash - a.squash) * k, line: near.line,
+        on: near.on, lp: ride ? lerp(a.lp, c.lp, k) : near.lp, lu: ride ? nl(a.lu, c.lu, k) : near.lu, ln: ride ? nl(a.ln, c.ln, k) : near.ln, lf: ride ? nl(a.lf, c.lf, k) : near.lf };
     }
 
     // ---- every frame ----
     // mine: {sneak, squint, eatT, caught}
+    // one other spider for this frame: where it is (on whatever it rides, placed first), legs stepping
+    function show(o, dt, depth = 0) {
+      if (o.stamp === stamp) return o.F;
+      o.stamp = stamp; o.Fprev = o.F;
+      const s = body(o); if (!s) return null;
+      let Fc = null;
+      if (s.on !== null && s.on !== undefined) {
+        if (s.on === myId()) Fc = meF;
+        else { const c = others.get(s.on); if (c && depth < 4) Fc = show(c, dt, depth + 1); }
+      }
+      if (Fc) {
+        s.p = outF(Fc, s.lp); s.up = dirOut(Fc, s.lu); s.n = dirOut(Fc, s.ln); s.f = dirOut(Fc, s.lf);
+        if (o.carF && o.carOn === s.on) o.c.carry(o.carF, Fc); // its feet ride along too
+      }
+      o.carF = Fc; o.carOn = Fc ? s.on : null; o.on = s.on;
+      const all = sdf.bodies; sdf.bodies = all.filter(b => b.owner !== o.id); // its feet don't stand on itself
+      o.c.puppet(s, dt); sdf.bodies = all;
+      o.seen = true; o.F = o.c.drawFrame();
+      return o.F;
+    }
     function tick(dt, mine) {
+      // what this spider is standing on, from last frame: another spider carries it along
+      const under = sp.state === 'stick' ? sdf.bodyAt(sp.p, T.RIDE * RIDE_REACH) : null, was = on;
+      on = under ? under.owner : null;
+      if (on !== null && on !== was && now() - onSince > 2) { const o = others.get(on); if (o) toast(`Piggyback on ${o.name}!`, 1200); }
+      if (on !== null) onSince = now();
+      meF = sp.drawFrame(); stamp++;
+      for (const o of others.values()) { o.eat = Math.max(0, o.eat - dt); show(o, dt); }
+      const ride = on !== null && others.get(on);
+      if (ride && ride.Fprev && ride.F) sp.carry(ride.Fprev, ride.F);
+      // the others are something to climb: one under this spider holds it up; walking or leaping, it climbs onto any.
+      // Standing still it isn't shoved about by spiders climbing it, and it never stands on its own rider
+      sdf.bodies.length = 0;
+      const going = sp.state === 'air' || len(sp.v) > 0.5;
       for (const o of others.values()) {
-        const s = body(o); o.eat = Math.max(0, o.eat - dt);
-        if (s) { o.c.puppet(s, dt); o.seen = true; }
+        if (!o.seen || o.on === myId()) continue;
+        if (going || o.id === on || dot(sub(o.c.p, sp.p), sp.up) < -0.1 * T.SIZE) sdf.bodies.push(...o.c.shapes(o.id, BODY_K));
       }
       if (!net || !net.open) return;
       sendT += dt; flyT += dt;
       if (sendT >= SEND) {
         sendT = 0;
         const s = sp.snap();
-        net.send({ t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
-          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, et: r2(mine.eatT), c: mine.caught });
+        const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
+          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, et: r2(mine.eatT), c: mine.caught };
+        if (ride && ride.F) Object.assign(m, { on, lp: v3(inF(ride.F, s.p)), lu: v3(dirIn(ride.F, s.up)), ln: v3(dirIn(ride.F, s.n)), lf: v3(dirIn(ride.F, s.f)) });
+        net.send(m);
       }
       if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) net.send({ t: 'flies', f: flies.snap() }); }
     }
@@ -2582,6 +2650,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       net, tick, hunt, label,
       others: () => [...others.values()].filter(o => o.seen),
       crew: () => [...others.values()].map(o => o.name),
+      slot: () => net && net.open && others.size ? 1 + (net.id - 1) % 4 : 0,
+      riding: () => { const o = on !== null && others.get(on); return o ? o.name : null; },
       alone: () => !net || !net.open || !others.size,
       isHost: () => !net || net.isHost(),
     };
@@ -2596,7 +2666,8 @@ const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
 const flies = YS.Flies(sdf);
 // playing together, when served by the home server (together.js). Each spider starts in its own spot along the
-// counter; one still waiting at the start when the others are found moves over to it
+// counter (the server's number for the page picks it); one still waiting at the start when the others are found
+// moves over to it
 const startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * Math.ceil(n / 2), 0, 0]);
 const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < 1) sp.place(startAt(n)); });
 let caught = 0, eatT = 0;
@@ -2641,7 +2712,7 @@ const glue = () => {
 };
 const cutLine = () => { const r = sp.snip(); if (r) YS.ui.toast(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); };
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
-const reset = () => { sp.place(startAt(crew.crew().length)); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
+const reset = () => { sp.place(startAt(crew.slot())); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -2712,7 +2783,7 @@ function input() {
 function hud() {
   const hang = sp.hanging(), li = sp.line, u = sp.up[1];
   YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
-    : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
+    : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : crew.riding() ? `Riding on ${crew.riding()}` : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
   YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE}` : 'none');
   YS.ui.text('flies', String(caught));
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
@@ -2828,8 +2899,8 @@ YS.loop(dt => {
   if (charge >= 0) sp.face(viewFwd(), 8, dt);
   pollPad(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
+  crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught }); // the others, and riding on them
   sp.step(dt, inp);
-  crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught });
   for (const e of crew.hunt(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth: sp.mouth() }, world_t)) {
     caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
