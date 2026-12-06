@@ -8,7 +8,7 @@ Only the standard library. Serves the built pages in play/ and keeps each player
 My spiders shelf, best scores, settings: whatever the games put in YS.store) in a small SQLite file.
 
 How it fits together:
-  - Players have passwords. The front page asks "Who's playing?" (games/wardrobe/players.js): logging in (or making
+  - Players have passwords. The front page asks you to log in (games/wardrobe/players.js): logging in (or making
     a new player) gives the browser a session cookie, ys_session. The cookie holds a random token; the database keeps
     only its SHA-256, and passwords only as scrypt hashes. Too many wrong passwords and logging in waits a few minutes.
   - Every page this serves gets that player's saved data put into it (window.YS_SERVER), so the games
@@ -17,9 +17,10 @@ How it fits together:
     Everyone in that game on this server shares one room. The server passes each spider's moves to the others
     and keeps the room's web strands for whoever joins later; one player's page, the host, runs the flies.
 
-Home network (the default): the front page lists everyone's spiders, and a player made before passwords existed
-can be given one by whoever picks them first. For the internet, run it behind HTTPS (Caddy, a Cloudflare tunnel...)
-with --public: no list of players (log in by name), no unclaimed players, and the cookie only goes over HTTPS.
+Nobody gets a list of who plays here: you log in by typing your name and password. On the home network (the
+default) a player made before passwords existed can be given one by whoever logs in as them first. For the
+internet, run it behind HTTPS (Caddy, a Cloudflare tunnel...) with --public: no claiming players without a
+password, and the cookie only goes over HTTPS. One address can make 5 new players an hour.
 
 Forgotten password:   python3 server.py --reset-password NAME     (asks for the new one)
 """
@@ -34,12 +35,12 @@ COOKIE = 'ys_session'
 SESSION_DAYS = 365        # a device stays logged in this long (or until it logs out)
 PW_MIN, PW_MAX = 6, 128
 TRIES, TRIES_IP, TRIES_WINDOW = 6, 30, 300  # wrong passwords allowed per name, and per address, in that many seconds
+SIGNUPS_PER_IP = (5, 3600)  # new players one address can make, in that many seconds
 KEY_RE = re.compile(r'^ys[.\-][A-Za-z0-9._\-]{1,40}$')  # the names YS.store uses: ys.look.v1, ys-crossing-best...
 MAX_BODY = 512 * 1024
 MAX_VALUE = 128 * 1024
 MAX_KEYS = 64
 NAME_MAX = 20
-BESTS = ('ys-crossing-best', 'ys-golf-best', 'ys-climb-best', 'ys-lab-best')  # shown in the picker (see engine/store.js)
 LIVE_GAMES = ('climb',)     # games that play together
 LIVE_MAX = 8                # spiders in one room
 LIVE_MSG = 64 * 1024        # biggest message a page may send
@@ -83,20 +84,6 @@ class DB:
     def data(self, pid):
         with self.open() as c:
             return dict(c.execute('SELECT key, value FROM data WHERE player=?', (pid,)).fetchall())
-
-    def players(self):
-        with self.open() as c:
-            rows = c.execute('SELECT id, name, pw IS NOT NULL FROM players ORDER BY created').fetchall()
-            out = []
-            for pid, name, locked in rows:
-                kv = dict(c.execute('SELECT key, value FROM data WHERE player=? AND key IN (%s)' % ','.join('?' * (len(BESTS) + 1)),
-                                    (pid, 'ys.look.v1') + BESTS).fetchall())
-                try:
-                    look = json.loads(kv.pop('ys.look.v1', 'null'))
-                except ValueError:
-                    look = None
-                out.append({'id': pid, 'name': name, 'locked': bool(locked), 'bests': kv, 'look': look})
-        return out
 
     def add(self, name, pw, data, most):
         with self.open() as c:
@@ -185,12 +172,13 @@ def token_hash(token):
 
 
 class Tries:
-    """Wrong passwords, per name (TRIES) and per address (TRIES_IP): past that in TRIES_WINDOW seconds, logging in waits."""
-    def __init__(self):
-        self.lock, self.seen = threading.Lock(), {}
+    """Counts things per key ('name:sam', 'ip:10.0.0.5'...): past a kind's limit within its window, wait.
+    rules: {kind: (how many, seconds)}, kind being the key's part before the colon."""
+    def __init__(self, rules):
+        self.lock, self.seen, self.rules = threading.Lock(), {}, rules
 
     def _recent(self, key, now):
-        t = [x for x in self.seen.get(key, ()) if now - x < TRIES_WINDOW]
+        t = [x for x in self.seen.get(key, ()) if now - x < self.rules[key.split(':')[0]][1]]
         if t:
             self.seen[key] = t
         else:
@@ -201,8 +189,13 @@ class Tries:
         """Seconds until another try is allowed (0: go ahead)."""
         now = time.time()
         with self.lock:
-            return max([int(TRIES_WINDOW - (now - t[0])) + 1 for k in keys for t in [self._recent(k, now)]
-                        if len(t) >= (TRIES_IP if k.startswith('ip:') else TRIES)] or [0])
+            out = 0
+            for k in keys:
+                n, window = self.rules[k.split(':')[0]]
+                t = self._recent(k, now)
+                if len(t) >= n:
+                    out = max(out, int(window - (now - t[-n])) + 1)
+            return out
 
     def wrong(self, *keys):
         now = time.time()
@@ -218,7 +211,8 @@ class Tries:
             self.seen.pop(name_key, None)
 
 
-TRIES_LOG = Tries()
+TRIES_LOG = Tries({'name': (TRIES, TRIES_WINDOW), 'pid': (TRIES, TRIES_WINDOW), 'ip': (TRIES_IP, TRIES_WINDOW)})  # wrong passwords
+SIGNUPS = Tries({'ip': SIGNUPS_PER_IP})  # new players made from one address
 
 
 class Conn:
@@ -462,7 +456,7 @@ class Handler(SimpleHTTPRequestHandler):
     server_version = 'YeetSpider/1'
     db = None  # set in main
     public = False  # --public: on the internet, behind HTTPS
-    most = 24  # --max-players
+    most = 1000  # --max-players
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=PLAY, **kw)
@@ -534,8 +528,6 @@ class Handler(SimpleHTTPRequestHandler):
     # ---- pages ----
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
-        if path == '/api/players':  # on the internet, nobody gets a list of who plays here
-            return self.send(200, {'players': [] if self.public else self.db.players(), 'current': self.player_id(), 'public': self.public})
         if path == '/api/live':
             return self.live()
         if path.startswith('/api/'):
@@ -611,10 +603,17 @@ class Handler(SimpleHTTPRequestHandler):
             data = {k: v for k, v in (given.items() if isinstance(given, dict) else ())
                     if clean_data({k: v}) is not None}
             data = dict(list(data.items())[:MAX_KEYS])
+            wait = SIGNUPS.wait('ip:' + self.client())
+            if wait:
+                return self.fail(429, f'Lots of new players from here lately. Try again in {max(1, round(wait / 60))} minutes.')
             try:
                 pid = self.db.add(name, pw, data, self.most)
             except ValueError as e:
                 return self.fail(409, str(e))
+            SIGNUPS.wrong('ip:' + self.client())  # (counts it)
+            old = self.token()
+            if old:
+                self.db.logout(old)
             return self.send(200, {'id': pid, 'name': name}, extra=self.set_session(self.db.login(pid)))
         if path == '/api/login':
             name, pw = clean_name(b.get('name')), b.get('password')
@@ -670,8 +669,8 @@ def main():
     ap.add_argument('--host', default='0.0.0.0', help='address to listen on (default: all)')
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--db', default=os.path.join(ROOT, 'data', 'arcade.db'), help='SQLite file (default: data/arcade.db)')
-    ap.add_argument('--public', action='store_true', help='on the internet, behind an HTTPS proxy: no player list, secure cookies')
-    ap.add_argument('--max-players', type=int, default=24, help='most players that can be made (default: 24)')
+    ap.add_argument('--public', action='store_true', help='on the internet, behind an HTTPS proxy: secure cookies, no claiming players without a password')
+    ap.add_argument('--max-players', type=int, default=24, help='most players that can be made (default: 1000)')
     ap.add_argument('--reset-password', metavar='NAME', help="set a player's password (asks for it), then quit")
     a = ap.parse_args()
     Handler.db = DB(a.db)

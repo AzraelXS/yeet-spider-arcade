@@ -99,29 +99,19 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #slist .del.sure{background:#c0352b;border-color:#ff6b5a;color:#fff}
 #slist .empty{color:var(--dim);font-size:14px;text-align:center;padding:10px 0}
 #who{max-width:150px;overflow:hidden;text-overflow:ellipsis}
-#players{z-index:10;display:grid;gap:8px;width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:18px 18px 16px}
-#players h2{font-size:28px;margin-bottom:2px}
+#players{z-index:10;display:grid;gap:10px;width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow-y:auto;padding:20px 18px 16px}
+#players h2{font-size:30px;margin-bottom:0}
 #players p{margin:0;font-size:14px;min-height:1.4em}
-#plist{list-style:none;margin:0;padding:0 2px;display:grid;gap:6px;overflow-y:auto;max-height:min(50vh,380px)}
-#plist button{width:100%;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 10px;text-align:left;min-height:56px;padding:8px 12px;white-space:normal}
-#plist button.me{border-color:var(--acc)}
-#plist .dots{grid-row:span 2;display:flex}
-#plist .dot{width:20px;height:20px;border-radius:50%;border:2px solid rgba(0,0,0,.35);margin-left:-6px}
-#plist .dot:first-child{margin-left:0}
-#plist .dot.rainbow{background:conic-gradient(#ff4f4f,#ffd23f,#5ee36a,#3fe0c8,#4aa8ff,#7b5cff,#ff4fa3,#ff4f4f)}
-#plist .dot.candy{background:linear-gradient(135deg,#ff9edb,#cdb0ff 50%,#9ad1ff)}
-#plist .pn{font-size:18px}
-#plist small{color:var(--acc);font-size:12px}
-#plist .tro{grid-column:2 / span 2;font-size:12px;font-weight:500;color:var(--dim)}
-#players form{display:flex;flex-wrap:wrap;gap:6px}
-#players form[hidden]{display:none}
-#players form h3{flex:1 0 100%;margin:4px 0 0;font-size:15px;color:var(--dim);text-align:left}
-#players input{flex:1 1 120px;min-width:0;font:inherit;font-size:16px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:0 12px;min-height:44px}
-#players input::placeholder{color:var(--dim);font-weight:500}
+#players form{display:grid;gap:8px}
+#players form[hidden],#players div[hidden]{display:none}
+#players label{display:grid;gap:3px;text-align:left;font-size:14px;color:var(--dim)}
+#players input{width:100%;min-width:0;font:inherit;font-size:17px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:0 12px;min-height:46px}
 #players input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-#players form button{flex:0 0 auto}
-#plist[hidden]{display:none}
-#pme{display:flex;gap:6px}#pme[hidden]{display:none}#pme button{flex:1}
+#players form .primary{min-height:48px;font-size:17px;margin-top:2px}
+#players .swap{color:var(--dim);font-size:14px}
+#players .swap button{background:none;border:0;min-height:0;padding:4px;color:var(--acc);text-decoration:underline;font-size:14px}
+#ptro{color:var(--dim);font-size:14px;line-height:1.5}
+#pme{display:flex;gap:6px}#pme button{flex:1}
 /* the dock folds down to just its tabs so the spider can be seen; the handle sits on its top edge */
 .handle{position:absolute;left:50%;top:0;transform:translate(-50%,-100%);min-height:30px;padding:0 16px;font-size:13px;border-radius:10px 10px 0 0;border-bottom:0;background:var(--panel);backdrop-filter:blur(6px);color:var(--dim)}
 .handle:hover:not(:disabled){background:var(--panel);color:var(--ink)}
@@ -151,7 +141,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <canvas id="c" aria-label="A robot spider on a little web stage, wearing its outfit"></canvas>
 <div class="top">
   <div><h1>Spider <b>dress-up</b></h1><input id="name" placeholder="Name your spider" maxlength="18" autocomplete="off" aria-label="Spider name"><div id="status">Pick a colour, then tap the spider</div></div>
-  <div class="tr"><button id="who" hidden aria-label="Switch player"></button><button id="surprise">Surprise!</button><button id="shelfbtn">My spiders</button><button id="play" class="primary">Play</button></div>
+  <div class="tr"><button id="who" hidden aria-label="Log in"></button><button id="surprise">Surprise!</button><button id="shelfbtn">My spiders</button><button id="play" class="primary">Play</button></div>
 </div>
 <div id="toast"></div>
 <div class="dock" id="dock">
@@ -172,22 +162,27 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   <button id="pclose">Back to the wardrobe</button>
 </div>
 <div id="players" class="modal" hidden role="dialog" aria-labelledby="whotitle">
-  <h2 id="whotitle">Who's playing?</h2>
-  <ul id="plist"></ul>
-  <form id="plogin" hidden><h3 id="ltitle">Log in</h3>
-    <input id="lname" placeholder="Name" maxlength="20" autocomplete="username" autocapitalize="words" aria-label="Name">
-    <input id="lpw" type="password" placeholder="Password" maxlength="128" autocomplete="current-password" aria-label="Password">
-    <button class="primary">Let's go</button></form>
-  <form id="padd"><h3>New player</h3>
-    <input id="pname" placeholder="New player's name" maxlength="20" autocomplete="username" autocapitalize="words" aria-label="New player's name">
-    <input id="ppw" type="password" placeholder="Choose a password" maxlength="128" autocomplete="new-password" aria-label="Choose a password">
-    <button class="primary">Add</button></form>
-  <div id="pme" hidden><button id="pchange">Change my password</button><button id="pout">Log out</button></div>
-  <form id="ppwform" hidden><h3>Change my password</h3>
-    <input id="pold" type="password" placeholder="Old password" maxlength="128" autocomplete="current-password" aria-label="Old password">
-    <input id="pnew" type="password" placeholder="New password" maxlength="128" autocomplete="new-password" aria-label="New password">
-    <button class="primary">Save</button></form>
-  <p id="pnote"></p>
+  <h2 id="whotitle">Log in</h2>
+  <form id="plogin">
+    <label>Name<input id="lname" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false"></label>
+    <label>Password<input id="lpw" type="password" maxlength="128" autocomplete="current-password"></label>
+    <button class="primary">Let's go</button>
+    <div class="swap">New here? <button type="button" id="tonew">Make a new player</button></div></form>
+  <form id="padd" hidden>
+    <label>Your name<input id="pname" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false"></label>
+    <label>Choose a password<input id="ppw" type="password" maxlength="128" autocomplete="new-password"></label>
+    <label>Type it again<input id="ppw2" type="password" maxlength="128" autocomplete="new-password"></label>
+    <button class="primary">Make my player</button>
+    <div class="swap">Already have one? <button type="button" id="tologin">Log in</button></div></form>
+  <div id="pacct" hidden>
+    <div id="ptro"></div>
+    <div id="pme"><button id="pchange">Change my password</button><button id="pout">Log out</button></div>
+  </div>
+  <form id="ppwform" hidden>
+    <label>Old password<input id="pold" type="password" maxlength="128" autocomplete="current-password"></label>
+    <label>New password<input id="pnew" type="password" maxlength="128" autocomplete="new-password"></label>
+    <button class="primary">Save my new password</button></form>
+  <p id="pnote" role="status"></p>
   <button id="wclose">Back to the wardrobe</button>
 </div>
 <div id="shelf" class="modal" hidden role="dialog" aria-labelledby="stitle">
@@ -1962,10 +1957,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 })(globalThis.YS = globalThis.YS || {});
 
-// Spider dress-up · "Who's playing?": only when the arcade is served by server.py (YS.store.server).
-// Each player keeps their own outfit, spiders and best scores on the home server, behind a password. Logging in
-// (or adding a player) sets a session cookie and reloads, so the page comes back with that player's things in it
-// (see engine/store.js). Served with --public there's no list of players: you type your name.
+// Spider dress-up · logging in: only when the arcade is served by server.py (YS.store.server).
+// Each player keeps their own outfit, spiders and best scores on the server, behind a name and a password.
+// Logging in (or making a new player) sets a session cookie and reloads, so the page comes back with that
+// player's things in it (see engine/store.js). Logged in, the same box shows your trophies, a new password, log out.
 // Runs before game.js, so it still works where the 3D scene can't start.
 {
 const ST = YS.store, LK = YS.look, $ = id => document.getElementById(id);
@@ -1973,7 +1968,8 @@ if (ST.server) {
   const me = ST.player;
   const who = $('who'), box = $('players'), note = msg => { $('pnote').textContent = msg; };
   who.hidden = false;
-  who.textContent = me ? `${me.name} ▾` : 'Who’s playing?';
+  who.textContent = me ? `${me.name} ▾` : 'Log in';
+  who.setAttribute('aria-label', me ? `${me.name}: my account` : 'Log in');
 
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'The arcade server didn’t answer.'); return j; });
@@ -2012,67 +2008,42 @@ if (ST.server) {
     return { added, full };
   }
 
-  function dots(look) {
-    const span = document.createElement('span'); span.className = 'dots';
-    const L = look ? LK.clean(look) : LK.fresh();
-    for (const [v, d] of [[L.body, '#3b4049'], [L.plate, '#ff761a'], [L.eyes, '#59ffeb']]) {
-      const i = document.createElement('i'), b = LK.parse(v || '').base || d;
-      i.className = 'dot' + (b === 'rainbow' || b === 'candy' ? ' ' + b : '');
-      if (b !== 'rainbow' && b !== 'candy') i.style.background = b;
-      span.append(i);
-    }
-    return span;
-  }
   const PW_MIN = 6;
-  let loginName = null; // the player tapped in the list (null: type a name)
-  function askPassword(p) {
-    loginName = p ? p.name : null;
-    $('lname').hidden = !!p; $('lname').value = p ? p.name : '';
-    $('ltitle').textContent = !p ? 'Log in' : p.locked ? `${p.name}’s password` : `Choose a password for ${p.name}`;
-    $('lpw').value = ''; $('lpw').placeholder = p && !p.locked ? `At least ${PW_MIN} letters` : 'Password';
-    $('lpw').autocomplete = p && !p.locked ? 'new-password' : 'current-password';
-    $('plogin').hidden = false; note('');
-    (p ? $('lpw') : $('lname')).focus();
-  }
-  function render(players, pub) {
-    $('plist').hidden = pub;
-    $('plist').replaceChildren(...players.map(p => {
-      const li = document.createElement('li'), b = document.createElement('button');
-      const name = document.createElement('span'); name.className = 'pn'; name.textContent = p.name;
-      const tro = document.createElement('span'); tro.className = 'tro';
-      tro.textContent = ST.BESTS.filter(x => p.bests[x.key] != null).map(x => `${x.game}: ${x.fmt(p.bests[x.key])}`).join(' · ') || 'No trophies yet';
-      b.append(dots(p.look), name);
-      if (me && p.id === me.id) { b.className = 'me'; const s = document.createElement('small'); s.textContent = 'playing'; b.append(s); } else b.append(document.createElement('span'));
-      b.append(tro);
-      b.setAttribute('aria-label', `Play as ${p.name}`);
-      b.onclick = () => { if (me && p.id === me.id) { close(); return; } askPassword(p); };
-      li.append(b); return li;
-    }));
-    $('whotitle').textContent = pub ? (me ? `Hi, ${me.name}!` : 'Log in') : players.length ? 'Who’s playing?' : 'What’s your name?';
-    $('pname').placeholder = players.length || pub ? 'New player’s name' : 'Your name';
-    if (pub && !me) askPassword(null); else $('plogin').hidden = true;
+  // show one part of the box: 'login', 'new' (make a player), 'me' (logged in)
+  function show(part) {
+    $('plogin').hidden = part !== 'login'; $('padd').hidden = part !== 'new'; $('pacct').hidden = part !== 'me';
+    $('ppwform').hidden = true; note('');
+    $('whotitle').textContent = part === 'new' ? 'New player' : part === 'me' ? `Hi, ${me.name}!` : 'Log in';
+    const first = { login: 'lname', new: 'pname' }[part];
+    if (first && !matchMedia('(pointer:coarse)').matches) $(first).focus(); // no surprise keyboard on a tablet
   }
   function open() {
-    note(''); $('playmenu').hidden = true; $('shelf').hidden = true; box.hidden = false;
+    $('playmenu').hidden = true; $('shelf').hidden = true; box.hidden = false;
     $('wclose').hidden = !me; // until someone is logged in, logging in is the way in
-    $('pme').hidden = !me; $('ppwform').hidden = true; $('plogin').hidden = true;
-    fetch('/api/players').then(r => r.json()).then(j => render(j.players, !!j.public), () => note('The arcade server didn’t answer.'));
+    if (me) {
+      const got = ST.BESTS.filter(x => ST.get(x.key) != null && ST.get(x.key) !== '').map(x => `${x.game}: ${x.fmt(ST.get(x.key))}`);
+      $('ptro').textContent = got.length ? '🏆 ' + got.join(' · ') : 'No trophies yet. Go and win some!';
+    }
+    show(me ? 'me' : 'login');
   }
   function close() { box.hidden = true; }
   who.onclick = open;
   $('wclose').onclick = close;
+  $('tonew').onclick = () => show('new');
+  $('tologin').onclick = () => show('login');
   $('plogin').onsubmit = ev => {
     ev.preventDefault();
-    const name = loginName || $('lname').value.trim(), password = $('lpw').value;
-    if (!name) { $('lname').focus(); return; }
-    if (!password) { $('lpw').focus(); return; }
+    const name = $('lname').value.trim(), password = $('lpw').value;
+    if (!name) { note('Type your name.'); $('lname').focus(); return; }
+    if (!password) { note('Type your password.'); $('lpw').focus(); return; }
     post('/api/login', { name, password }).then(restart, e => { note(e.message); $('lpw').select(); });
   };
   $('padd').onsubmit = ev => {
     ev.preventDefault();
     const name = $('pname').value.trim(), password = $('ppw').value;
-    if (!name) { $('pname').focus(); return; }
+    if (!name) { note('Type your name.'); $('pname').focus(); return; }
     if (password.length < PW_MIN) { note(`Choose a password with at least ${PW_MIN} letters.`); $('ppw').focus(); return; }
+    if ($('ppw2').value !== password) { note('The two passwords are different. Type it again?'); $('ppw2').value = ''; $('ppw2').focus(); return; }
     // the first player made on this device takes along what it had saved before there were players
     const data = {};
     if (!me) try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^ys[.\-]/.test(k)) data[k] = localStorage.getItem(k); } } catch (e) { /* nothing to bring */ }

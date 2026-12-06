@@ -42,7 +42,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 
 | page (in play/) | source | what it is |
 |---|---|---|
-| index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf; Who's playing? / log in (`players.js`, only when served by server.py) |
+| index.html | games/wardrobe | spider dress-up and the arcade's front door, My spiders shelf; log in / new player / my account (`players.js`, only when served by server.py) |
 | feeder.html | games/feeder | trampoline web, tweezers, snacks (`foods.js`), mood reactions, journal |
 | golf.html | games/golf | kinematic club collider (`club.js`), bullet-time slow-mo, chase camera, scoring |
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
@@ -69,8 +69,8 @@ python3 server.py           # http://<this machine>:8000/ ; players and their sa
 deploy/install.sh           # or: run it at boot as a systemd user service (yeet-spider-arcade)
 ```
 
-Pages still work straight from disk; served by `server.py`, the front page asks who's playing (log in with a
-password, or add a new player) and each page arrives with that player's saved data in it (`window.YS_SERVER`). Games save through `YS.store` (never
+Pages still work straight from disk; served by `server.py`, the front page asks you to log in (name and
+password, or make a new player) and each page arrives with that player's saved data in it (`window.YS_SERVER`). Games save through `YS.store` (never
 `localStorage` directly) so that works everywhere. After a build the server serves the new pages at once.
 A change to `server.py` itself only takes effect after a restart (`systemctl --user restart yeet-spider-arcade`).
 
@@ -82,14 +82,14 @@ Every player has a name and a password (at least 6 letters). The database (`data
 game needs nothing for this: whoever is logged in is `YS.store.player` (null when nobody is), and `YS.store`
 saves to them. The API, all JSON POSTs from the arcade's own pages: `/api/signup` {name, password, data},
 `/api/login` {name, password}, `/api/logout`, `/api/password` {old, new} (logs out other devices), `/api/data`.
-Six wrong passwords for one name (or 30 from one address) in five minutes and logging in waits.
+Six wrong passwords for one name (or 30 from one address) in five minutes and logging in waits; one address
+can make 5 new players an hour. There is no list of players anywhere: you type your name (any capitals).
 
 - A player from before passwords (none set yet) gets one from whoever logs in as them first, on the home network.
 - Forgotten password: `python3 server.py --reset-password NAME` on the server (it asks for the new one).
 - **Opening it to the internet**: put it behind HTTPS (Caddy, nginx, a Cloudflare tunnel) and run it with
-  `--public`. The front page then lists nobody (you type your name), players without a password can't be claimed,
-  the cookie is `Secure` (HTTPS only), and the address behind the proxy counts for the wrong-password limit.
-  `--max-players` raises the limit of 24. Never put it on the internet over plain HTTP: passwords would travel in
+  `--public`. Then players without a password can't be claimed, the cookie is `Secure` (HTTPS only), and the
+  address behind the proxy counts for the limits. `--max-players` changes the limit of 1000. Never put it on the internet over plain HTTP: passwords would travel in
   the clear.
 
 ## Playing together
