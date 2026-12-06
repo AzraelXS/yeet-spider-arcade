@@ -63,7 +63,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #slist .del.sure{background:#c0352b;border-color:#ff6b5a;color:#fff}
 #slist .empty{color:var(--dim);font-size:14px;text-align:center;padding:10px 0}
 #who{max-width:150px;overflow:hidden;text-overflow:ellipsis}
-#players{display:grid;gap:8px;width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:18px 18px 16px}
+#players{z-index:10;display:grid;gap:8px;width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:18px 18px 16px}
 #players h2{font-size:28px;margin-bottom:2px}
 #players p{margin:0;font-size:14px;min-height:1.4em}
 #plist{list-style:none;margin:0;padding:0 2px;display:grid;gap:6px;overflow-y:auto;max-height:min(50vh,380px)}
@@ -77,10 +77,15 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #plist .pn{font-size:18px}
 #plist small{color:var(--acc);font-size:12px}
 #plist .tro{grid-column:2 / span 2;font-size:12px;font-weight:500;color:var(--dim)}
-#padd{display:flex;gap:6px}
-#pname{flex:1;min-width:0;font:inherit;font-size:16px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:0 12px;min-height:44px}
-#pname::placeholder{color:var(--dim);font-weight:500}
-#pname:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#players form{display:flex;flex-wrap:wrap;gap:6px}
+#players form[hidden]{display:none}
+#players form h3{flex:1 0 100%;margin:4px 0 0;font-size:15px;color:var(--dim);text-align:left}
+#players input{flex:1 1 120px;min-width:0;font:inherit;font-size:16px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:0 12px;min-height:44px}
+#players input::placeholder{color:var(--dim);font-weight:500}
+#players input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#players form button{flex:0 0 auto}
+#plist[hidden]{display:none}
+#pme{display:flex;gap:6px}#pme[hidden]{display:none}#pme button{flex:1}
 /* the dock folds down to just its tabs so the spider can be seen; the handle sits on its top edge */
 .handle{position:absolute;left:50%;top:0;transform:translate(-50%,-100%);min-height:30px;padding:0 16px;font-size:13px;border-radius:10px 10px 0 0;border-bottom:0;background:var(--panel);backdrop-filter:blur(6px);color:var(--dim)}
 .handle:hover:not(:disabled){background:var(--panel);color:var(--ink)}
@@ -133,7 +138,19 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div id="players" class="modal" hidden role="dialog" aria-labelledby="whotitle">
   <h2 id="whotitle">Who's playing?</h2>
   <ul id="plist"></ul>
-  <form id="padd"><input id="pname" placeholder="New player's name" maxlength="20" autocomplete="off" aria-label="New player's name"><button class="primary">Add</button></form>
+  <form id="plogin" hidden><h3 id="ltitle">Log in</h3>
+    <input id="lname" placeholder="Name" maxlength="20" autocomplete="username" autocapitalize="words" aria-label="Name">
+    <input id="lpw" type="password" placeholder="Password" maxlength="128" autocomplete="current-password" aria-label="Password">
+    <button class="primary">Let's go</button></form>
+  <form id="padd"><h3>New player</h3>
+    <input id="pname" placeholder="New player's name" maxlength="20" autocomplete="username" autocapitalize="words" aria-label="New player's name">
+    <input id="ppw" type="password" placeholder="Choose a password" maxlength="128" autocomplete="new-password" aria-label="Choose a password">
+    <button class="primary">Add</button></form>
+  <div id="pme" hidden><button id="pchange">Change my password</button><button id="pout">Log out</button></div>
+  <form id="ppwform" hidden><h3>Change my password</h3>
+    <input id="pold" type="password" placeholder="Old password" maxlength="128" autocomplete="current-password" aria-label="Old password">
+    <input id="pnew" type="password" placeholder="New password" maxlength="128" autocomplete="new-password" aria-label="New password">
+    <button class="primary">Save</button></form>
   <p id="pnote"></p>
   <button id="wclose">Back to the wardrobe</button>
 </div>

@@ -1272,24 +1272,26 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // YS engine · store: where the arcade keeps things between visits (the outfit, the My spiders shelf, best scores,
 // settings). Values are strings, like localStorage.
 //   Opened from disk (or from a server with no player picked yet): plain localStorage, as before.
-//   Served by server.py with a player picked: server.py puts that player's saved data into the page
+//   Served by server.py with a player logged in: server.py puts that player's saved data into the page
 //   (window.YS_SERVER), and every change is sent back to it, so each player's spiders and scores live on the
-//   home server and follow them to any device.
+//   home server and follow them to any device. The session cookie says who is writing; a tab left open from
+//   before someone else logged in on this device can't write into the new player's things (409).
 (function (YS) {
   const S = globalThis.YS_SERVER || null;
   const player = S && S.player || null;
   const mem = player ? Object.assign({}, S.data || {}) : null;
   const pending = {};
-  let timer = 0;
+  let timer = 0, gone = false; // gone: logged out (or someone else logged in) since this page loaded
 
   function flush(keepalive) {
     clearTimeout(timer); timer = 0;
+    if (gone) return;
     const keys = Object.keys(pending); if (!keys.length) return;
     const data = {}; for (const k of keys) { data[k] = pending[k]; delete pending[k]; }
     // the player id rides along, so a write from an old tab still lands with the player who made it
     fetch('/api/data', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ player: player.id, data }), keepalive: !!keepalive })
-      .then(r => { if (!r.ok) throw 0; })
-      .catch(() => { for (const k in data) if (!(k in pending)) pending[k] = data[k]; if (!timer) timer = setTimeout(flush, 5000); });
+      .then(r => { if (r.status === 401 || r.status === 409) { gone = true; return; } if (!r.ok) throw 0; })
+      .catch(() => { if (gone) return; for (const k in data) if (!(k in pending)) pending[k] = data[k]; if (!timer) timer = setTimeout(flush, 5000); });
   }
   if (mem) {
     addEventListener('pagehide', () => flush(true));

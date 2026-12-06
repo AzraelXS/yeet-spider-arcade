@@ -1,6 +1,7 @@
 // Spider dress-up · "Who's playing?": only when the arcade is served by server.py (YS.store.server).
-// Each player keeps their own outfit, spiders and best scores on the home server. Picking a player sets a
-// cookie and reloads, so the page comes back with that player's things in it (see engine/store.js).
+// Each player keeps their own outfit, spiders and best scores on the home server, behind a password. Logging in
+// (or adding a player) sets a session cookie and reloads, so the page comes back with that player's things in it
+// (see engine/store.js). Served with --public there's no list of players: you type your name.
 // Runs before game.js, so it still works where the 3D scene can't start.
 {
 const ST = YS.store, LK = YS.look, $ = id => document.getElementById(id);
@@ -58,7 +59,19 @@ if (ST.server) {
     }
     return span;
   }
-  function render(players) {
+  const PW_MIN = 6;
+  let loginName = null; // the player tapped in the list (null: type a name)
+  function askPassword(p) {
+    loginName = p ? p.name : null;
+    $('lname').hidden = !!p; $('lname').value = p ? p.name : '';
+    $('ltitle').textContent = !p ? 'Log in' : p.locked ? `${p.name}’s password` : `Choose a password for ${p.name}`;
+    $('lpw').value = ''; $('lpw').placeholder = p && !p.locked ? `At least ${PW_MIN} letters` : 'Password';
+    $('lpw').autocomplete = p && !p.locked ? 'new-password' : 'current-password';
+    $('plogin').hidden = false; note('');
+    (p ? $('lpw') : $('lname')).focus();
+  }
+  function render(players, pub) {
+    $('plist').hidden = pub;
     $('plist').replaceChildren(...players.map(p => {
       const li = document.createElement('li'), b = document.createElement('button');
       const name = document.createElement('span'); name.className = 'pn'; name.textContent = p.name;
@@ -68,27 +81,49 @@ if (ST.server) {
       if (me && p.id === me.id) { b.className = 'me'; const s = document.createElement('small'); s.textContent = 'playing'; b.append(s); } else b.append(document.createElement('span'));
       b.append(tro);
       b.setAttribute('aria-label', `Play as ${p.name}`);
-      b.onclick = () => { if (me && p.id === me.id) { close(); return; } post('/api/play', { player: p.id }).then(restart, e => note(e.message)); };
+      b.onclick = () => { if (me && p.id === me.id) { close(); return; } askPassword(p); };
       li.append(b); return li;
     }));
-    $('whotitle').textContent = players.length ? 'Who’s playing?' : 'What’s your name?';
-    $('pname').placeholder = players.length ? 'New player’s name' : 'Your name';
+    $('whotitle').textContent = pub ? (me ? `Hi, ${me.name}!` : 'Log in') : players.length ? 'Who’s playing?' : 'What’s your name?';
+    $('pname').placeholder = players.length || pub ? 'New player’s name' : 'Your name';
+    if (pub && !me) askPassword(null); else $('plogin').hidden = true;
   }
   function open() {
     note(''); $('playmenu').hidden = true; $('shelf').hidden = true; box.hidden = false;
-    $('wclose').hidden = !me; // until someone is picked, picking is the way in
-    fetch('/api/players').then(r => r.json()).then(j => render(j.players), () => note('The arcade server didn’t answer.'));
+    $('wclose').hidden = !me; // until someone is logged in, logging in is the way in
+    $('pme').hidden = !me; $('ppwform').hidden = true; $('plogin').hidden = true;
+    fetch('/api/players').then(r => r.json()).then(j => render(j.players, !!j.public), () => note('The arcade server didn’t answer.'));
   }
   function close() { box.hidden = true; }
   who.onclick = open;
   $('wclose').onclick = close;
+  $('plogin').onsubmit = ev => {
+    ev.preventDefault();
+    const name = loginName || $('lname').value.trim(), password = $('lpw').value;
+    if (!name) { $('lname').focus(); return; }
+    if (!password) { $('lpw').focus(); return; }
+    post('/api/login', { name, password }).then(restart, e => { note(e.message); $('lpw').select(); });
+  };
   $('padd').onsubmit = ev => {
     ev.preventDefault();
-    const name = $('pname').value.trim(); if (!name) { $('pname').focus(); return; }
+    const name = $('pname').value.trim(), password = $('ppw').value;
+    if (!name) { $('pname').focus(); return; }
+    if (password.length < PW_MIN) { note(`Choose a password with at least ${PW_MIN} letters.`); $('ppw').focus(); return; }
     // the first player made on this device takes along what it had saved before there were players
     const data = {};
     if (!me) try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^ys[.\-]/.test(k)) data[k] = localStorage.getItem(k); } } catch (e) { /* nothing to bring */ }
-    post('/api/players', { name, data }).then(restart, e => note(e.message));
+    post('/api/signup', { name, password, data }).then(restart, e => note(e.message));
+  };
+  $('pout').onclick = () => post('/api/logout', {}).then(restart, e => note(e.message));
+  $('pchange').onclick = () => { const f = $('ppwform'); f.hidden = !f.hidden; note(''); if (!f.hidden) $('pold').focus(); };
+  $('ppwform').onsubmit = ev => {
+    ev.preventDefault();
+    const old = $('pold').value, nw = $('pnew').value;
+    if (nw.length < PW_MIN) { note(`The new password needs at least ${PW_MIN} letters.`); $('pnew').focus(); return; }
+    post('/api/password', { old, new: nw }).then(() => {
+      $('pold').value = $('pnew').value = ''; $('ppwform').hidden = true;
+      note('New password saved! Other devices will need it to log in again.');
+    }, e => note(e.message));
   };
   if (!me) open();
 }
