@@ -2,7 +2,7 @@
 {
 const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, seg, ball, boxM, model } = YS.math, P = YS.palette;
 const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
-const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
+const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE, T.RIDE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
 // the kitchen as drawn once at the start: everything but the lamp (it lights up) and what fan.js adds (it moves)
 const still = KIT.solids.filter(s => !(s.o && s.o.lamp));

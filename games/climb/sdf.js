@@ -3,7 +3,7 @@
 //   rbox {c, h, a}: a box of half sizes h about its centre c, turned by a radians about the vertical (a fan blade)
 // Three lists: solids (the kitchen), strands (web) and bodies (the other players' spiders, rebuilt every frame by
 // together.js, so spiders can climb on each other). A shape's own `k` replaces K, the inside-corner rounding.
-// exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K) so the body can roll
+// exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K, KS for strands) so the body can roll
 // from floor to wall to ceiling; outside corners round themselves, because the body rides at a fixed distance.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, lerp, clamp } = YS.math;
@@ -39,7 +39,9 @@
   }
 
   // K: inside-corner rounding; must leave room for the spider's nose
-  YS.Sdf = function (solids, K = 2) {
+  // KS: the same for web strands. Keep it small (about the riding height): strands are thin and often cross or run side
+  // by side, and blending them as widely as walls lets their pulls cancel out, so the body finds no surface and falls
+  YS.Sdf = function (solids, K = 2, KS = K) {
     const S = { solids, strands: [], bodies: [] };
     const nearest = (list, p, best) => { for (const s of list) { const e = eval1(s, p); if (!best || e.d < best.d) best = e; } return best; };
     S.solid = p => nearest(solids, p, null);
@@ -53,7 +55,7 @@
     S.smooth = p => {
       let d = Infinity, g = [0, 1, 0];
       for (const list of [solids, S.strands, S.bodies]) for (const s of list) {
-        const e = eval1(s, p), sk = s.k || K;
+        const e = eval1(s, p), sk = s.k || (list === S.strands ? KS : K);
         if (e.d > d + sk) continue;
         if (d > e.d + sk) { d = e.d; g = e.n; continue; }
         const k = sk * clamp(1 - dot(g, e.n) / (len(g) || 1), 0, 1); // flush surfaces meet without a bump
