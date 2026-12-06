@@ -77,14 +77,19 @@ if (ST.server) {
   $('wclose').onclick = close;
   $('tonew').onclick = () => show('new');
   $('tologin').onclick = () => show('login');
-  $('toforgot').onclick = () => { $('fname').value = $('lname').value; show('forgot'); };
+  const FORGOT_HINT = $('fhint').textContent;
+  // sent: the form gives way to what happens next, so it's plain that something did
+  const forgotSent = sent => {
+    $('fhint').textContent = sent ? `Sent! If ${sent} has a grown-up’s email, a link is on its way: look in that inbox (and the spam folder). It works for an hour. No email on the player? A grown-up can help.` : FORGOT_HINT;
+    $('fhint').classList.toggle('done', !!sent);
+    for (const el of $('pforgot').querySelectorAll('label, .primary')) el.hidden = !!sent;
+  };
+  $('toforgot').onclick = () => { $('fname').value = $('lname').value; forgotSent(null); show('forgot'); };
   $('fback').onclick = () => show('login');
   $('pforgot').onsubmit = ev => {
     ev.preventDefault();
     const name = $('fname').value.trim(); if (!name) { note('Type your name.'); $('fname').focus(); return; }
-    post('/api/forgot', { name }).then(
-      () => note('If that player has a grown-up’s email, a link is on its way. It works for an hour. No email? A grown-up can help.'),
-      e => note(e.message));
+    post('/api/forgot', { name }).then(() => forgotSent(name), e => note(e.message));
   };
   $('preset').onsubmit = ev => {
     ev.preventDefault();
