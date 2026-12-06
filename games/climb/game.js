@@ -1,38 +1,42 @@
 // Fly hunt (climb.html): walk on anything, leap, hang from a safety line, climb back, and hunt robot flies.
 {
 const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, seg, ball, boxM, model } = YS.math, P = YS.palette;
-const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN;
+const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
 const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
-const flies = YS.Flies(sdf);
+const flies = YS.Flies(sdf, Math.random, KIT.lures);
 // playing together, when served by the home server (together.js). Each spider starts in its own spot along the
 // counter (the server's number for the page picks it); one still waiting at the start when the others are found
 // moves over to it
-const startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * Math.ceil(n / 2), 0, 0]);
-const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < 1) sp.place(startAt(n)); });
+const startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
+const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < L) sp.place(startAt(n)); });
 let caught = 0, eatT = 0;
 
 const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
-const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.006 });
+const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085 });
 if (!g) { $('status').textContent = 'WebGL is not available in this browser.'; throw 0; }
 
-const scenery = [
-  ...KIT.solids.map(s => s.type === 'box' ? [g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]
-    : s.type === 'cyl' ? [g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]
-      : [g.M.ico1, ball(s.c, s.r), s.col, { spec: 0.4, ...s.o }]),
-  ...KIT.lines.map(l => [g.M.box, boxM(l), l.col, l.o]),
-];
+const shape = s => s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
+  : s.type === 'cyl' ? [[g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
+    : s.type === 'cap' ? [[g.M.ring, seg(s.a, s.b, s.r), s.col, { spec: 0.4, ...s.o }], ...[s.a, s.b].map(p => [g.M.ico1, ball(p, s.r), s.col, { spec: 0.4, ...s.o }])]
+      : [[g.M.ico1, ball(s.c, s.r), s.col, { spec: 0.4, ...s.o }]];
+const scenery = [...KIT.solids, ...KIT.decor].flatMap(shape);
 
 // ---- camera: rolls with the spider. h = where the view is headed, kept perpendicular to up as both turn over edges ----
-const cam = YS.Camera({ fov: 60, near: 0.1, far: 200 });
-const view = { up: sp.up.slice(), h: [0, 0, 1], pitch: -0.3, dist: 5, arm: 5, t: sp.p.slice() };
+// the camera keeps to the spider's scale (L: distances as first tuned for a bigger spider); zoomed out it can pull
+// well back, to take in the room
+const ZOOM = [2.5 * L, 40 * L];
+// near: as far out as the camera's nearest approach to a surface allows (the march below keeps it 0.5 L off them),
+// for depth precision: decor a quarter of a centimetre proud stays apart from what it is on, right across the room
+const cam = YS.Camera({ fov: 60, near: 0.3 * L, far: 1400 });
+const view = { up: sp.up.slice(), h: [0, 0, 1], pitch: -0.3, dist: 5 * L, arm: 5 * L, t: sp.p.slice() };
 const viewFwd = () => add(mul(view.h, Math.cos(view.pitch)), mul(view.up, Math.sin(view.pitch)));
 const lookBy = (dx, dy) => { view.h = norm(rot(view.h, view.up, -dx)); view.pitch = clamp(view.pitch - dy, -1.35, 1.3); };
 function moveCamera(dt) {
   const q = turn(view.up, sp.up, view.h, damp(7, dt));
   view.h = q(view.h); view.up = norm(q(view.up)); view.h = norm(flat(view.h, view.up));
-  view.t = lerp(view.t, add(sp.p, mul(view.up, 0.7)), damp(16, dt));
-  const f = viewFwd(), want = add(view.t, mul(f, -view.dist)), room = Math.max(0.4, sdf.march(view.t, want, 0.3));
+  view.t = lerp(view.t, add(sp.p, mul(view.up, 0.7 * L)), damp(16, dt));
+  const f = viewFwd(), want = add(view.t, mul(f, -view.dist)), room = Math.max(0.5 * L, sdf.march(view.t, want, 0.5 * L));
   view.arm = room < view.arm ? room : view.arm + (room - view.arm) * damp(4, dt); // in at once, out gently
   cam.up = view.up;
   cam.follow({ e: add(view.t, mul(f, -view.arm)), t: add(view.t, f) }, dt, Infinity);
@@ -125,7 +129,7 @@ YS.Pointers(canvas, {
     if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !ups.held) lookBy(dx * 0.006, dy * 0.006);
   },
   up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
-  zoomRange: [2.5, 14], zoom(f) { return view.dist = clamp(view.dist * f, 2.5, 14); },
+  zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
   tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
 });
 const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => { charge = -1; }); } };
@@ -183,7 +187,7 @@ function hud() {
   const hang = sp.hanging(), li = sp.line, u = sp.up[1];
   YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
     : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : crew.riding() ? `Riding on ${crew.riding()}` : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
-  YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE}` : 'none');
+  YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE} cm` : 'none');
   YS.ui.text('flies', String(caught));
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
@@ -195,21 +199,21 @@ function hud() {
 // ---- drawing helpers ----
 function disc(p, n, r, c, alpha, e = 1) {
   const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);
-  g.draw(g.M.ring, model(mul(x, r), mul(n, 0.01), mul(z, r), add(p, mul(n, 0.03))), c, { alpha, e });
+  g.draw(g.M.ring, model(mul(x, r), mul(n, 0.01 * L), mul(z, r), add(p, mul(n, 0.03 * L))), c, { alpha, e });
 }
 function shadows(sp) { // the engine's shadows only know the floor; these sit on whatever the spider is on
   const dark = [0.02, 0.03, 0.05], s = sdf.onSurface(sp.p), h = len(sub(sp.p, s.p)), Z = T.SIZE;
   const flatness = r => { const x = norm(cross(Math.abs(s.n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], s.n)), z = cross(x, s.n); let m = 0; for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, Math.abs(sdf.exact(add(s.p, add(mul(x, a), mul(z, b)))).d)); return m; };
-  if (h < 5) { const a = 0.34 * (1 - h / 5) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
+  if (h < 5 * L) { const a = 0.34 * (1 - h / (5 * L)) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
   if (sp.state === 'stick') for (const ft of sp.feet) if (ft.t >= 1) disc(sub(ft.p, mul(ft.n, 0.08 * Z)), ft.n, 0.2 * Z, dark, 0.3, 0);
 }
 // silk in the outfit's web colour (the wardrobe's web, the feeder's glow jelly); the factory web is glow-jelly cyan.
 // Rainbow and cotton candy are cut into short pieces so their colour bands drift along each thread.
 // web: the colour of whoever spun it (a strand's .web, another player's outfit); this player's by default
 function silk(a, b, r, glow, web = YS.look.current.web) {
-  const d = len(sub(b, a)), wc = YS.look.webColour(0, undefined, web), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 0.6))) : 1;
+  const d = len(sub(b, a)), wc = YS.look.webColour(0, undefined, web), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 4))) : 1;
   for (let i = 0; i < n; i++) {
-    const c = n > 1 ? YS.look.webColour((i + 0.5) * 0.6 / 6, undefined, web) : wc;
+    const c = n > 1 ? YS.look.webColour((i + 0.5) * 4 / 40, undefined, web) : wc;
     g.draw(g.M.hex, seg(lerp(a, b, i / n), lerp(a, b, (i + 1) / n), r), c ? c.c : P.eye, { e: c && c.e != null ? c.e : glow });
   }
 }
@@ -224,13 +228,13 @@ function lit(parts, c) {
 function lineOf(c, web = YS.look.current.web) {
   if (!c.line) return;
   const q = [...c.line.pts, ...c.lineEnd()];
-  for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03, 0.6, web);
-  const a = YS.look.webColour(0, undefined, web); g.draw(g.M.ico0, ball(q[0], 0.14), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
+  for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03 * L, 0.6, web);
+  const a = YS.look.webColour(0, undefined, web); g.draw(g.M.ico0, ball(q[0], 0.14 * L), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
 }
 
 // see-through spider: a first pass writes only its depth, then its front surface is blended over the room,
 // so it fades as one shape instead of showing its legs and insides through itself
-const FADE_FAR = 6, FADE_NEAR = 1.2, FADE_MIN = 0.12, FADE_AIM = 0.5; // camera distance: solid beyond FAR, faintest at NEAR
+const FADE_FAR = 6 * L, FADE_NEAR = 1.2 * L, FADE_MIN = 0.12, FADE_AIM = 0.5; // camera distance: solid beyond FAR, faintest at NEAR
 function drawSpider(parts, a) {
   if (a > 0.98) { g.drawAll(parts); return; }
   const gl = g.gl;
@@ -245,13 +249,13 @@ function pointer() {
   const el = $('ptr'), W = canvas.clientWidth, H = canvas.clientHeight, live = flies.alive();
   let best = null, bd = Infinity;
   for (const fl of live) { const d = len(sub(fl.p, sp.p)); if (d < bd) { bd = d; best = fl; } }
-  const seen = best && live.some(fl => { const q = cam.project(fl.p, W, H); return q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H && sdf.march(cam.eye, fl.p, 0) > len(sub(fl.p, cam.eye)) - 0.3; });
+  const seen = best && live.some(fl => { const q = cam.project(fl.p, W, H); return q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H && sdf.march(cam.eye, fl.p, 0) > len(sub(fl.p, cam.eye)) - 0.3 * L; });
   if (!best || seen) { el.hidden = true; return; }
   const b = cam.basis, d = sub(best.p, cam.eye), x = dot(d, b.x), y = dot(d, b.y), ang = Math.atan2(-y, x);
   const k = Math.min((W / 2 - 40) / Math.abs(Math.cos(ang) || 1e-6), (H / 2 - 60) / Math.abs(Math.sin(ang) || 1e-6));
   el.hidden = false;
   el.style.transform = `translate(${W / 2 + Math.cos(ang) * k - 20}px, ${H / 2 + Math.sin(ang) * k - 20}px) rotate(${ang}rad)`;
-  el.title = `${bd.toFixed(0)} away`;
+  el.title = `${bd.toFixed(0)} cm away`;
 }
 
 // sounds, all synthesized: a buzz that gets louder (and pans) toward the nearest fly, and a crunch
@@ -274,7 +278,7 @@ const sfx = (() => {
       if (!ac || !on) return;
       let best = null, bd = Infinity;
       for (const f of fl.alive()) { const d = len(sub(f.p, cam.eye)); if (d < bd) { bd = d; best = f; } }
-      const t = ac.currentTime, near = best ? clamp(1 - bd / 16, 0, 1) : 0, land = best && best.state === 'land' ? 0.15 : 1;
+      const t = ac.currentTime, near = best ? clamp(1 - bd / 110, 0, 1) : 0, land = best && best.state === 'land' ? 0.15 : 1;
       gain.gain.setTargetAtTime(0.09 * near * near * land, t, 0.05);
       if (best) {
         const wob = best.state === 'stuck' ? 1.35 : 1 + 0.04 * Math.sin(t * 13);
@@ -307,7 +311,7 @@ YS.loop(dt => {
   }
   eatT = Math.max(0, eatT - dt); world_t += dt;
   if (sp.caught) { sp.caught = false; YS.ui.toast('The line caught you', 1000); rumble(0.5, 0.2, 150); }
-  if (sp.hit > 20) { cam.shake(0.25, 0.6); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
+  if (sp.hit > 140) { cam.shake(0.25, 0.6 * L); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
   sp.hit = 0;
   moveCamera(dt);
   const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 }), sp);
@@ -327,8 +331,8 @@ YS.loop(dt => {
     const a = sp.predict(sp.p, sp.leapV(viewFwd(), power()));
     onTarget = flies.alive().some(fl => a.pts.some(p => len(sub(p, fl.p)) < YS.FLIES.CATCH));
     const c = onTarget ? [0.3, 1, 0.4] : a.kind === 'land' ? P.orange : a.kind === 'catch' ? P.eye : [1, 0.3, 0.3];
-    a.pts.forEach((p, i) => { if (i % 4 === 3) g.draw(g.M.ico0, ball(p, 0.08), c, { e: 1 }); });
-    if (a.kind === 'land') { const s = sdf.onSurface(a.end); g.blended(() => disc(s.p, s.n, 0.7, c, 0.55)); } else g.draw(g.M.ico0, ball(a.end, 0.25), c, { e: 1 });
+    a.pts.forEach((p, i) => { if (i % 4 === 3) g.draw(g.M.ico0, ball(p, 0.08 * L), c, { e: 1 }); });
+    if (a.kind === 'land') { const s = sdf.onSurface(a.end); g.blended(() => disc(s.p, s.n, 0.7 * L, c, 0.55)); } else g.draw(g.M.ico0, ball(a.end, 0.25 * L), c, { e: 1 });
   } else onTarget = false;
   // the spider fades as the camera closes in (and while aiming), so it never hides where you're going
   const near = len(sub(cam.eye, sp.p)), want = Math.min(clamp((near - FADE_NEAR) / (FADE_FAR - FADE_NEAR), FADE_MIN, 1), charge >= 0 ? FADE_AIM : 1);

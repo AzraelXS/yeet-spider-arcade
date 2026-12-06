@@ -4,13 +4,20 @@
 // It borrows YS.Spider's build (in a world that is never stepped) so YS.spiderParts draws it dressed as usual.
 (function (YS) {
   const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp } = YS.math;
-  const SIZE = 0.5; // the spider's size against the kitchen (1 = the arcade spider); its build, gait and reach follow
+  // The fly hunt is measured in centimetres. SIZE is the spider's build scale (1 = the arcade spider, whose body is
+  // about 3 units long): 0.44 makes its body 1.3 cm, a bold jumping spider. Its build, gait and reach follow.
+  // The game was first tuned for a 10 cm robot spider (scale 3.5 here). L turns that tuning's distances into this
+  // spider's, TAU its times and V its speeds, so a smaller spider moves as a small animal does under the same gravity:
+  // it leaps as many body lengths, only quicker, the way a real jumper snaps from spot to spot.
+  // Gravity is about a sixth of the real thing, as the game has always had it: real leaps are over in a blink.
+  const SIZE = 0.44, L = SIZE / 0.5, TAU = Math.sqrt(SIZE / 3.5), V = L / TAU;
   const T = YS.CLIMB = {
-    SIZE, RIDE: 0.68 * SIZE, SPEED: 5.5, ACCEL: 12, GRAV: 22, DT: 1 / 120, MAXV: 45,
-    LEAP_MIN: 9, LEAP_MAX: 26, CHARGE: 0.9,         // leap speed and seconds to full power
-    LINE: 34, CATCH: 3, REEL: 5, SWING: 9,          // line length, fall below take-off before it catches, climb speed, swing push
-    STRANDS: 24,
+    SIZE, L, TAU, V, RIDE: 0.68 * SIZE, SPEED: 10.5, ACCEL: 12 / TAU, GRAV: 154, DT: 1 / 120, MAXV: 315, // cm, cm/s
+    LEAP_MIN: 9 * V, LEAP_MAX: 26 * V, CHARGE: 0.9, // leap speed and seconds to full power
+    LINE: 240, CATCH: 3 * L, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
+    STRANDS: 24, SILK: 0.05 * L,                    // strands kept, and their thickness
   };
+  const STEP = 1.1 * SIZE / T.SPEED; // seconds a foot takes to step: the legs keep pace with the walk
   // rotate v about unit axis a
   const rot = (v, a, t) => { const c = Math.cos(t), s = Math.sin(t); return add(add(mul(v, c), mul(cross(a, v), s)), mul(a, dot(a, v) * (1 - c))); };
   // the rotation carrying direction a to b, as a function on vectors; `axis` is used when they are opposite
@@ -44,7 +51,7 @@
     // put the body at riding height above the (rounded) surface
     function settle(p) {
       let e;
-      for (let i = 0; i < 5; i++) { e = sdf.smooth(p); const err = e.d - T.RIDE; if (Math.abs(err) < 1e-3) break; p = sub(p, mul(e.n, clamp(err / e.gl, -0.5, 0.5))); }
+      for (let i = 0; i < 5; i++) { e = sdf.smooth(p); const err = e.d - T.RIDE; if (Math.abs(err) < 1e-3) break; p = sub(p, mul(e.n, clamp(err / e.gl, -3.5, 3.5))); }
       e = sdf.smooth(p);
       return { p, n: e.n, off: Math.abs(e.d - T.RIDE) };
     }
@@ -71,7 +78,7 @@
     };
     // another player's spider: the body comes from the network, the legs step for themselves here
     C.puppet = (o, dt) => {
-      const far = len(sub(o.p, C.p)) > 3;
+      const far = len(sub(o.p, C.p)) > 3 * L;
       if (o.u) C.uppiesWant = o.u;
       C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
       if (far) plant();
@@ -87,8 +94,8 @@
       if (q.length > 1 && !sdf.cut(q[q.length - 2], C.p)) q.pop();
       const at = sdf.cut(tail(), C.p);
       if (at && q.length < 10) {
-        const s = sdf.solid(at), bend = add(at, mul(s.n, 0.06 - s.d));
-        if (len(sub(bend, tail())) > 0.1) q.push(bend);
+        const s = sdf.solid(at), bend = add(at, mul(s.n, 0.06 * L - s.d));
+        if (len(sub(bend, tail())) > 0.1 * L) q.push(bend);
       }
     }
     // glue: start a line here, or (with a line out) fix its end here, leaving a strand to walk on
@@ -98,8 +105,8 @@
       if (!C.line) { C.line = { pts: [at], taut: false, L: T.LINE }; return 'anchor'; }
       const q = [...C.line.pts, at];
       C.line = null;
-      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4) {
-        const s = { type: 'cap', a: q[i - 1], b: q[i], r: 0.05, id: Math.random().toString(36).slice(2, 10), web: YS.look.current.web, mine: true };
+      for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4 * L) {
+        const s = { type: 'cap', a: q[i - 1], b: q[i], r: T.SILK, id: Math.random().toString(36).slice(2, 10), web: YS.look.current.web, mine: true };
         sdf.strands.push(s); if (C.onWeb) C.onWeb('add', s);
       }
       const mine = sdf.strands.filter(s => s.mine);
@@ -130,8 +137,8 @@
       const off = dot(d, C.n); if (off < 0.2) d = norm(add(d, mul(C.n, 0.2 - off)));
       return mul(d, T.LEAP_MIN + (T.LEAP_MAX - T.LEAP_MIN) * power);
     };
-    C.leap = v => { C.state = 'air'; C.v = v.slice(); C.airT = 0; C.y0 = C.p[1]; C.f = len(flat(v, C.up)) > 0.5 ? norm(flat(v, C.up)) : C.f; landT = 0; C.land = null; };
-    const touching = (e, v, t) => e.d < T.RIDE + 0.03 && (dot(v, e.n) < 0.5 && t > 0.15 || dot(v, e.n) < -1);
+    C.leap = v => { C.state = 'air'; C.v = v.slice(); C.airT = 0; C.y0 = C.p[1]; C.f = len(flat(v, C.up)) > 0.5 * V ? norm(flat(v, C.up)) : C.f; landT = 0; C.land = null; };
+    const touching = (e, v, t) => e.d < T.RIDE + 0.03 * L && (dot(v, e.n) < 0.5 * V && t > 0.15 * TAU || dot(v, e.n) < -V);
     // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}
     C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5) => {
       const pts = [p], dt = 1 / 60, li = C.line, room = li ? T.LINE - fixedLen() : 0;
@@ -171,12 +178,12 @@
       C.v[1] -= T.GRAV * dt;
       if (li && !li.taut && (C.p[1] < C.y0 - T.CATCH && C.v[1] < 0 || C.lineLen() >= T.LINE)) { li.taut = true; li.L = Math.min(T.LINE, C.lineLen()); C.caught = true; }
       if (li && li.taut) {
-        li.L = clamp(li.L - inp.reel * T.REEL * dt, fixedLen() + 0.3, T.LINE);
+        li.L = clamp(li.L - inp.reel * T.REEL * dt, fixedLen() + 0.3 * L, T.LINE);
         C.v = add(C.v, mul(inp.swing, T.SWING * dt));
         const d = sub(C.p, tail()), l = len(d) || 1e-6, dir = mul(d, 1 / l), over = l - (li.L - fixedLen());
         if (over > 0) { // springy when stretched, never pushes
           const vr = dot(C.v, dir);
-          C.v = sub(C.v, mul(dir, Math.max(0, 70 * over + 13 * vr) * dt));
+          C.v = sub(C.v, mul(dir, Math.max(0, 70 / (TAU * TAU) * over + 13 / TAU * vr) * dt));
         }
         C.v = mul(C.v, Math.exp(-0.3 * dt));
       }
@@ -187,7 +194,7 @@
       const home = li && li.taut && inp.reel > 0 && e.d < T.RIDE * 2.5 && len(sub(C.p, tail())) < T.RIDE * 3;
       if (home || touching(e, C.v, C.airT)) {
         const s = settle(C.p);
-        C.hit = Math.max(0, -dot(C.v, e.n)); C.squash = Math.min(0.3, C.hit * 0.012) * SIZE;
+        C.hit = Math.max(0, -dot(C.v, e.n)); C.squash = Math.min(0.3, C.hit * 0.0017) * SIZE;
         C.p = s.p; C.n = s.n; C.v = mul(flat(C.v, s.n), 0.3); C.state = 'stick'; C.land = null;
         if (li) li.taut = false;
         return;
@@ -239,8 +246,8 @@
         const gap = len(sub(goal.p, ft.p));
         if (ft.t >= 1 && (gap > 1.1 * SIZE || gap > 0.5 * SIZE && !busy[1 - grp(l)])) { ft.from = ft.p; ft.t = 0; busy[grp(l)] = true; }
         if (ft.t < 1) {
-          ft.t = Math.min(1, ft.t + dt / 0.11);
-          const aim = sdf.onSurface(add(goal.p, mul(B, 0.06)), FOOT);
+          ft.t = Math.min(1, ft.t + dt / STEP);
+          const aim = sdf.onSurface(add(goal.p, mul(B, 0.55 * STEP)), FOOT);
           ft.p = add(lerp(ft.from, aim.p, ft.t), mul(C.up, 0.38 * SIZE * Math.sin(Math.PI * ft.t))); ft.n = aim.n;
         }
       });
@@ -294,7 +301,7 @@
         }
         R[g.knee] = j[1]; R[g.ankle] = j[2]; R[g.foot] = j[3];
       });
-      const st = rig.st; st.tone = 1; st.walk = C.state === 'stick' && len(C.v) > 0.6; st.air = C.state === 'air' && !C.hanging() ? C.airT : 0;
+      const st = rig.st; st.tone = 1; st.walk = C.state === 'stick' && len(C.v) > 0.6 * V; st.air = C.state === 'air' && !C.hanging() ? C.airT : 0;
       return R;
     };
     C.feet = feet;

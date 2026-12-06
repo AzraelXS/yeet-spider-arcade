@@ -1,45 +1,106 @@
-// climb · kitchen: the level. Every shape is both what you see and what you stick to.
+// climb · kitchen: the level, in centimetres, at the sizes of the real things. Every solid is both what you see and
+// what you stick to; decor is only drawn (door seams, toaster slots, labels, the coffee in the mug).
+// Next to a 1.3 cm spider: a sugar cube is 1.6 cm, the mug 9.5 cm tall, the counter 91 cm, the ceiling 2.4 m.
 (function (YS) {
-  const X = 30, Z = 22, H = 32, W = 2;
+  const X = 210, Z = 155, H = 240, W = 15; // a 4.2 x 3.1 m kitchen with a 2.4 m ceiling; walls 15 cm thick
   const C = {
     floor: [0.5, 0.42, 0.34], wall: [0.42, 0.52, 0.55], ceil: [0.6, 0.6, 0.57], cab: [0.28, 0.4, 0.44], top: [0.74, 0.71, 0.66], wood: [0.5, 0.31, 0.18],
     steel: [0.6, 0.64, 0.68], red: [0.78, 0.2, 0.16], yellow: [0.95, 0.75, 0.2], orange: [1, 0.5, 0.12], green: [0.4, 0.62, 0.25], dark: [0.15, 0.16, 0.18], cream: [0.9, 0.86, 0.76], blue: [0.25, 0.42, 0.7],
+    white: [0.93, 0.93, 0.9], tile: [0.86, 0.88, 0.86], clay: [0.72, 0.38, 0.24], leaf: [0.26, 0.55, 0.28], apple: [0.75, 0.12, 0.1], banana: [0.98, 0.84, 0.3],
+    coffee: [0.24, 0.14, 0.08], cookie: [0.78, 0.55, 0.3], sky: [0.62, 0.8, 0.95], paper: [0.97, 0.96, 0.92], brass: [0.85, 0.65, 0.3],
   };
-  const box = (x0, y0, z0, x1, y1, z1, c, o) => ({ type: 'box', min: [x0, y0, z0], max: [x1, y1, z1], c, o });
-  const cyl = (x, y, z, r, h, c, o) => ({ type: 'cyl', c: [x, y, z], r, h, col: c, o });
-  const sph = (x, y, z, r, c, o) => ({ type: 'sph', c: [x, y, z], r, col: c, o });
+  const box = (x0, y0, z0, x1, y1, z1, col, o) => ({ type: 'box', min: [x0, y0, z0], max: [x1, y1, z1], col, o });
+  const cyl = (x, y, z, r, h, col, o) => ({ type: 'cyl', c: [x, y, z], r, h, col, o }); // upright; (x, y, z) = centre of its base
+  const sph = (x, y, z, r, col, o) => ({ type: 'sph', c: [x, y, z], r, col, o });
+  const cap = (a, b, r, col, o) => ({ type: 'cap', a, b, r, col, o });
+  const chain = (pts, r, col, o) => pts.slice(1).map((b, i) => cap(pts[i], b, r, col, o)); // a bent rod: a handle, a banana
+  const STEEL = { spec: 0.8 }, SHINY = { spec: 0.9 };
+
   const solids = [
-    box(-X, -W, -Z, X, 0, Z, C.floor, { chk: 1 }),
-    box(-X, H, -Z, X, H + W, Z, C.ceil, { e: 0.35 }),
-    box(-X - W, -W, -Z - W, -X, H + W, Z + W, C.wall, { e: 0.28 }), box(X, -W, -Z - W, X + W, H + W, Z + W, C.wall, { e: 0.28 }),
-    box(-X, -W, -Z - W, X, H + W, -Z, C.wall, { e: 0.28 }), box(-X, -W, Z, X, H + W, Z + W, C.wall, { e: 0.28 }),
-    // counter along the back wall, upper cabinets, a shelf, the fridge
-    box(-X, 0, -Z, 14, 12, -13, C.cab), box(-X, 12, -Z, 14, 13, -12, C.top, { chk: 1 }),
-    box(-28, 19, -Z, -8, 27, -16.5, C.cab), box(-3, 19, -Z, 13, 19.6, -17, C.wood),
-    box(16, 0, -Z, 28, 24, -11, C.steel, { spec: 0.8 }),
-    // on the counter and the shelf
-    box(-27, 13, -20, -22, 17, -16, C.steel, { spec: 0.8 }), cyl(-16, 13, -16, 1.4, 2.8, C.red), cyl(6, 13, -17, 2.8, 3.4, C.steel, { spec: 0.9 }),
-    box(-12, 13, -20.5, -8, 18, -18.8, C.yellow), sph(-18.6, 14.3, -19.8, 1.3, C.orange), sph(-20, 14.2, -17.5, 1.2, C.green),
-    cyl(0, 19.6, -19.5, 1.1, 2.6, C.cream), cyl(4, 19.6, -19.5, 1.3, 3.4, C.blue), cyl(9, 19.6, -19.5, 1.1, 2.2, C.yellow),
-    // table, what is on it, and a chair
-    box(-13, 10, 1, 13, 10.8, 13, C.wood), ...[[-12, 2], [10.8, 2], [-12, 10.8], [10.8, 10.8]].map(([x, z]) => box(x, 0, z, x + 1.2, 10, z + 1.2, C.wood)),
-    box(-8, 10.8, 4, -3, 11.8, 8, C.blue), box(-7.6, 11.8, 4.4, -3.4, 12.6, 7.6, C.red), cyl(5, 10.8, 7, 1.4, 3, C.cream),
-    box(-3, 6, 16, 5, 6.7, 21, C.wood), ...[[-3, 16], [4.2, 16], [-3, 20.2], [4.2, 20.2]].map(([x, z]) => box(x, 0, z, x + 0.8, 6, z + 0.8, C.wood)), box(-3, 6.7, 20.2, 5, 14, 21, C.wood),
-    // lamp over the table, a pipe up the wall, wall shelves to leap between
-    cyl(0, 23, 7, 0.2, 9, C.dark), cyl(0, 20.5, 7, 3.2, 2.5, C.yellow, { e: 0.45 }),
-    cyl(-28.6, 0, 8, 0.6, H, C.steel, { spec: 0.8 }), box(X - 5, 9, -2, X, 9.7, 6, C.wood), box(X - 4, 17, 6, X, 17.7, 15, C.wood), box(-X, 15, -4, -X + 4, 15.7, 4, C.wood),
+    // the room: tiled floor, painted ceiling, walls, and a skirting board to walk along
+    box(-X, -W, -Z, X, 0, Z, C.floor, { chk: 3 }),
+    box(-X, H, -Z, X, H + W, Z, C.ceil, { e: 0.35, chk: 5 }),
+    box(-X - W, -W, -Z - W, -X, H + W, Z + W, C.wall, { e: 0.28, chk: 6 }), box(X, -W, -Z - W, X + W, H + W, Z + W, C.wall, { e: 0.28, chk: 6 }),
+    box(-X, -W, -Z - W, X, H + W, -Z, C.wall, { e: 0.28, chk: 6 }), box(-X, -W, Z, X, H + W, Z + W, C.wall, { e: 0.28, chk: 6 }),
+    box(-X, 0, -Z, -X + 1.5, 10, Z, C.cream), box(X - 1.5, 0, -Z, X, 10, Z, C.cream), box(-X, 0, Z - 1.5, X, 10, Z, C.cream),
+
+    // the counter along the back wall: kickboard, cupboards, a stone worktop 91 cm up, drawer handles
+    box(-X, 0, -Z, 100, 10, -100, C.dark), box(-X, 10, -Z, 100, 87, -95, C.cab), box(-X, 87, -Z, 102, 91, -92, C.top),
+    box(-X, 91, -Z, 100, 145, -Z + 1, C.tile, { chk: 4, e: 0.2 }), // a centimetre of tiles behind it
+    ...[-180, -120, -60, 0, 65].map(x => box(x - 7, 78.4, -95, x + 7, 79.6, -92.6, C.steel, STEEL)),
+    // upper cupboards (with two door handles) and an open shelf of jars
+    box(-196, 145, -Z, -56, 215, -120, C.cab), box(-131, 148, -120, -129.8, 162, -117.6, C.steel, STEEL), box(-122.2, 148, -120, -121, 162, -117.6, C.steel, STEEL),
+    box(-30, 150, -Z, 90, 153, -130, C.wood),
+    cyl(-10, 153, -143, 5, 16, C.cream), cyl(-10, 169, -143, 5.3, 2, C.wood),             // flour jar and its lid
+    cyl(15, 153, -143, 4, 12, C.blue, SHINY),                                              // tea tin
+    cyl(35, 153, -143, 3.5, 8, C.orange, { spec: 0.5 }), cyl(35, 161, -143, 3.7, 1.5, C.brass, STEEL), // honey
+    cyl(55, 153, -143, 2.2, 9, C.red), cyl(61, 153, -143, 2.2, 9, C.green), cyl(67, 153, -143, 2.2, 9, C.yellow), // spices
+    // the fridge: 70 cm wide, 1.8 m tall, freezer on top, two handles, a magnet holding up a drawing
+    box(120, 0, -Z, 190, 180, -90, C.steel, STEEL),
+    box(124, 60, -90, 127, 115, -86, C.dark), box(124, 130, -90, 127, 170, -86, C.dark),
+    box(155, 102, -89.5, 159, 106, -88.3, C.red),
+
+    // on the worktop (91 cm up), left to right
+    box(-185, 91, -140, -159, 110, -122, C.steel, STEEL), box(-159, 95, -133, -156, 97, -129, C.dark), // toaster and its lever
+    cyl(-120, 91, -130, 9.5, 1.5, C.dark), cyl(-120, 92.5, -130, 9, 20, C.red, SHINY),      // kettle on its base,
+    cap([-111.5, 99, -130], [-104, 108, -130], 1.6, C.red, SHINY),                            // its spout
+    ...chain([[-125, 112, -130], [-125, 118, -130], [-115, 118, -130], [-115, 112, -130]], 1.2, C.dark), // and handle
+    cyl(-70, 91, -125, 12, 6, C.white, { spec: 0.4 }),                                       // fruit bowl:
+    sph(-74, 101, -128, 4, C.orange), sph(-64, 101, -121, 4, C.green), sph(-66, 100.8, -131, 3.8, C.apple, { spec: 0.6 }),
+    ...chain([[-81, 99.5, -116], [-74, 98.8, -112], [-65, 99.2, -111], [-58, 100.6, -114]], 1.8, C.banana),
+    box(-35, 91, -150, -16, 121, -143, C.yellow),                                            // cereal box
+    box(5, 91, -140, 40, 93, -115, C.wood),                                                  // cutting board
+    cyl(65, 91, -130, 12, 15, C.steel, SHINY), cyl(65, 106, -130, 12.5, 1, C.steel, SHINY), sph(65, 108, -130, 2, C.dark), // stock pot,
+    box(51, 101, -132, 53, 103, -128, C.dark), box(77, 101, -132, 79, 103, -128, C.dark),   // lid and handles
+
+    // the table: 1.8 m x 90 cm, 75 cm high
+    box(-90, 71, 5, 90, 75, 95, C.wood), ...[[-86, 9], [80, 9], [-86, 85], [80, 85]].map(([x, z]) => box(x, 0, z, x + 6, 71, z + 6, C.wood)),
+    // on it: a mug of coffee, sugar cubes, two books, a plate with a cookie, a coin
+    cyl(30, 75, 45, 4.2, 9.5, C.blue, { spec: 0.6 }), ...chain([[34, 78, 45], [37.6, 78.6, 45], [37.6, 82, 45], [34, 82.6, 45]], 0.7, C.blue, { spec: 0.6 }),
+    box(40, 75, 52, 41.6, 76.6, 53.6, C.white), box(42.2, 75, 51.2, 43.8, 76.6, 52.8, C.white), box(40.8, 76.6, 52.3, 42.4, 78.2, 53.9, C.white),
+    box(-55, 75, 30, -31, 78, 47, C.blue), box(-52, 78, 32, -34, 80.5, 46, C.red),
+    cyl(0, 75, 65, 13, 1.2, C.white, { spec: 0.5 }), cyl(3, 76.2, 62, 3.5, 0.8, C.cookie),
+    cyl(-12, 75, 40, 1.15, 0.25, C.brass, SHINY),
+    // a chair, pushed in under the window: seat 44 cm up, a back of two posts and a rail to climb through
+    box(-20, 42, 110, 25, 46, 150, C.wood), ...[[-20, 110], [21, 110], [-20, 146], [21, 146]].map(([x, z]) => box(x, 0, z, x + 4, 42, z + 4, C.wood)),
+    box(-20, 46, 146, -16, 92, 150, C.wood), box(21, 46, 146, 25, 92, 150, C.wood), box(-20, 80, 146, 25, 92, 150, C.wood),
+
+    // the lamp over the table, hanging on its cord
+    cyl(0, 175, 50, 0.5, 65, C.dark), cyl(0, 160, 50, 18, 15, C.yellow, { e: 0.45 }), sph(0, 158, 50, 5, C.cream, { e: 0.9 }),
+    // a heating pipe up the left wall, on brackets
+    cyl(-205.5, 0, 56, 1.5, H, C.steel, STEEL), ...[60, 140, 200].map(y => box(-X, y, 54.5, -205.5, y + 2, 57.5, C.steel, STEEL)),
+    // shelves on the walls to leap between: a radio with an aerial, a pot plant, a row of books
+    box(185, 65, -15, X, 67.5, 45, C.wood), box(190, 67.5, -5, 204, 80, 22, C.dark), cap([200, 80, 18], [196, 104, 10], 0.4, C.steel, STEEL),
+    box(185, 120, 45, X, 122.5, 105, C.wood), cyl(197, 122.5, 75, 6, 11, C.clay), sph(197, 139, 75, 9, C.leaf), sph(192, 146, 80, 6, C.leaf),
+    // the window over the chair: sky-blue glass set a centimetre back in a frame with a cross of glazing bars (all of it
+    // climbable; flies love it, see lures), and a deep sill with a cactus on it
+    box(-60, 110, Z - 1, 40, 190, Z, C.sky, { e: 0.7, spec: 0.9 }),
+    box(-63, 107, Z - 2, -60, 193, Z, C.white), box(40, 107, Z - 2, 43, 193, Z, C.white),
+    box(-63, 190, Z - 2, 43, 193, Z, C.white), box(-63, 107, Z - 2, 43, 110, Z, C.white),
+    box(-11.5, 110, Z - 1.5, -8.5, 190, Z, C.white), box(-60, 148.5, Z - 1.5, 40, 151.5, Z, C.white),
+    box(-68, 103, Z - 12, 48, 107, Z, C.white, { spec: 0.4 }), box(-62, 97, Z - 3, 42, 103, Z, C.white), // sill, and the apron under it
+    cyl(28, 107, Z - 7, 4, 6, C.clay), cap([28, 113, Z - 7], [28, 124, Z - 7], 2.4, C.leaf),
+    ...chain([[28, 117, Z - 7], [32.5, 117, Z - 7], [32.5, 121.5, Z - 7]], 1.2, C.leaf),
+    box(-X, 105, -30, -185, 107.5, 30, C.wood),
+    box(-207, 107.5, -20, -189, 130, -17, C.blue), box(-207, 107.5, -16.5, -190, 127, -13.5, C.red), box(-207, 107.5, -13, -188, 132, -9.5, C.green),
   ];
-  for (const s of solids) if (s.type === 'box') s.col = s.c;
-  // thin lines on walls and ceiling, only drawn: without them there is nothing to judge speed by
-  const lines = [], t = 0.04, lw = 0.06, S = 4, wc = [0.34, 0.43, 0.46], cc = [0.5, 0.5, 0.48];
-  const ln = (a, b, c) => lines.push({ min: a, max: b, col: c, o: { e: 0.15 } });
-  for (let y = S; y < H; y += S) {
-    for (const s of [-1, 1]) {
-      ln([s > 0 ? X - t : -X, y - lw, -Z], [s > 0 ? X : -X + t, y + lw, Z], wc);
-      ln([-X, y - lw, s > 0 ? Z - t : -Z], [X, y + lw, s > 0 ? Z : -Z + t], wc);
-    }
-  }
-  for (let z = -Z + 2; z < Z; z += S) { ln([-X, H - t, z - lw], [X, H, z + lw], cc); for (const s of [-1, 1]) ln([s > 0 ? X - t : -X, 0, z - lw], [s > 0 ? X : -X + t, H, z + lw], wc); }
-  for (let x = -X + 2; x < X; x += S) { ln([x - lw, H - t, -Z], [x + lw, H, Z], cc); for (const s of [-1, 1]) ln([x - lw, 0, s > 0 ? Z - t : -Z], [x + lw, H, s > 0 ? Z : -Z + t], wc); }
-  YS.KITCHEN = { solids, lines, start: [-5, 13.7, -13.6] };
+
+  // drawn, not solid: seams, slots, labels. Each sits D (a quarter of a
+  // centimetre) proud of what it is on, and a label on a label another D, so the depth buffer can tell them apart
+  // from across the room
+  const D = 0.25;
+  const decor = [
+    ...[-150, -90, -30, 30].map(x => box(x - 0.3, 12, -95, x + 0.3, 85, -95 + D, C.dark)), box(-X, 71.7, -95, 100, 72.3, -95 + D, C.dark), // door and drawer seams
+    box(-126.3, 147, -120, -125.7, 213, -120 + D, C.dark),
+    box(120, 124.7, -90, 190, 125.3, -90 + D, C.dark), box(140, 72, -90, 161, 102, -90 + D, C.paper, { e: 0.2 }), // freezer seam, the drawing
+    box(146, 80, -90, 151, 85, -90 + 2 * D, C.orange), box(152, 88, -90, 157, 94, -90 + 2 * D, C.leaf), // ...of a sun and a tree, more or less
+    box(-181, 110, -135, -163, 110 + D, -133.5, C.dark), box(-181, 110, -128.5, -163, 110 + D, -127, C.dark), // toaster slots
+    box(-32, 96, -143, -19, 116, -143 + D, C.orange), box(-29, 99, -143, -22, 106, -143 + 2 * D, C.white),  // cereal box front
+    cyl(30, 84.5, 45, 3.6, D, C.coffee),                                                  // the coffee
+  ];
+
+  // flies are drawn to the window, as real ones are: they land on the glass and its frame, and buzz about in front of it
+  const lures = [{ land: { min: [-60, 110, Z - 6], max: [40, 190, Z - 1] }, air: { min: [-55, 118, Z - 40], max: [35, 185, Z - 15] } }];
+
+  YS.KITCHEN = { solids, decor, lures, start: [-5, 91.3, -100] };
 })(globalThis.YS = globalThis.YS || {});

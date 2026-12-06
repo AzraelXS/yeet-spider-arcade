@@ -48,7 +48,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
 | school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess (the class climbs all over the room), tap anywhere to walk or climb there, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering and climbing over the crates and up the rims |
-| climb.html | games/climb | Fly hunt: walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); 'uppies' (front legs raised while aiming a leap, reaching ahead as it takes off; Q / the Uppies button / pad Y: tap for a random gesture, hold and move the mouse to work them, shown to the others too); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble); played together on the home server (`together.js`) |
+| climb.html | games/climb | Fly hunt, in centimetres and at real sizes: a 1.3 cm bold jumping spider (`YS.CLIMB.SIZE`; the game's distances, times and speeds follow it through `L`, `TAU` and `V`) in a real-sized kitchen (`kitchen.js`: solids to climb and drawn-only decor; a sugar cube is 1.6 cm, the counter 91): walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); 'uppies' (front legs raised while aiming a leap, reaching ahead as it takes off; Q / the Uppies button / pad Y: tap for a random gesture, hold and move the mouse to work them, shown to the others too); robot flies in shiny paint that land anywhere and spook if you rush them (`flies.js`); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble); played together on the home server (`together.js`) |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow
@@ -185,6 +185,7 @@ Leg hair (`L.hair = {style: 'none' | 'tufts' | 'fuzzy' | 'spiky', col}`) is draw
 knee, ankle and palp joint balls (`null` = the steel `YS.palette.joint`).
 
 **Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)`, `g.draw(mesh, matrix, colour, {e, spec, chk, alpha, fin, glit})`
+(`chk` 1 lab grid · 2 turf · 3–6 centimetre tiles on any face: floor 30 cm, wall 10 cm, ceiling panels 60 cm, wallpaper stripes)
 (`fin` 0 glossy · 1 metal · 2 mirror · 3 iridescent, `glit` 1 = glitter; both default to tags `YS.look.colour` puts on the colour array;
 metal and mirror reflect a cube map generated at startup),
 `YS.palette`.

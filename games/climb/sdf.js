@@ -33,7 +33,7 @@
   }
 
   // K: inside-corner rounding; must leave room for the spider's nose
-  YS.Sdf = function (solids, K = 2.4) {
+  YS.Sdf = function (solids, K = 2) {
     const S = { solids, strands: [], bodies: [] };
     const nearest = (list, p, best) => { for (const s of list) { const e = eval1(s, p); if (!best || e.d < best.d) best = e; } return best; };
     S.solid = p => nearest(solids, p, null);
@@ -68,14 +68,14 @@
     S.march = (a, b, pad) => {
       const L = len(sub(b, a)), dir = norm(sub(b, a));
       let t = 0;
-      for (let i = 0; i < 200 && t < L; i++) { const d = S.solid(add(a, mul(dir, t))).d; if (d < pad) return t; t += Math.max(0.05, d - pad); }
+      for (let i = 0; i < 200 && t < L; i++) { const d = S.solid(add(a, mul(dir, t))).d; if (d < pad) return t; t += Math.max(0.14, d - pad); }
       return L;
     };
     // the deepest point where a straight line a-b cuts into something solid, or null when it is clear
     S.cut = (a, b) => {
       const L = len(sub(b, a)), dir = norm(sub(b, a));
-      let t = 0, worst = -0.03, at = null;
-      while (t < L) { const p = add(a, mul(dir, t)), d = S.solid(p).d; if (d < worst) { worst = d; at = p; } t += Math.max(0.12, d); }
+      let t = 0, worst = -0.2, at = null;
+      while (t < L) { const p = add(a, mul(dir, t)), d = S.solid(p).d; if (d < worst) { worst = d; at = p; } t += Math.max(0.8, d); }
       return at;
     };
     return S;

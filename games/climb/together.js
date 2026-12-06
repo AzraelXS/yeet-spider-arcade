@@ -12,7 +12,7 @@
 (function (YS) {
   const { add, sub, mul, dot, len, lerp } = YS.math;
   const { inF, outF, dirIn, dirOut } = YS.climbMath, T = YS.CLIMB;
-  const BODY_K = 0.25, RIDE_REACH = 1.6; // corner rounding where a spider meets the floor; how near (x RIDE) counts as on it
+  const BODY_K = 0.25 * T.L, RIDE_REACH = 1.6; // corner rounding where a spider meets the floor; how near (x RIDE) counts as on it
   const SEND = 1 / 20, FLY_SEND = 1 / 10, DELAY = 0.12, BUF = 24;
   const r2 = x => Math.round(x * 100) / 100, r3 = x => Math.round(x * 1000) / 1000, v3 = v => v.map(r3);
   const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(x => Number.isFinite(x) && Math.abs(x) < 1e4);
@@ -146,7 +146,7 @@
       // the others are something to climb: one under this spider holds it up; walking or leaping, it climbs onto any.
       // Standing still it isn't shoved about by spiders climbing it, and it never stands on its own rider
       sdf.bodies.length = 0;
-      const going = sp.state === 'air' || len(sp.v) > 0.5;
+      const going = sp.state === 'air' || len(sp.v) > 0.5 * T.V;
       for (const o of others.values()) {
         if (!o.seen || o.on === myId()) continue;
         if (going || o.id === on || dot(sub(o.c.p, sp.p), sp.up) < -0.1 * T.SIZE) sdf.bodies.push(...o.c.shapes(o.id, BODY_K));
@@ -182,12 +182,12 @@
     // name tags over the others (dimmed when something is in the way: they still show where everyone is)
     function label(cam, W, H) {
       for (const o of others.values()) {
-        const at = add(o.c.p, mul(o.c.up, 0.75)), q = o.seen && cam.project(at, W, H);
+        const at = add(o.c.p, mul(o.c.up, 0.75 * T.L)), q = o.seen && cam.project(at, W, H);
         if (!q || q[0] < -60 || q[0] > W + 60 || q[1] < -30 || q[1] > H + 30) { o.tag.hidden = true; continue; }
         o.tag.hidden = false;
         o.tag.style.transform = `translate(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px) translate(-50%, -100%)`;
         const far = len(sub(at, cam.eye));
-        o.tag.classList.toggle('behind', sdf.march(cam.eye, at, 0) < far - 0.3);
+        o.tag.classList.toggle('behind', sdf.march(cam.eye, at, 0) < far - 0.3 * T.L);
         const n = o.caught ? ` · ${o.caught}` : ''; if (o.count._v !== n) { o.count._v = n; o.count.textContent = n; }
       }
     }

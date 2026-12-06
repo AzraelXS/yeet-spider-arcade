@@ -5,40 +5,50 @@
 // follow() + mirror() and tell the host what they catch (claim()). A page that becomes host carries on with adopt().
 (function (YS) {
   const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp } = YS.math;
+  // in centimetres, sized with the spider (YS.CLIMB's L): a fly about 7 mm long, half the spider, as a house fly is
+  // next to a bold jumping spider. How near they let it come goes with its size too. But they get about the kitchen
+  // in kitchen terms (crossing it in a quarter of a minute, keeping off the walls), and react as quickly as real flies do
+  const { L, V } = YS.CLIMB;
   const F = YS.FLIES = {
-    COUNT: 7, SCALE: 1.5, CRUISE: 4.5, FLEE: 11, CATCH: 0.62,
-    SPOOK_RUN: 5.5, SPOOK_WALK: 2.6, SPOOK_SNEAK: 1.3, SPOOK_AIR: 2.2, REACT: 0.2, // how close the spider gets before it is noticed
-    GOLD: 0.15, RESPAWN: 4,
+    COUNT: 10, SCALE: 1.5 * L, CRUISE: 30, FLEE: 45, CATCH: 0.62 * L,
+    SPOOK_RUN: 5.5 * L, SPOOK_WALK: 2.6 * L, SPOOK_SNEAK: 1.3 * L, SPOOK_AIR: 2.2 * L, REACT: 0.2, // how close the spider gets before it is noticed
+    GOLD: 0.15, RESPAWN: 4, PERCH: [14, 20], // seconds a landed fly stays put: [at least, plus up to]
+    LURE_LAND: 0.4, LURE_AIR: 0.3,           // how often a landing, and a wander, is at a lure (the window) when there is one
   };
   const PAINT = ['#d9dde5.chrome', '#7fd0ff.chrome', '#ff8a50.metal', '#c9a0ff.pearl', '#9dff8a.metal', '#d9dde5.chrome.glitter'];
-  const ROOM = { min: [-29, 1, -21], max: [29, 31, 21] };
+  const ROOM = { min: [-200, 8, -150], max: [200, 230, 150] }; // where they fly: the kitchen, off its walls
 
-  YS.Flies = function (sdf, rnd = Math.random) {
+  // lures: [{land: {min, max}, air: {min, max}}], places flies are drawn to, as real ones are to a window: they land
+  // on what is in the land box, and buzz about in the air box
+  YS.Flies = function (sdf, rnd = Math.random, lures = []) {
     const list = [];
-    const inRoom = () => ROOM.min.map((lo, a) => lo + rnd() * (ROOM.max[a] - lo));
-    const openSpot = (far, minD = 1.8) => { for (let i = 0; i < 60; i++) { const p = inRoom(); if (sdf.solid(p).d > minD && (!far || len(sub(p, far)) > 10)) return p; } return [0, 16, 0]; };
+    const inBox = b => b.min.map((lo, a) => lo + rnd() * (b.max[a] - lo));
+    const lure = k => lures.length && rnd() < F[k] ? lures[Math.floor(rnd() * lures.length)] : null;
+    const openSpot = (far, minD = 12, box = ROOM) => { for (let i = 0; i < 60; i++) { const p = inBox(box); if (sdf.solid(p).d > minD && (!far || len(sub(p, far)) > 70)) return p; } return [0, 120, 0]; };
+    const wander = () => { const l = lure('LURE_AIR'); return l ? openSpot(null, 12, l.air) : openSpot(); };
     function landSpot() { // a point on some surface with room above it
+      const l = lure('LURE_LAND');
       for (let i = 0; i < 40; i++) {
-        let p = inRoom(), e;
+        let p = inBox(l ? l.land : ROOM), e;
         for (let k = 0; k < 6; k++) { e = sdf.solid(p); p = sub(p, mul(e.n, e.d)); }
-        const at = add(p, mul(e.n, 0.12)), clear = sdf.solid(add(p, mul(e.n, 0.6)));
-        if (clear.d > 0.5 && Math.abs(sdf.solid(at).d - 0.12) < 0.02) return { p: at, n: e.n };
+        const at = add(p, mul(e.n, 0.12 * L)), clear = sdf.solid(add(p, mul(e.n, 4)));
+        if (clear.d > 3.5 && Math.abs(sdf.solid(at).d - 0.12 * L) < 0.02 * L) return { p: at, n: e.n };
       }
       return null;
     }
     function spawn(fl, far) {
       const gold = rnd() < F.GOLD;
       Object.assign(fl, {
-        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: openSpot(), spot: null, timer: 0, alarm: -1, gold,
+        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: wander(), spot: null, timer: 0, alarm: -1, gold,
         paint: gold ? '#ffcf4a.chrome.glitter' : PAINT[Math.floor(rnd() * PAINT.length)], seed: rnd() * 100, up: [0, 1, 0], fwd: [0, 0, 1],
       });
     }
     for (let i = 0; i < F.COUNT; i++) { const fl = {}; spawn(fl); list.push(fl); }
 
-    const strandAt = p => { for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); if (len(sub(p, add(s.a, mul(ab, t)))) < 0.3) return s; } return null; };
-    const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3); fl.goal = openSpot(); fl.alarm = -1; };
+    const strandAt = p => { for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); if (len(sub(p, add(s.a, mul(ab, t)))) < 0.3 * L) return s; } return null; };
+    const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3 * V); fl.goal = wander(); fl.alarm = -1; };
 
-    const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 3 ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 ? F.SPOOK_SNEAK : F.SPOOK_WALK;
+    const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 0.6 * YS.CLIMB.SPEED ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 * V ? F.SPOOK_SNEAK : F.SPOOK_WALK;
     const eatenBy = (fl, spiders) => { const s = spiders.find(s => s.id === fl.by); if (s) fl.p = s.mouth; };
     // spiders: [{id, p, speed, air (bool), sneak (bool), mouth, remote}], this page's own spider first. Every spider
     // spooks them; only this page's spider catches here (the others claim theirs). Returns [{type: 'eat', fly}]
@@ -62,18 +72,18 @@
         fl.flee = Math.max(0, (fl.flee || 0) - dt);
         const goal = fl.spot ? fl.spot.p : fl.goal, toG = sub(goal, fl.p), dg = len(toG);
         const wob = [Math.sin(t * 3.1 + fl.seed), Math.sin(t * 4.3 + fl.seed * 2) * 0.7, Math.cos(t * 2.7 + fl.seed)];
-        const speed = fl.flee > 0 ? F.FLEE : fl.spot ? Math.min(F.CRUISE, 1 + dg * 2) : F.CRUISE;
-        fl.v = lerp(fl.v, add(mul(toG, speed / (dg || 1)), mul(wob, 1.6 * (fl.spot ? clamp(dg / 2, 0, 1) : 1))), damp(fl.flee > 0 ? 1.5 : 3, dt));
+        const speed = fl.flee > 0 ? F.FLEE : fl.spot ? Math.min(F.CRUISE, V + dg * 2) : F.CRUISE;
+        fl.v = lerp(fl.v, add(mul(toG, speed / (dg || 1)), mul(wob, 1.6 * V * (fl.spot ? clamp(dg / 14, 0, 1) : 1))), damp(fl.flee > 0 ? 1.5 : 3, dt));
         const e = sdf.solid(fl.p);
-        if (!(fl.spot && dg < 3) && e.d < 1.2) fl.v = add(fl.v, mul(e.n, (1.2 - e.d) * 30 * dt));
+        if (!(fl.spot && dg < 20) && e.d < 8) fl.v = add(fl.v, mul(e.n, (8 - e.d) * 30 * dt));
         fl.p = add(fl.p, mul(fl.v, dt));
-        const s2 = sdf.solid(fl.p); if (s2.d < 0.1) fl.p = add(fl.p, mul(s2.n, 0.1 - s2.d));
+        const s2 = sdf.solid(fl.p); if (s2.d < 0.1 * L) fl.p = add(fl.p, mul(s2.n, 0.1 * L - s2.d));
         const web = strandAt(fl.p);
         if (web) { fl.state = 'stuck'; fl.strand = web; fl.spot = null; continue; }
-        if (fl.spot && dg < 0.25) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = 8 + rnd() * 10; fl.spot = null; continue; }
-        if (!fl.spot && dg < 1) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = 8; } if (!fl.spot) fl.goal = openSpot(); }
-        if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; fl.goal = openSpot(); } // couldn't get there: try elsewhere
-        if (len(fl.v) > 0.5) fl.fwd = norm(fl.v);
+        if (fl.spot && dg < 0.25 * L) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = F.PERCH[0] + rnd() * F.PERCH[1]; fl.spot = null; continue; }
+        if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / F.CRUISE; } if (!fl.spot) fl.goal = wander(); }
+        if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; fl.goal = wander(); } // couldn't get there: try elsewhere
+        if (len(fl.v) > 0.5 * V) fl.fwd = norm(fl.v);
         fl.up = norm(lerp(fl.up, [0, 1, 0], damp(4, dt)));
       }
       return ev;
@@ -118,7 +128,7 @@
         if (typeof r[5] === 'string') fl.paint = r[5];
         fl.seed = +r[6] || 0; fl.gold = !!r[7]; fl.by = r[8];
         if (fl.state === 'eaten' && was !== 'eaten') fl.timer = 0.9;
-        if (was === 'gone' || len(sub(fl.p, fl.to)) > 6) fl.p = fl.to.slice();
+        if (was === 'gone' || len(sub(fl.p, fl.to)) > 40) fl.p = fl.to.slice();
       });
     }
     // not the host: glide toward what the host said, and catch flies this page's spider reaches (send the claims)
@@ -136,7 +146,7 @@
     // the host hears another page caught fly i near p: theirs, unless it is gone already or nowhere near
     function claim(i, p, by) {
       const fl = list[i];
-      if (!fl || !(fl.state === 'fly' || fl.state === 'land' || fl.state === 'stuck') || len(sub(fl.p, p)) > 2.5) return false;
+      if (!fl || !(fl.state === 'fly' || fl.state === 'land' || fl.state === 'stuck') || len(sub(fl.p, p)) > 17) return false;
       fl.state = 'eaten'; fl.by = by; fl.timer = 0.9; fl.spot = null;
       return true;
     }
@@ -144,7 +154,7 @@
     function adopt() {
       for (const fl of list) {
         if (fl.to) fl.p = fl.to; fl.alarm = -1; fl.flee = 0; fl.spot = null; fl.hold = 0;
-        if (fl.state === 'fly') fl.goal = openSpot();
+        if (fl.state === 'fly') fl.goal = wander();
         else if (fl.state === 'land') fl.timer = 3 + rnd() * 6;
         else if (fl.state === 'stuck') { fl.strand = strandAt(fl.p); if (!fl.strand) takeOff(fl); }
         else { fl.state = 'gone'; fl.timer = F.RESPAWN / 2; }

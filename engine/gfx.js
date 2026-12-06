@@ -9,6 +9,7 @@ varying vec3 vN,vW,vO;void main(){vec4 w=uM*vec4(aP,1.);if(uShadow>.5){w.xyz-=uL
 vO=aP*vec3(length(uM[0].xyz),length(uM[1].xyz),length(uM[2].xyz));
 vW=w.xyz;vN=uNM*aN;gl_Position=uVP*w;}`;
   // uChk: 0 plain · 1 lab grid checker · 2 mowed turf stripes with a lighter green disc (uGreen = x,z,radius), dark below y=0
+  // · tiles in centimetre units, on any face: 3 floor tiles (30 cm) · 4 wall tiles (10 cm) · 5 ceiling panels (60 cm) · 6 wallpaper stripes (10 cm)
   // uFin (paint finish): 0 glossy · 1 metal (colour-tinted, soft reflections) · 2 mirror (sharp chrome reflections)
   // · 3 iridescent (thin-film hue shift with viewing angle, pearly). uGlit 1 = glitter flakes that twinkle.
   const FS = `precision highp float;varying vec3 vN,vW,vO;uniform vec3 uC,uCam,uFog,uL,uGreen;uniform float uE,uChk,uShadow,uSpec,uFogK,uAlpha,uFin,uGlit,uT;
@@ -17,7 +18,9 @@ vec3 h3(vec3 p){return fract(sin(vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(2
 void main(){if(uShadow>.5){gl_FragColor=vec4(.02,.03,.05,.3);return;}
 vec3 n=normalize(vN);vec3 b=uC;
 if(uChk>.5&&uChk<1.5&&n.y>.5){float c=mod(floor(vW.x*.5)+floor(vW.z*.5),2.);b*=mix(.88,1.,c);vec2 g=abs(fract(vW.xz*.5)-.5);b=mix(b,b*.72,step(.485,max(g.x,g.y)));}
-if(uChk>1.5){if(vW.y<-.05){b*=.32;}else if(n.y>.5){float g=length(vW.xz-uGreen.xy);if(g<uGreen.z){b*=1.18;}else{b*=mix(.9,1.,mod(floor(vW.z*.25),2.));}}}
+if(uChk>2.5){float S=uChk<3.5?30.:uChk<4.5?10.:uChk<5.5?60.:10.;vec2 q=abs(n.y)>.5?vW.xz:abs(n.x)>.5?vW.zy:vW.xy;
+if(uChk>5.5){b*=mix(.93,1.,mod(floor(q.x/S),2.));}else{float c=mod(floor(q.x/S)+floor(q.y/S),2.);b*=mix(uChk<3.5?.88:.97,1.,c);vec2 g=abs(fract(q/S)-.5);b=mix(b,b*(uChk<3.5?.72:.82),step(.5-.25/S,max(g.x,g.y)));}}
+if(uChk>1.5&&uChk<2.5){if(vW.y<-.05){b*=.32;}else if(n.y>.5){float g=length(vW.xz-uGreen.xy);if(g<uGreen.z){b*=1.18;}else{b*=mix(.9,1.,mod(floor(vW.z*.25),2.));}}}
 float d=max(dot(n,-uL),0.);float hemi=.5+.5*n.y;
 vec3 lit=vec3(.16,.2,.28)+hemi*vec3(.22,.24,.27)+d*vec3(1.,.93,.82)*.8;
 vec3 v=normalize(uCam-vW);vec3 h=normalize(v-uL);float nv=max(dot(n,v),0.);float fr=pow(1.-nv,3.);
