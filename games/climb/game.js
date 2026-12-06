@@ -348,7 +348,7 @@ YS.loop(dt => {
   const wasAir = sp.state === 'air';
   crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught }); // the others, and riding on them
   sp.step(dt, inp);
-  if (wasAir && sp.state === 'stick') { const k = fan.press(sp.contact()); if (k) flipped(k); } // landed on the switch
+  { const k = wasAir && sp.state === 'stick' ? fan.press(sp.contact()) : fan.nudge(sp, dt); if (k) flipped(k); } // landed on the switch, or walked into a lever
   for (const e of crew.hunt(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth: sp.mouth() }, world_t)) {
     caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
@@ -391,6 +391,6 @@ YS.loop(dt => {
   sfx.buzz(flies, cam); sfx.whirr(fan, cam);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. Leap onto the switch by the window to work the lamp and the fan.';
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
 YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
 }

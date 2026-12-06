@@ -5,7 +5,8 @@
 //     web strands and safety lines they sweep through, carry round strands strung between them, tear off one tied to
 //     them at one end (after a radian of winding up), bat flies away, and the air under them blows down on anything
 //     falling or hanging there
-//   - the switch: leap onto a lever (left: light, right: fan) to flip it. L and F flip them from the keyboard
+//   - the switch: walk into a lever (left: light, right: fan), or land a leap on one, to flip it. L and F flip them
+//     from the keyboard
 // Playing together, the switches are everyone's: a flip is sent to all, and the host sends where the blades are.
 (function (YS) {
   const { add, sub, mul, dot, cross, len, lerp, damp } = YS.math;
@@ -119,13 +120,27 @@
     F.busy = p => Math.abs(F.w) > 0.2 && dist(turning, p) < 3;
     F.knock = p => Math.abs(F.w) > 0.5 && dist(swept, p) < 1.5 ? add(mul(speedAt(p), 1.2), [0, -15, 0]) : null;
 
-    // ---- the switch ----
-    // a spider landing at p: on a lever (or that side of the plate), it flips it. Returns 'light' | 'fan' | null
+    // ---- the switch: walk into a lever, or land a leap on it (or on its side of the plate), and it flips ----
+    // after a flip it rests (armed false) until the spider has kept clear of both levers for a moment, so walking on
+    // over the lever where it now stands doesn't flip it straight back
+    let armed = true, calm = 0;
+    const PUSH = 1, CLEAR = 1.3, REST = 1.2; // cm from a lever that pushes it, cm that counts as clear, seconds clear
+    // a spider landing at p. Returns 'light' | 'fan' | null
     F.press = p => {
       const b = K.plate;
       if (p.some((v, i) => v < b.min[i] - 1 || v > b.max[i] + 1)) return null;
       const kind = p[0] < (K.levers.light[0] + K.levers.fan[0]) / 2 ? 'light' : 'fan';
-      F.flip(kind);
+      F.flip(kind); armed = false; calm = 0;
+      return kind;
+    };
+    // every frame, a spider walking about: bumping into a lever flips it. Returns 'light' | 'fan' | null
+    F.nudge = (c, dt) => {
+      if (c.state !== 'stick') return null;
+      let kind = null, d = Infinity;
+      for (const k of ['light', 'fan']) { const e = ev(levers[k], c.p).d; if (e < d) { d = e; kind = k; } }
+      if (d > CLEAR) { calm += dt; if (calm > REST) armed = true; } else calm = 0;
+      if (!armed || d > PUSH) return null;
+      F.flip(kind); armed = false; calm = 0;
       return kind;
     };
     F.flip = kind => { if (kind === 'light') F.light = !F.light; else F.spin = !F.spin; held = 1.5; setLevers(); if (F.onFlip) F.onFlip(kind); };
