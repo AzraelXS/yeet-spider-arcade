@@ -17,6 +17,9 @@ if (ST.server) {
   // spiders brought over from the arcade opened from disk (game.js, "Move them to the home arcade"): they join
   // the picked player's shelf. Until someone is picked they wait in the address, which restart() keeps.
   let bring = (/[#&]bring=([^&]+)/.exec(location.hash) || [])[1];
+  // a forgot-password link (emailed by server.py): taken out of the address at once, so it isn't left lying about
+  const resetToken = (/[#&]reset=([A-Za-z0-9_-]+)/.exec(location.hash) || [])[1];
+  if (resetToken) history.replaceState(null, '', location.pathname);
   // back to the front page without any outfit in the address, so the new player's own outfit shows
   // (an address that differs only after the # doesn't load the page again, hence the reload)
   const restart = () => { ST.flush(); history.replaceState(null, '', location.pathname + (bring ? '#bring=' + bring : '')); location.reload(); };
@@ -50,12 +53,13 @@ if (ST.server) {
   }
 
   const PW_MIN = 6;
-  // show one part of the box: 'login', 'new' (make a player), 'me' (logged in)
+  // show one part of the box: 'login', 'new' (make a player), 'forgot', 'reset' (from the emailed link), 'me' (logged in)
+  const PARTS = { login: 'plogin', new: 'padd', forgot: 'pforgot', reset: 'preset', me: 'pacct' };
   function show(part) {
-    $('plogin').hidden = part !== 'login'; $('padd').hidden = part !== 'new'; $('pacct').hidden = part !== 'me';
-    $('ppwform').hidden = true; note('');
-    $('whotitle').textContent = part === 'new' ? 'New player' : part === 'me' ? `Hi, ${me.name}!` : 'Log in';
-    const first = { login: 'lname', new: 'pname' }[part];
+    for (const k in PARTS) $(PARTS[k]).hidden = k !== part;
+    $('ppwform').hidden = $('pemailform').hidden = true; note('');
+    $('whotitle').textContent = { new: 'New player', forgot: 'Forgot your password?', reset: 'Choose a new password', me: me && `Hi, ${me.name}!` }[part] || 'Log in';
+    const first = { login: 'lname', new: 'pname', forgot: 'fname', reset: 'rpw' }[part];
     if (first && !matchMedia('(pointer:coarse)').matches) $(first).focus(); // no surprise keyboard on a tablet
   }
   function open() {
@@ -65,6 +69,7 @@ if (ST.server) {
       const got = ST.BESTS.filter(x => ST.get(x.key) != null && ST.get(x.key) !== '').map(x => `${x.game}: ${x.fmt(ST.get(x.key))}`);
       $('ptro').textContent = got.length ? '🏆 ' + got.join(' · ') : 'No trophies yet. Go and win some!';
     }
+    if (me) $('pmail').textContent = me.email ? `Grown-up’s email: ${me.email}` : 'No grown-up’s email yet: add one, in case the password gets forgotten.';
     show(me ? 'me' : 'login');
   }
   function close() { box.hidden = true; }
@@ -72,6 +77,31 @@ if (ST.server) {
   $('wclose').onclick = close;
   $('tonew').onclick = () => show('new');
   $('tologin').onclick = () => show('login');
+  $('toforgot').onclick = () => { $('fname').value = $('lname').value; show('forgot'); };
+  $('fback').onclick = () => show('login');
+  $('pforgot').onsubmit = ev => {
+    ev.preventDefault();
+    const name = $('fname').value.trim(); if (!name) { note('Type your name.'); $('fname').focus(); return; }
+    post('/api/forgot', { name }).then(
+      () => note('If that player has a grown-up’s email, a link is on its way. It works for an hour. No email? A grown-up can help.'),
+      e => note(e.message));
+  };
+  $('preset').onsubmit = ev => {
+    ev.preventDefault();
+    const password = $('rpw').value;
+    if (password.length < PW_MIN) { note(`Choose a password with at least ${PW_MIN} letters.`); $('rpw').focus(); return; }
+    if ($('rpw2').value !== password) { note('The two passwords are different. Type it again?'); $('rpw2').value = ''; $('rpw2').focus(); return; }
+    post('/api/reset', { token: resetToken, password }).then(restart, e => note(e.message));
+  };
+  $('pemailbtn').onclick = () => { const f = $('pemailform'); f.hidden = !f.hidden; $('ppwform').hidden = true; note(''); if (!f.hidden) { $('eemail').value = me.email || ''; $('eemail').focus(); } };
+  $('pemailform').onsubmit = ev => {
+    ev.preventDefault();
+    post('/api/email', { email: $('eemail').value, password: $('epw').value }).then(j => {
+      me.email = j.email; $('epw').value = ''; $('pemailform').hidden = true;
+      $('pmail').textContent = j.email ? `Grown-up’s email: ${j.email}` : 'No grown-up’s email yet.';
+      note(j.email ? 'Email saved!' : 'Email taken off.');
+    }, e => note(e.message));
+  };
   $('plogin').onsubmit = ev => {
     ev.preventDefault();
     const name = $('lname').value.trim(), password = $('lpw').value;
@@ -88,10 +118,10 @@ if (ST.server) {
     // the first player made on this device takes along what it had saved before there were players
     const data = {};
     if (!me) try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^ys[.\-]/.test(k)) data[k] = localStorage.getItem(k); } } catch (e) { /* nothing to bring */ }
-    post('/api/signup', { name, password, data }).then(restart, e => note(e.message));
+    post('/api/signup', { name, password, email: $('pemail').value, data }).then(restart, e => note(e.message));
   };
   $('pout').onclick = () => post('/api/logout', {}).then(restart, e => note(e.message));
-  $('pchange').onclick = () => { const f = $('ppwform'); f.hidden = !f.hidden; note(''); if (!f.hidden) $('pold').focus(); };
+  $('pchange').onclick = () => { const f = $('ppwform'); f.hidden = !f.hidden; $('pemailform').hidden = true; note(''); if (!f.hidden) $('pold').focus(); };
   $('ppwform').onsubmit = ev => {
     ev.preventDefault();
     const old = $('pold').value, nw = $('pnew').value;
@@ -101,6 +131,7 @@ if (ST.server) {
       note('New password saved! Other devices will need it to log in again.');
     }, e => note(e.message));
   };
-  if (!me) open();
+  if (resetToken) { open(); show('reset'); }
+  else if (!me) open();
 }
 }

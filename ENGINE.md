@@ -86,10 +86,20 @@ Six wrong passwords for one name (or 30 from one address) in five minutes and lo
 can make 5 new players an hour. There is no list of players anywhere: you type your name (any capitals).
 
 - A player from before passwords (none set yet) gets one from whoever logs in as them first, on the home network.
-- Forgotten password: `python3 server.py --reset-password NAME` on the server (it asks for the new one).
+- Forgotten password: a player can have a grown-up's email (optional, at sign-up or under their name ▾; changing it
+  needs their password; one email can be on several players). "Forgot your password?" (`/api/forgot` {name}, the
+  same answer whoever it is, 3 an hour per name) sends a link, `/#reset=<token>`, that works once for an hour
+  (`resets` table, hashed like sessions); the page takes it out of the address and asks for a new password
+  (`/api/reset` {token, password}), which logs out every other device and logs this one in.
+  Mail settings live in `data/mail.json` (out of git; copy `deploy/mail.example.json`: `url` is the arcade's address
+  for the links, `smtp` the provider; Gmail needs an app password). Check them with
+  `python3 server.py --test-mail you@example.com`. With no mail set up, or no email on the player, the link goes to
+  the server log (`journalctl --user -u yeet-spider-arcade`) for a grown-up to pass on.
+  By hand: `python3 server.py --reset-password NAME` on the server (it asks for the new one).
 - **Opening it to the internet**: put it behind HTTPS (Caddy, nginx, a Cloudflare tunnel) and run it with
   `--public`. Then players without a password can't be claimed, the cookie is `Secure` (HTTPS only), and the
-  address behind the proxy counts for the limits. `--max-players` changes the limit of 1000. Never put it on the internet over plain HTTP: passwords would travel in
+  address behind the proxy counts for the limits. Set `url` in `data/mail.json` to the https:// address: on the
+  internet, links are never made from the address a request claims. `--max-players` changes the limit of 1000. Never put it on the internet over plain HTTP: passwords would travel in
   the clear.
 
 ## Playing together

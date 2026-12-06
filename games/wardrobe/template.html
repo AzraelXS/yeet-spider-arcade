@@ -74,7 +74,9 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #players form .primary{min-height:48px;font-size:17px;margin-top:2px}
 #players .swap{color:var(--dim);font-size:14px}
 #players .swap button{background:none;border:0;min-height:0;padding:4px;color:var(--acc);text-decoration:underline;font-size:14px}
-#ptro{color:var(--dim);font-size:14px;line-height:1.5}
+#ptro,#pmail,#players .hint{color:var(--dim);font-size:14px;line-height:1.5;text-align:center}
+#players label small{font-weight:500;opacity:.8}
+#pacct{display:grid;gap:8px}
 #pme{display:flex;gap:6px}#pme button{flex:1}
 /* the dock folds down to just its tabs so the spider can be seen; the handle sits on its top edge */
 .handle{position:absolute;left:50%;top:0;transform:translate(-50%,-100%);min-height:30px;padding:0 16px;font-size:13px;border-radius:10px 10px 0 0;border-bottom:0;background:var(--panel);backdrop-filter:blur(6px);color:var(--dim)}
@@ -131,21 +133,38 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     <label>Name<input id="lname" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false"></label>
     <label>Password<input id="lpw" type="password" maxlength="128" autocomplete="current-password"></label>
     <button class="primary">Let's go</button>
+    <div class="swap"><button type="button" id="toforgot">Forgot your password?</button></div>
     <div class="swap">New here? <button type="button" id="tonew">Make a new player</button></div></form>
+  <form id="pforgot" hidden>
+    <p class="hint">Type your name. If your player has a grown-up’s email, we’ll send them a link to choose a new password.</p>
+    <label>Name<input id="fname" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false"></label>
+    <button class="primary">Send the link</button>
+    <div class="swap"><button type="button" id="fback">Back to log in</button></div></form>
+  <form id="preset" hidden>
+    <label>New password<input id="rpw" type="password" maxlength="128" autocomplete="new-password"></label>
+    <label>Type it again<input id="rpw2" type="password" maxlength="128" autocomplete="new-password"></label>
+    <button class="primary">Save and log in</button></form>
   <form id="padd" hidden>
     <label>Your name<input id="pname" maxlength="20" autocomplete="username" autocapitalize="words" spellcheck="false"></label>
     <label>Choose a password<input id="ppw" type="password" maxlength="128" autocomplete="new-password"></label>
     <label>Type it again<input id="ppw2" type="password" maxlength="128" autocomplete="new-password"></label>
+    <label><span>A grown-up’s email <small>(optional, for a forgotten password)</small></span><input id="pemail" type="email" maxlength="254" autocomplete="email" spellcheck="false"></label>
     <button class="primary">Make my player</button>
     <div class="swap">Already have one? <button type="button" id="tologin">Log in</button></div></form>
   <div id="pacct" hidden>
     <div id="ptro"></div>
-    <div id="pme"><button id="pchange">Change my password</button><button id="pout">Log out</button></div>
+    <div id="pmail"></div>
+    <div id="pme"><button id="pchange">Change my password</button><button id="pemailbtn">Grown-up’s email</button></div>
+    <button id="pout">Log out</button>
   </div>
   <form id="ppwform" hidden>
     <label>Old password<input id="pold" type="password" maxlength="128" autocomplete="current-password"></label>
     <label>New password<input id="pnew" type="password" maxlength="128" autocomplete="new-password"></label>
     <button class="primary">Save my new password</button></form>
+  <form id="pemailform" hidden>
+    <label><span>A grown-up’s email <small>(empty: none)</small></span><input id="eemail" type="email" maxlength="254" autocomplete="email" spellcheck="false"></label>
+    <label>My password<input id="epw" type="password" maxlength="128" autocomplete="current-password"></label>
+    <button class="primary">Save the email</button></form>
   <p id="pnote" role="status"></p>
   <button id="wclose">Back to the wardrobe</button>
 </div>

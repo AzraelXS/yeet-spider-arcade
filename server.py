@@ -22,9 +22,14 @@ default) a player made before passwords existed can be given one by whoever logs
 internet, run it behind HTTPS (Caddy, a Cloudflare tunnel...) with --public: no claiming players without a
 password, and the cookie only goes over HTTPS. One address can make 5 new players an hour.
 
-Forgotten password:   python3 server.py --reset-password NAME     (asks for the new one)
+Forgotten password: a player can give a grown-up's email (optional; one email can be on several players).
+"Forgot your password?" then emails a link that works once, for an hour. How it sends mail is in data/mail.json
+(see deploy/mail.example.json); with no mail set up, or no email on the player, the link goes in the server log.
+    python3 server.py --test-mail you@example.com     check the mail settings
+    python3 server.py --reset-password NAME           set one by hand (asks for it)
 """
-import argparse, base64, getpass, hashlib, hmac, json, math, os, queue, re, secrets, socket, sqlite3, struct, sys, threading, time
+import argparse, base64, getpass, hashlib, hmac, json, math, os, queue, re, secrets, smtplib, socket, sqlite3, ssl, struct, sys, threading, time
+from email.message import EmailMessage
 from http import cookies
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, unquote, parse_qs
@@ -36,6 +41,8 @@ SESSION_DAYS = 365        # a device stays logged in this long (or until it logs
 PW_MIN, PW_MAX = 6, 128
 TRIES, TRIES_IP, TRIES_WINDOW = 6, 30, 300  # wrong passwords allowed per name, and per address, in that many seconds
 SIGNUPS_PER_IP = (5, 3600)  # new players one address can make, in that many seconds
+RESET_MINUTES = 60          # a forgot-password link works this long, once
+EMAIL_RE = re.compile(r'^[^@\s<>"]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$')
 KEY_RE = re.compile(r'^ys[.\-][A-Za-z0-9._\-]{1,40}$')  # the names YS.store uses: ys.look.v1, ys-crossing-best...
 MAX_BODY = 512 * 1024
 MAX_VALUE = 128 * 1024
@@ -61,13 +68,19 @@ class DB:
                 CREATE TABLE IF NOT EXISTS sessions(
                     token TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
                     created REAL NOT NULL, expires REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS resets(
+                    token TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+                    expires REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS data(
                     player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
                     key TEXT NOT NULL, value TEXT NOT NULL, updated REAL NOT NULL,
                     PRIMARY KEY(player, key));''')
             if 'pw' not in [r[1] for r in c.execute('PRAGMA table_info(players)')]:
                 c.execute('ALTER TABLE players ADD COLUMN pw TEXT')  # players from before passwords: NULL until they pick one
+            if 'email' not in [r[1] for r in c.execute('PRAGMA table_info(players)')]:
+                c.execute('ALTER TABLE players ADD COLUMN email TEXT')  # a grown-up's, for a forgotten password (optional)
             c.execute('DELETE FROM sessions WHERE expires < ?', (time.time(),))
+            c.execute('DELETE FROM resets WHERE expires < ?', (time.time(),))
 
     def open(self):
         c = sqlite3.connect(self.path, timeout=10)
@@ -78,34 +91,58 @@ class DB:
         if pid is None:
             return None
         with self.open() as c:
-            r = c.execute('SELECT id, name FROM players WHERE id=?', (pid,)).fetchone()
-        return {'id': r[0], 'name': r[1]} if r else None
+            r = c.execute('SELECT id, name, email FROM players WHERE id=?', (pid,)).fetchone()
+        return {'id': r[0], 'name': r[1], 'email': r[2]} if r else None
 
     def data(self, pid):
         with self.open() as c:
             return dict(c.execute('SELECT key, value FROM data WHERE player=?', (pid,)).fetchall())
 
-    def add(self, name, pw, data, most):
+    def add(self, name, pw, email, data, most):
         with self.open() as c:
             if c.execute('SELECT COUNT(*) FROM players').fetchone()[0] >= most:
                 raise ValueError('There are too many players already.')
             try:
-                pid = c.execute('INSERT INTO players(name, created, pw) VALUES(?, ?, ?)', (name, time.time(), hash_pw(pw))).lastrowid
+                pid = c.execute('INSERT INTO players(name, created, pw, email) VALUES(?, ?, ?, ?)', (name, time.time(), hash_pw(pw), email)).lastrowid
             except sqlite3.IntegrityError:
                 raise ValueError(f'There is already a player called {name}.')
             self._put(c, pid, data)
         return pid
 
     def find(self, name):
-        """(id, name, password hash or None) for a name, any capitals, or None."""
+        """(id, name, password hash or None, email or None) for a name, any capitals, or None."""
         with self.open() as c:
-            return c.execute('SELECT id, name, pw FROM players WHERE name=?', (name,)).fetchone()
+            return c.execute('SELECT id, name, pw, email FROM players WHERE name=?', (name,)).fetchone()
+
+    def set_email(self, pid, email):
+        with self.open() as c:
+            c.execute('UPDATE players SET email=? WHERE id=?', (email, pid))
+
+    def new_reset(self, pid):
+        """A forgot-password token for the player (only its hash is kept); any older one stops working."""
+        token = secrets.token_urlsafe(32)
+        with self.open() as c:
+            c.execute('DELETE FROM resets WHERE player=?', (pid,))
+            c.execute('INSERT INTO resets(token, player, expires) VALUES(?, ?, ?)', (token_hash(token), pid, time.time() + RESET_MINUTES * 60))
+        return token
+
+    def use_reset(self, token, pw):
+        """Set the password with a forgot-password token: the player's (id, name), or None if it's wrong or old."""
+        with self.open() as c:
+            r = c.execute('SELECT r.player, p.name FROM resets r JOIN players p ON p.id=r.player WHERE r.token=? AND r.expires>?',
+                          (token_hash(token), time.time())).fetchone()
+            if not r:
+                return None
+            c.execute('DELETE FROM resets WHERE player=?', (r[0],))
+        self.set_pw(r[0], pw)
+        return r
 
     def set_pw(self, pid, pw):
         """A new password; every device logged in as them is logged out."""
         with self.open() as c:
             c.execute('UPDATE players SET pw=? WHERE id=?', (hash_pw(pw), pid))
             c.execute('DELETE FROM sessions WHERE player=?', (pid,))
+            c.execute('DELETE FROM resets WHERE player=?', (pid,))
 
     def login(self, pid):
         """A new session for the player: the token for the cookie (only its hash is kept)."""
@@ -211,6 +248,7 @@ class Tries:
             self.seen.pop(name_key, None)
 
 
+FORGOTS = Tries({'name': (3, 3600), 'ip': (10, 3600)})  # forgot-password emails asked for
 TRIES_LOG = Tries({'name': (TRIES, TRIES_WINDOW), 'pid': (TRIES, TRIES_WINDOW), 'ip': (TRIES_IP, TRIES_WINDOW)})  # wrong passwords
 SIGNUPS = Tries({'ip': SIGNUPS_PER_IP})  # new players made from one address
 
@@ -438,6 +476,61 @@ def clean_name(v):
     return v if 1 <= len(v) <= NAME_MAX else None
 
 
+def clean_email(v):
+    """A tidy email, '' for none, or None if it doesn't look like one."""
+    if not isinstance(v, str):
+        return None
+    v = v.strip()
+    return '' if not v else v if len(v) <= 254 and EMAIL_RE.match(v) else None
+
+
+class Mail:
+    """Sends the forgot-password emails, as data/mail.json says. Without it (or without an email on the player)
+    the link is written to the server log, for a grown-up to pass on."""
+    def __init__(self, path):
+        self.cfg = {}
+        if os.path.isfile(path):
+            with open(path, encoding='utf-8') as f:
+                self.cfg = json.load(f)
+        self.smtp = self.cfg.get('smtp') or None
+        self.url = (self.cfg.get('url') or '').rstrip('/')
+
+    def send(self, to, subject, text):
+        """Raises if it can't."""
+        s = self.smtp
+        msg = EmailMessage()
+        msg['From'], msg['To'], msg['Subject'] = s.get('from') or s['user'], to, subject
+        msg.set_content(text)
+        port, security = int(s.get('port', 587)), s.get('security', 'starttls')  # starttls (587), ssl (465), none
+        ctx = ssl.create_default_context()
+        if security == 'ssl':
+            box = smtplib.SMTP_SSL(s['host'], port, context=ctx, timeout=20)
+        else:
+            box = smtplib.SMTP(s['host'], port, timeout=20)
+        with box:
+            if security == 'starttls':
+                box.starttls(context=ctx)
+            if s.get('user'):
+                box.login(s['user'], s['password'])
+            box.send_message(msg)
+
+    def reset_link(self, name, email, link):
+        """Off the request's thread, so how long the answer takes says nothing about who has an email."""
+        def go():
+            if self.smtp and email:
+                try:
+                    self.send(email, 'Yeet Spider Arcade: a new password for ' + name,
+                              f'Someone asked for a new password for {name} on the Yeet Spider Arcade.\n\n'
+                              f'To choose one, open this link within {RESET_MINUTES} minutes (it works once):\n\n{link}\n\n'
+                              'If that wasn\'t you, you can ignore this email: the old password still works.\n')
+                    sys.stderr.write(f'forgot password: emailed a link for {name}\n')
+                    return
+                except Exception as e:  # noqa: BLE001 - any mail trouble: fall back to the log
+                    sys.stderr.write(f'forgot password: could not email {name}\'s grown-up ({e})\n')
+            sys.stderr.write(f'forgot password: {name}' + ('' if email else ' (no email)') + f': {link}\n')
+        threading.Thread(target=go, daemon=True).start()
+
+
 def clean_pw(v):
     return v if isinstance(v, str) and PW_MIN <= len(v) <= PW_MAX else None
 
@@ -457,6 +550,7 @@ class Handler(SimpleHTTPRequestHandler):
     db = None  # set in main
     public = False  # --public: on the internet, behind HTTPS
     most = 1000  # --max-players
+    mail = None  # Mail, set in main
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=PLAY, **kw)
@@ -595,10 +689,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send(200, {'ok': True}) if self.db.put(pid, data) else self.fail(404, 'no such player')
         if path == '/api/signup':  # a new player (bringing along whatever this browser had saved), logged in
             name, pw, given = clean_name(b.get('name')), clean_pw(b.get('password')), b.get('data')
+            email = clean_email(b.get('email', ''))
             if not name:
                 return self.fail(400, f'A name needs 1 to {NAME_MAX} letters.')
             if not pw:
                 return self.fail(400, f'A password needs at least {PW_MIN} letters.')
+            if email is None:
+                return self.fail(400, 'That email doesn’t look right.')
             # what the browser had saved: keep what looks like ours, drop the rest
             data = {k: v for k, v in (given.items() if isinstance(given, dict) else ())
                     if clean_data({k: v}) is not None}
@@ -607,7 +704,7 @@ class Handler(SimpleHTTPRequestHandler):
             if wait:
                 return self.fail(429, f'Lots of new players from here lately. Try again in {max(1, round(wait / 60))} minutes.')
             try:
-                pid = self.db.add(name, pw, data, self.most)
+                pid = self.db.add(name, pw, email or None, data, self.most)
             except ValueError as e:
                 return self.fail(409, str(e))
             SIGNUPS.wrong('ip:' + self.client())  # (counts it)
@@ -638,6 +735,49 @@ class Handler(SimpleHTTPRequestHandler):
             if old:
                 self.db.logout(old)
             return self.send(200, {'id': row[0], 'name': row[1]}, extra=self.set_session(self.db.login(row[0])))
+        if path == '/api/forgot':  # email a link to choose a new password (the same answer whoever it is)
+            name = clean_name(b.get('name'))
+            if not name:
+                return self.fail(400, 'Type your name.')
+            keys = ('name:' + name.lower(), 'ip:' + self.client())
+            if FORGOTS.wait(*keys):
+                return self.fail(429, 'A link was sent not long ago. Look for that email, or try again later.')
+            FORGOTS.wrong(*keys)
+            row = self.db.find(name)
+            if row and row[2] is not None:  # (a player with no password yet just logs in and chooses one)
+                base = self.mail.url or ('' if self.public else 'http://' + self.headers.get('Host', ''))
+                if base:  # on the internet the link's address comes from mail.json, never from the request
+                    self.mail.reset_link(row[1], row[3], f'{base}/#reset={self.db.new_reset(row[0])}')
+                else:
+                    self.log_message('forgot password: set "url" in the mail settings so links can be made')
+            return self.send(200, {'ok': True})
+        if path == '/api/reset':  # choose a new password with the emailed link; logs in
+            token, pw = b.get('token'), clean_pw(b.get('password'))
+            if not pw:
+                return self.fail(400, f'A password needs at least {PW_MIN} letters.')
+            if not isinstance(token, str) or len(token) > 100 or TRIES_LOG.wait('ip:' + self.client()):
+                return self.fail(400, 'That link doesn’t work any more. Ask for a new one.')
+            r = self.db.use_reset(token, pw)
+            if not r:
+                TRIES_LOG.wrong('ip:' + self.client())
+                return self.fail(400, 'That link doesn’t work any more. Ask for a new one.')
+            return self.send(200, {'id': r[0], 'name': r[1]}, extra=self.set_session(self.db.login(r[0])))
+        if path == '/api/email':  # set (or clear) your grown-up's email: needs your password
+            pid, pw, email = self.player_id(), b.get('password'), clean_email(b.get('email', ''))
+            if pid is None:
+                return self.fail(401, 'Nobody is logged in.')
+            if email is None:
+                return self.fail(400, 'That email doesn’t look right.')
+            keys = ('pid:%d' % pid, 'ip:' + self.client())
+            if TRIES_LOG.wait(*keys):
+                return self.fail(429, 'Too many wrong passwords. Try again in a few minutes.')
+            with self.db.open() as c:
+                stored = c.execute('SELECT pw FROM players WHERE id=?', (pid,)).fetchone()[0]
+            if not (isinstance(pw, str) and check_pw(pw, stored)):
+                TRIES_LOG.wrong(*keys)
+                return self.fail(401, 'The password isn’t right.')
+            self.db.set_email(pid, email or None)
+            return self.send(200, {'ok': True, 'email': email or None})
         if path == '/api/logout':
             if self.token():
                 self.db.logout(self.token())
@@ -670,10 +810,18 @@ def main():
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--db', default=os.path.join(ROOT, 'data', 'arcade.db'), help='SQLite file (default: data/arcade.db)')
     ap.add_argument('--public', action='store_true', help='on the internet, behind an HTTPS proxy: secure cookies, no claiming players without a password')
-    ap.add_argument('--max-players', type=int, default=24, help='most players that can be made (default: 1000)')
+    ap.add_argument('--max-players', type=int, default=1000, help='most players that can be made (default: 1000)')
     ap.add_argument('--reset-password', metavar='NAME', help="set a player's password (asks for it), then quit")
+    ap.add_argument('--mail', default=os.path.join(ROOT, 'data', 'mail.json'), help='mail settings (default: data/mail.json)')
+    ap.add_argument('--test-mail', metavar='EMAIL', help='send a test email with the mail settings, then quit')
     a = ap.parse_args()
     Handler.db = DB(a.db)
+    Handler.mail = Mail(a.mail)
+    if a.test_mail:
+        if not Handler.mail.smtp:
+            sys.exit(f'No "smtp" settings in {a.mail} (see deploy/mail.example.json).')
+        Handler.mail.send(a.test_mail, 'Yeet Spider Arcade: test email', 'The arcade can send email. Forgot-password links will arrive like this.\n')
+        return print(f'Sent a test email to {a.test_mail}.')
     if a.reset_password:
         row = Handler.db.find(a.reset_password)
         if not row:
@@ -687,7 +835,10 @@ def main():
         return print(f'{row[1]} has a new password (and is logged out everywhere).')
     Handler.public, Handler.most = a.public, a.max_players
     httpd = ThreadingHTTPServer((a.host, a.port), Handler)
-    print(f'Yeet Spider Arcade on http://{a.host}:{a.port}/  (players in {a.db})', flush=True)
+    print(f'Yeet Spider Arcade on http://{a.host}:{a.port}/  (players in {a.db}; forgot-password links '
+          + ('by email' if Handler.mail.smtp else 'in this log') + ')', flush=True)
+    if a.public and not Handler.mail.url:
+        print(f'  Set "url" in {a.mail} (the arcade\'s https:// address) so forgot-password links can be made.', flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

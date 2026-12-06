@@ -1,0 +1,11 @@
+{
+  "url": "http://arcade.local:8000",
+  "smtp": {
+    "host": "smtp.gmail.com",
+    "port": 587,
+    "security": "starttls",
+    "user": "you@gmail.com",
+    "password": "an app password, not your real one",
+    "from": "Yeet Spider Arcade <you@gmail.com>"
+  }
+}
