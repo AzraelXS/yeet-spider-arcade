@@ -5,6 +5,8 @@
 //   - everyone's web strands are shared: walk on them, trap flies in them, snip them. The server keeps them for
 //     whoever comes in later, until everyone has gone
 //   - one page, the host, runs the flies for everyone (flies.js); the others show them and claim what they catch
+//   - the fan (fan.js): its switches are everyone's (a flip goes to all), the host sends where the blades are, and a
+//     spider riding it sends where it is on it, like a rider on another spider
 //   - spiders can climb on each other: every other spider is two capsules in the world (sdf.bodies), and one standing
 //     on another is carried along by it. A rider sends where it is on its carrier (in the carrier's own frame), so
 //     on every page it sits on the carrier as shown there, however late the messages are
@@ -19,8 +21,9 @@
   const nl = (a, b, t) => { const v = lerp(a, b, t), l = len(v); return l > 1e-6 ? mul(v, 1 / l) : b; };
   const now = () => performance.now() / 1000;
 
-  // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot
-  YS.ClimbTogether = function (sp, sdf, flies, joined) {
+  // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot.
+  // fan: the kitchen's fan (fan.js), or none
+  YS.ClimbTogether = function (sp, sdf, flies, joined, fan) {
     const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
     const tags = document.getElementById('tags'), toast = (m, ms) => YS.ui.toast(m, ms);
     let sendT = 0, flyT = 0, stamp = 0, on = null, onSince = 0, meF = null;
@@ -42,11 +45,13 @@
     const names = list => list.length < 3 ? list.join(' and ') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
 
     // ---- web strands ----
-    const wire = s => ({ id: s.id, a: v3(s.a), b: v3(s.b), r: s.r, web: s.web || null });
+    // a strand glued to the fan carries its ends in the fan's own frame too (fa, fb), so it turns with every page's fan
+    const wire = s => { if (fan) fan.tag(s); return { id: s.id, a: v3(s.a), b: v3(s.b), r: s.r, web: s.web || null, ...(s.fa && { fa: v3(s.fa) }), ...(s.fb && { fb: v3(s.fb) }) }; };
     function strandIn(s) {
       if (!s || typeof s.id !== 'string' || !ok3(s.a) || !ok3(s.b) || !(s.r > 0 && s.r <= 1)) return;
       const web = typeof s.web === 'string' ? (look({ web: s.web }).web || null) : null;
       const at = sdf.strands.findIndex(x => x.id === s.id), it = { type: 'cap', a: s.a, b: s.b, r: s.r, id: s.id, web };
+      if (fan) { it.fanChecked = true; it.len0 = len(sub(s.b, s.a)); if (ok3(s.fa)) it.fa = s.fa; if (ok3(s.fb)) it.fb = s.fb; }
       if (at >= 0) { if (!sdf.strands[at].mine) sdf.strands[at] = it; } else sdf.strands.push(it);
     }
     function strandsOut(ids) { for (const id of ids) { const i = sdf.strands.findIndex(x => x.id === id); if (i >= 0) sdf.strands.splice(i, 1); } }
@@ -66,13 +71,15 @@
     }
     function join(p) { const o = add1(p); toast(`${o.name} joined the hunt!`, 1500); sendT = SEND; }
     function leave(p) { const o = others.get(p.id); if (o) toast(`${o.name} went home`, 1300); drop(p.id); }
-    function host(mine) { if (mine) flies.adopt(); }
+    function host(mine) { if (mine) { flies.adopt(); if (fan) fan.adopt(); } }
+    if (fan) fan.onFlip = () => { if (net) net.send({ t: 'fan', light: fan.light, spin: fan.spin }); };
     function lost() { const had = others.size; for (const id of [...others.keys()]) drop(id); if (had) toast('Lost the arcade server', 1500); }
     function full() { toast('The kitchen is full!', 1800); }
     function message(m) {
       if (m.t === 's') return state(m);
       if (m.t === 'flies') { if (!net.isHost() && m.from === net.host) flies.follow(m.f); return; }
       if (m.t === 'eat') { if (net.isHost() && Number.isInteger(m.i) && ok3(m.p)) flies.claim(m.i, m.p, m.from); return; }
+      if (m.t === 'fan' && fan) { if (m.from === net.host && !net.isHost()) fan.follow(m); else fan.set(m.light, m.spin); return; } // the host's, or a flip
       if (m.t === 'web+') return strandIn(m.s);
       if (m.t === 'web-' && Array.isArray(m.ids)) strandsOut(m.ids.filter(i => typeof i === 'string'));
     }
@@ -121,6 +128,7 @@
       let Fc = null;
       if (s.on !== null && s.on !== undefined) {
         if (s.on === myId()) Fc = meF;
+        else if (s.on === 'fan') Fc = fan ? fan.F1 : null;
         else { const c = others.get(s.on); if (c && depth < 4) Fc = show(c, dt, depth + 1); }
       }
       if (Fc) {
@@ -158,10 +166,11 @@
         const s = sp.snap();
         const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
           li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), et: r2(mine.eatT), c: mine.caught };
-        if (ride && ride.F) Object.assign(m, { on, lp: v3(inF(ride.F, s.p)), lu: v3(dirIn(ride.F, s.up)), ln: v3(dirIn(ride.F, s.n)), lf: v3(dirIn(ride.F, s.f)) });
+        const RF = ride && ride.F ? ride.F : fan && fan.riding ? fan.F1 : null;
+        if (RF) Object.assign(m, { on: RF === fan?.F1 ? 'fan' : on, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
         net.send(m);
       }
-      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) net.send({ t: 'flies', f: flies.snap() }); }
+      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) { net.send({ t: 'flies', f: flies.snap() }); if (fan) net.send({ t: 'fan', ...fan.snap() }); } }
     }
     // the flies for this frame. me: {p, speed, air, sneak, mouth}. Host: run them, scared of every spider here.
     // Otherwise: show the host's, and tell the host what this spider catches. Returns flies.update's events

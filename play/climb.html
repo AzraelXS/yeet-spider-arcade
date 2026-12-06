@@ -70,7 +70,7 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. M mutes. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Leap onto the switch by the window to work the lamp (L) and the fan (F). M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
 <div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
@@ -1929,6 +1929,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
 //   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
+//   rbox {c, h, a}: a box of half sizes h about its centre c, turned by a radians about the vertical (a fan blade)
 // Three lists: solids (the kitchen), strands (web) and bodies (the other players' spiders, rebuilt every frame by
 // together.js, so spiders can climb on each other). A shape's own `k` replaces K, the inside-corner rounding.
 // exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K) so the body can roll
@@ -1947,6 +1948,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const out = [x / rad, 0, z / rad], cap = [0, Math.sign(y) || 1, 0], dr = rad - s.r, dy = Math.abs(y) - s.h / 2;
       if (dr > 0 && dy > 0) { const l = Math.hypot(dr, dy); return { d: l, n: add(mul(out, dr / l), mul(cap, dy / l)) }; }
       return dr > dy ? { d: dr, n: out } : { d: dy, n: cap };
+    }
+    if (s.type === 'rbox') {
+      const ca = Math.cos(s.a), sa = Math.sin(s.a), d = sub(p, s.c), X = [ca, 0, -sa], Z = [sa, 0, ca];
+      const e = eval1(s.box || (s.box = { type: 'box', min: s.h.map(v => -v), max: s.h }), [dot(d, X), d[1], dot(d, Z)]);
+      return { d: e.d, n: add(add(mul(X, e.n[0]), [0, e.n[1], 0]), mul(Z, e.n[2])) };
     }
     const q = [0, 0, 0], sg = [1, 1, 1];
     let m = -Infinity, ax = 0, o2 = 0;
@@ -2007,6 +2013,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       while (t < L) { const p = add(a, mul(dir, t)), d = S.solid(p).d; if (d < worst) { worst = d; at = p; } t += Math.max(0.8, d); }
       return at;
     };
+    S.eval = eval1;
     return S;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -2078,8 +2085,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
     box(-20, 42, 110, 25, 46, 150, C.wood), ...[[-20, 110], [21, 110], [-20, 146], [21, 146]].map(([x, z]) => box(x, 0, z, x + 4, 42, z + 4, C.wood)),
     box(-20, 46, 146, -16, 92, 150, C.wood), box(21, 46, 146, 25, 92, 150, C.wood), box(-20, 80, 146, 25, 92, 150, C.wood),
 
-    // the lamp over the table, hanging on its cord
-    cyl(0, 175, 50, 0.5, 65, C.dark), cyl(0, 160, 50, 18, 15, C.yellow, { e: 0.45 }), sph(0, 158, 50, 5, C.cream, { e: 0.9 }),
+    // a ceiling fan over the table with its lamp underneath. These are the parts that stay still: the canopy on the
+    // ceiling, the downrod, the switch cup under the motor, the lamp's stem, shade and bulb (fan.js lights those two,
+    // and turns the motor and blades, see fan below)
+    cyl(0, 236, 50, 7, 4, C.white), cyl(0, 196, 50, 0.9, 40, C.dark),
+    cyl(0, 180, 50, 5, 6, C.brass, STEEL), cyl(0, 175, 50, 0.6, 5, C.dark),
+    cyl(0, 160, 50, 18, 15, C.yellow, { lamp: 'shade' }), sph(0, 158, 50, 5, C.cream, { lamp: 'bulb' }),
+    // the wall switch for it, beside the window: a double plate, light on the left, fan on the right (fan.js has the levers)
+    box(58, 118, Z - 0.6, 69.5, 129.5, Z, C.white, { spec: 0.5 }),
     // a heating pipe up the left wall, on brackets
     cyl(-205.5, 0, 56, 1.5, H, C.steel, STEEL), ...[60, 140, 200].map(y => box(-X, y, 54.5, -205.5, y + 2, 57.5, C.steel, STEEL)),
     // shelves on the walls to leap between: a radio with an aerial, a pot plant, a row of books
@@ -2110,12 +2123,26 @@ gl_FragColor=vec4(col,uAlpha);}`;
     box(-181, 110, -135, -163, 110 + D, -133.5, C.dark), box(-181, 110, -128.5, -163, 110 + D, -127, C.dark), // toaster slots
     box(-32, 96, -143, -19, 116, -143 + D, C.orange), box(-29, 99, -143, -22, 106, -143 + 2 * D, C.white),  // cereal box front
     cyl(30, 84.5, 45, 3.6, D, C.coffee),                                                  // the coffee
+    box(60.7, 127.2, Z - 0.6 - D, 61.7, 128.2, Z - 0.6, C.yellow, { e: 0.6 }),             // the switch's labels: a little sun
+    box(65.3, 127.6, Z - 0.6 - D, 67.3, 127.8, Z - 0.6, C.blue), box(66.2, 126.7, Z - 0.6 - D, 66.4, 128.7, Z - 0.6, C.blue), // and a fan
   ];
 
   // flies are drawn to the window, as real ones are: they land on the glass and its frame, and buzz about in front of it
-  const lures = [{ land: { min: [-60, 110, Z - 6], max: [40, 190, Z - 1] }, air: { min: [-55, 118, Z - 40], max: [35, 185, Z - 15] } }];
+  // ...and to the lamp, while it is on (lamp: fan.js says when), twice as much as to the window: they land on the
+  // shade and the bulb, and circle under it
+  const lures = [
+    { land: { min: [-60, 110, Z - 6], max: [40, 190, Z - 1] }, air: { min: [-55, 118, Z - 40], max: [35, 185, Z - 15] } },
+    { lamp: true, weight: 2, land: { min: [-19, 154, 31], max: [19, 176, 69] }, air: { min: [-28, 118, 22], max: [28, 146, 78] } },
+  ];
 
-  YS.KITCHEN = { solids, decor, lures, start: [-5, 91.3, -100] };
+  // the fan: hub = the middle of the blades, which turn about the vertical through it. A real 1.3 m ceiling fan:
+  // five blades out to 62 cm, on a motor 20 cm across. Its switch: a lever each, centred at (x, y), standing out from z
+  const fan = {
+    hub: [0, 191, 50], motor: { r: 10, y: 186, h: 10 }, blades: 5, root: 11, reach: 62, width: 12, thick: 0.8,
+    plate: { min: [58, 118, Z - 3], max: [69.5, 129.5, Z] }, levers: { light: [61.2, 123.75], fan: [66.3, 123.75] }, face: Z - 0.6,
+  };
+
+  YS.KITCHEN = { solids, decor, lures, fan, start: [-5, 91.3, -100] };
 })(globalThis.YS = globalThis.YS || {});
 
 // climb · climber: a spider that sticks to anything. Sticking is a state, not a force:
@@ -2236,6 +2263,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // strands are this spider's (mine: true) or, playing together, someone else's; any of them can be walked on and snipped
     function unweb(s) { const i = sdf.strands.indexOf(s); if (i >= 0) { sdf.strands.splice(i, 1); if (C.onWeb) C.onWeb('remove', s); } }
     C.clearWebs = () => { for (const s of sdf.strands.filter(s => s.mine)) unweb(s); };
+    C.unweb = unweb;
     C.cut = () => { const had = !!C.line; C.line = null; return had; };
     // the placed strand closest to the spider, if one is within reach
     C.nearStrand = () => {
@@ -2296,6 +2324,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const li = C.line;
       C.airT += dt;
       C.v[1] -= T.GRAV * dt;
+      const w = C.wind && C.wind(C.p); if (w) C.v = add(C.v, mul(w, dt)); // moving air (under the fan): an acceleration
       if (li && !li.taut && (C.p[1] < C.y0 - T.CATCH && C.v[1] < 0 || C.lineLen() >= T.LINE)) { li.taut = true; li.L = Math.min(T.LINE, C.lineLen()); C.caught = true; }
       if (li && li.taut) {
         li.L = clamp(li.L - inp.reel * T.REEL * dt, fixedLen() + 0.3 * L, T.LINE);
@@ -2444,17 +2473,25 @@ gl_FragColor=vec4(col,uAlpha);}`;
     COUNT: 10, SCALE: 1.5 * L, CRUISE: 30, FLEE: 45, CATCH: 0.62 * L,
     SPOOK_RUN: 5.5 * L, SPOOK_WALK: 2.6 * L, SPOOK_SNEAK: 1.3 * L, SPOOK_AIR: 2.2 * L, REACT: 0.2, // how close the spider gets before it is noticed
     GOLD: 0.15, RESPAWN: 4, PERCH: [14, 20], // seconds a landed fly stays put: [at least, plus up to]
-    LURE_LAND: 0.4, LURE_AIR: 0.3,           // how often a landing, and a wander, is at a lure (the window) when there is one
+    LURE_LAND: 0.45, LURE_AIR: 0.35,         // how often a landing, and a wander, is at a lure (the window, the lamp) when there is one
   };
   const PAINT = ['#d9dde5.chrome', '#7fd0ff.chrome', '#ff8a50.metal', '#c9a0ff.pearl', '#9dff8a.metal', '#d9dde5.chrome.glitter'];
   const ROOM = { min: [-200, 8, -150], max: [200, 230, 150] }; // where they fly: the kitchen, off its walls
 
-  // lures: [{land: {min, max}, air: {min, max}}], places flies are drawn to, as real ones are to a window: they land
-  // on what is in the land box, and buzz about in the air box
-  YS.Flies = function (sdf, rnd = Math.random, lures = []) {
+  // lures: [{land: {min, max}, air: {min, max}, on(), weight}], places flies are drawn to, as real ones are to a window
+  // or a lamp: they land on what is in the land box, and buzz about in the air box. One with on() only draws them while
+  // it says so; weight (1 if not given) is how strongly, next to the others
+  // near: {busy(p): no landing here (a fan that is turning), knock(p): a velocity, when something moving hits a fly at p}
+  YS.Flies = function (sdf, rnd = Math.random, lures = [], near = {}) {
     const list = [];
     const inBox = b => b.min.map((lo, a) => lo + rnd() * (b.max[a] - lo));
-    const lure = k => lures.length && rnd() < F[k] ? lures[Math.floor(rnd() * lures.length)] : null;
+    const lure = k => { // one of the lures that are on, by weight
+      const on = lures.filter(l => !l.on || l.on()); if (!on.length || rnd() >= F[k]) return null;
+      let w = rnd() * on.reduce((s, l) => s + (l.weight || 1), 0);
+      for (const l of on) if ((w -= l.weight || 1) < 0) return l;
+      return on[on.length - 1];
+    };
+    const busy = p => !!(near.busy && near.busy(p));
     const openSpot = (far, minD = 12, box = ROOM) => { for (let i = 0; i < 60; i++) { const p = inBox(box); if (sdf.solid(p).d > minD && (!far || len(sub(p, far)) > 70)) return p; } return [0, 120, 0]; };
     const wander = () => { const l = lure('LURE_AIR'); return l ? openSpot(null, 12, l.air) : openSpot(); };
     function landSpot() { // a point on some surface with room above it
@@ -2463,7 +2500,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         let p = inBox(l ? l.land : ROOM), e;
         for (let k = 0; k < 6; k++) { e = sdf.solid(p); p = sub(p, mul(e.n, e.d)); }
         const at = add(p, mul(e.n, 0.12 * L)), clear = sdf.solid(add(p, mul(e.n, 4)));
-        if (clear.d > 3.5 && Math.abs(sdf.solid(at).d - 0.12 * L) < 0.02 * L) return { p: at, n: e.n };
+        if (clear.d > 3.5 && Math.abs(sdf.solid(at).d - 0.12 * L) < 0.02 * L && !busy(at)) return { p: at, n: e.n };
       }
       return null;
     }
@@ -2476,7 +2513,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
     }
     for (let i = 0; i < F.COUNT; i++) { const fl = {}; spawn(fl); list.push(fl); }
 
-    const strandAt = p => { for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); if (len(sub(p, add(s.a, mul(ab, t)))) < 0.3 * L) return s; } return null; };
+    const along = (s, p) => { const ab = sub(s.b, s.a); return clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); };
+    const strandAt = p => { for (const s of sdf.strands) if (len(sub(p, lerp(s.a, s.b, along(s, p)))) < 0.3 * L) return s; return null; };
+    const stick = (fl, s) => { fl.state = 'stuck'; fl.strand = s; fl.st = along(s, fl.p); fl.spot = null; }; // st: how far along it
     const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3 * V); fl.goal = wander(); fl.alarm = -1; };
 
     const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 0.6 * YS.CLIMB.SPEED ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 * V ? F.SPOOK_SNEAK : F.SPOOK_WALK;
@@ -2491,14 +2530,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
         if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
         if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
-        if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); continue; }
+        if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
         for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), F.FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
-        if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0) takeOff(fl); continue; }
+        if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0 || busy(fl.p)) takeOff(fl); continue; }
         // flying: head for the goal with a wobble, keep off surfaces unless landing
         fl.flee = Math.max(0, (fl.flee || 0) - dt);
         const goal = fl.spot ? fl.spot.p : fl.goal, toG = sub(goal, fl.p), dg = len(toG);
@@ -2509,8 +2548,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (!(fl.spot && dg < 20) && e.d < 8) fl.v = add(fl.v, mul(e.n, (8 - e.d) * 30 * dt));
         fl.p = add(fl.p, mul(fl.v, dt));
         const s2 = sdf.solid(fl.p); if (s2.d < 0.1 * L) fl.p = add(fl.p, mul(s2.n, 0.1 * L - s2.d));
+        const hit = near.knock && near.knock(fl.p);
+        if (hit) { fl.v = hit; fl.flee = 1.2; fl.spot = null; fl.goal = wander(); }  // batted away by a fan blade
         const web = strandAt(fl.p);
-        if (web) { fl.state = 'stuck'; fl.strand = web; fl.spot = null; continue; }
+        if (web) { stick(fl, web); continue; }
         if (fl.spot && dg < 0.25 * L) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = F.PERCH[0] + rnd() * F.PERCH[1]; fl.spot = null; continue; }
         if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / F.CRUISE; } if (!fl.spot) fl.goal = wander(); }
         if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; fl.goal = wander(); } // couldn't get there: try elsewhere
@@ -2587,11 +2628,163 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (fl.to) fl.p = fl.to; fl.alarm = -1; fl.flee = 0; fl.spot = null; fl.hold = 0;
         if (fl.state === 'fly') fl.goal = wander();
         else if (fl.state === 'land') fl.timer = 3 + rnd() * 6;
-        else if (fl.state === 'stuck') { fl.strand = strandAt(fl.p); if (!fl.strand) takeOff(fl); }
+        else if (fl.state === 'stuck') { const s = strandAt(fl.p); if (s) stick(fl, s); else takeOff(fl); }
         else { fl.state = 'gone'; fl.timer = F.RESPAWN / 2; }
       }
     }
     return { list, update, parts, alive, spawn, snap, follow, mirror, claim, adopt };
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · fan: the ceiling fan over the table, its lamp, and the wall switch for both (the fixture is in kitchen.js).
+//   - the light: the shade and bulb glow, and the lamp draws flies (a lure in kitchen.js, on while the light is)
+//   - the fan: the motor and blades are solids that turn. A spider standing on them is carried round (Climber.carry);
+//     when the turning pulls on it harder than its feet can grip (further out, faster), it is flung off. The blades cut
+//     web strands and safety lines they sweep through, carry round strands strung between them, tear off one tied to
+//     them at one end (after a radian of winding up), bat flies away, and the air under them blows down on anything
+//     falling or hanging there
+//   - the switch: leap onto a lever (left: light, right: fan) to flip it. L and F flip them from the keyboard
+// Playing together, the switches are everyone's: a flip is sent to all, and the host sends where the blades are.
+(function (YS) {
+  const { add, sub, mul, dot, cross, len, lerp, damp } = YS.math;
+  const { inF, outF } = YS.climbMath, T = YS.CLIMB;
+  const FAN = YS.FAN = {
+    SPIN: 7.5,      // radians a second at full speed: about 70 turns a minute, a real fan's low setting
+    UP: 0.45, DOWN: 0.3, // how quickly it gets going, and winds down (it coasts for a while)
+    GRIP: 700,      // cm/s²: the most a spider's feet hold against being swung round. Past it, off it goes
+    DRAFT: 110,     // cm/s²: the push down of the air under it at full speed (gravity here is 154)
+    CUTS: 1,        // radians a second: turning at least this fast, the blades cut silk
+  };
+
+  YS.Fan = function (sdf, KIT) {
+    const K = KIT.fan, hub = K.hub, ev = sdf.eval, Z = K.face;
+    const F = { light: true, spin: false, w: 0, angle: 0, riding: false };
+    let held = 0; // seconds a flip made here wins over what the host last said (until the host has heard of it)
+    const axes = a => ({ x: [Math.cos(a), 0, -Math.sin(a)], z: [Math.sin(a), 0, Math.cos(a)] });
+    F.frame = () => { const { x, z } = axes(F.angle); return { o: hub, x, y: [0, 1, 0], z }; };
+
+    // the turning parts: the motor (round, so it only looks still) and each blade with its brass iron on top
+    const motor = { type: 'cyl', c: [hub[0], K.motor.y, hub[2]], r: K.motor.r, h: K.motor.h, col: [0.32, 0.33, 0.35], o: { spec: 0.6 } };
+    const mid = (K.root + K.reach) / 2, blades = [], irons = [];
+    for (let i = 0; i < K.blades; i++) {
+      blades.push({ type: 'rbox', c: hub, h: [(K.reach - K.root) / 2, K.thick / 2, K.width / 2], a: 0, col: [0.5, 0.31, 0.18], o: { spec: 0.35 }, at: mid, y: 0, i });
+      irons.push({ type: 'rbox', c: hub, h: [9, 0.3, 1.4], a: 0, col: [0.85, 0.65, 0.3], o: { spec: 0.8 }, at: 15, y: K.thick / 2 + 0.3, i });
+    }
+    const turning = [motor, ...blades, ...irons], swept = [...blades, ...irons];
+    function place() {
+      for (const s of swept) {
+        const a = F.angle + s.i * 2 * Math.PI / K.blades;
+        s.a = a; s.c = add(add(hub, mul(axes(a).x, s.at)), [0, s.y, 0]);
+      }
+    }
+    place();
+    // the levers: stand up (on) or down (off) from the middle of the plate
+    const lever = kind => ({ type: 'box', min: [0, 0, 0], max: [0, 0, 0], col: [0.95, 0.95, 0.92], o: { spec: 0.6 }, kind });
+    const levers = { light: lever('light'), fan: lever('fan') };
+    function setLevers() {
+      for (const k of ['light', 'fan']) {
+        const [x, y] = K.levers[k], on = k === 'light' ? F.light : F.spin, b = levers[k];
+        b.min = [x - 0.6, on ? y : y - 2.6, Z - 1]; b.max = [x + 0.6, on ? y + 2.6 : y, Z];
+      }
+    }
+    setLevers();
+    sdf.solids.push(...turning, levers.light, levers.fan);
+
+    const dist = (list, p) => { let d = Infinity; for (const s of list) d = Math.min(d, ev(s, p).d); return d; };
+    const at = p => Math.hypot(p[0] - hub[0], p[2] - hub[2]);
+    const speedAt = p => cross([0, F.w, 0], sub(p, hub)); // how fast the turning part at p moves
+
+    // ---- strands: one glued to a blade (or the motor) turns with it; fa/fb are its ends in the fan's own frame ----
+    F.tag = s => {
+      if (s.fanChecked) return s;
+      s.fanChecked = true; s.len0 = len(sub(s.b, s.a));
+      const Fr = F.frame();
+      if (dist(turning, s.a) < 0.5) s.fa = inF(Fr, s.a);
+      if (dist(turning, s.b) < 0.5) s.fb = inF(Fr, s.b);
+      return s;
+    };
+    // does the straight bit of silk a-b pass through the circle the blades sweep?
+    F.crosses = (a, b) => {
+      const ya = a[1] - hub[1], yb = b[1] - hub[1];
+      if (ya * yb >= 0) return false;
+      const r = at(lerp(a, b, ya / (ya - yb)));
+      return r > K.root - 1 && r < K.reach + 1;
+    };
+    F.cutting = () => Math.abs(F.w) > FAN.CUTS;
+
+    // ---- every frame: turn, move what is glued on. Returns this page's strands the blades have cut or torn off ----
+    F.update = dt => {
+      held = Math.max(0, held - dt);
+      F.w += ((F.spin ? FAN.SPIN : 0) - F.w) * damp(F.spin ? FAN.UP : FAN.DOWN, dt);
+      if (Math.abs(F.w) < 0.005 && !F.spin) F.w = 0;
+      F.F0 = F.frame();
+      F.angle = (F.angle + F.w * dt) % (2 * Math.PI);
+      if (F.goal !== undefined) { // the host's angle, eased toward (the short way round)
+        let e = F.goal - F.angle; e -= 2 * Math.PI * Math.round(e / (2 * Math.PI));
+        F.angle += e * damp(4, dt); F.goal += F.w * dt;
+      }
+      place(); F.F1 = F.frame();
+      const cut = [];
+      for (const s of sdf.strands) {
+        F.tag(s);
+        if (s.fa) s.a = outF(F.F1, s.fa);
+        if (s.fb) s.b = outF(F.F1, s.fb);
+        if (s.fa && s.fb) continue; // strung between turning parts: it goes round with them
+        if (s.fa || s.fb) s.spun = (s.spun || 0) + Math.abs(F.w) * dt; // tied to the fan at one end: it winds up
+        if (!s.mine) continue;
+        if (s.fa || s.fb ? s.spun > 1 || len(sub(s.b, s.a)) > 1.5 * s.len0 + 4 : F.cutting() && F.crosses(s.a, s.b)) cut.push(s);
+      }
+      return cut;
+    };
+    // is the spider standing on the turning parts (or on silk strung between them)?
+    F.under = c => {
+      if (c.state !== 'stick') return false;
+      const d = Math.min(dist(turning, c.p), dist(sdf.strands.filter(s => s.fa && s.fb), c.p));
+      return d < T.RIDE * 1.6 && d <= sdf.exact(c.p).d + 1e-3;
+    };
+    // standing on it: how hard the turning pulls (cm/s²), and the velocity it would leave with
+    F.pull = p => F.w * F.w * at(p);
+    F.fling = (p, n) => add(speedAt(p), mul(n, 15));
+    // the air: under the blades it blows down, hardest under the middle of the blades, fading toward the table
+    F.wind = p => {
+      if (Math.abs(F.w) < 0.3) return null;
+      const r = at(p), y = p[1];
+      if (r > K.reach + 4 || y > hub[1] - 1 || y < 76) return null;
+      const k = (F.w / FAN.SPIN) ** 2 * (1 - r / (K.reach + 4)) * (0.4 + 0.6 * (y - 76) / (hub[1] - 77));
+      return [0, -FAN.DRAFT * k, 0];
+    };
+    // flies: no landing on it while it turns; one in a blade's way is batted off
+    F.busy = p => Math.abs(F.w) > 0.2 && dist(turning, p) < 3;
+    F.knock = p => Math.abs(F.w) > 0.5 && dist(swept, p) < 1.5 ? add(mul(speedAt(p), 1.2), [0, -15, 0]) : null;
+
+    // ---- the switch ----
+    // a spider landing at p: on a lever (or that side of the plate), it flips it. Returns 'light' | 'fan' | null
+    F.press = p => {
+      const b = K.plate;
+      if (p.some((v, i) => v < b.min[i] - 1 || v > b.max[i] + 1)) return null;
+      const kind = p[0] < (K.levers.light[0] + K.levers.fan[0]) / 2 ? 'light' : 'fan';
+      F.flip(kind);
+      return kind;
+    };
+    F.flip = kind => { if (kind === 'light') F.light = !F.light; else F.spin = !F.spin; held = 1.5; setLevers(); if (F.onFlip) F.onFlip(kind); };
+    F.set = (light, spin) => { F.light = !!light; F.spin = !!spin; setLevers(); };
+
+    // ---- playing together ----
+    F.snap = () => ({ light: F.light, spin: F.spin, a: Math.round(F.angle * 1000) / 1000, w: Math.round(F.w * 1000) / 1000 });
+    // from the host: the switches (unless just flipped here) and the blades
+    F.follow = m => {
+      if (!held) F.set(m.light, m.spin);
+      if (Number.isFinite(m.a) && Number.isFinite(m.w) && Math.abs(m.w) <= FAN.SPIN * 1.01) { F.goal = m.a; F.w = m.w; }
+    };
+    F.adopt = () => { delete F.goal; }; // this page runs the fan now
+
+    // ---- drawing: the shapes that change (game.js draws them like the kitchen's) ----
+    const lamp = KIT.solids.filter(s => s.o && s.o.lamp);
+    F.shapes = () => [
+      ...swept.map(s => ({ ...s, o: { ...s.o, e: F.light ? 0.3 : 0.08 } })), motor, levers.light, levers.fan, // the lamp lights the blades from under
+      ...lamp.map(s => ({ ...s, o: { ...s.o, e: s.o.lamp === 'bulb' ? (F.light ? 1 : 0.05) : (F.light ? 0.5 : 0) } })),
+    ];
+    return F;
   };
 })(globalThis.YS = globalThis.YS || {});
 
@@ -2602,6 +2795,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   - everyone's web strands are shared: walk on them, trap flies in them, snip them. The server keeps them for
 //     whoever comes in later, until everyone has gone
 //   - one page, the host, runs the flies for everyone (flies.js); the others show them and claim what they catch
+//   - the fan (fan.js): its switches are everyone's (a flip goes to all), the host sends where the blades are, and a
+//     spider riding it sends where it is on it, like a rider on another spider
 //   - spiders can climb on each other: every other spider is two capsules in the world (sdf.bodies), and one standing
 //     on another is carried along by it. A rider sends where it is on its carrier (in the carrier's own frame), so
 //     on every page it sits on the carrier as shown there, however late the messages are
@@ -2616,8 +2811,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const nl = (a, b, t) => { const v = lerp(a, b, t), l = len(v); return l > 1e-6 ? mul(v, 1 / l) : b; };
   const now = () => performance.now() / 1000;
 
-  // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot
-  YS.ClimbTogether = function (sp, sdf, flies, joined) {
+  // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot.
+  // fan: the kitchen's fan (fan.js), or none
+  YS.ClimbTogether = function (sp, sdf, flies, joined, fan) {
     const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
     const tags = document.getElementById('tags'), toast = (m, ms) => YS.ui.toast(m, ms);
     let sendT = 0, flyT = 0, stamp = 0, on = null, onSince = 0, meF = null;
@@ -2639,11 +2835,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const names = list => list.length < 3 ? list.join(' and ') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
 
     // ---- web strands ----
-    const wire = s => ({ id: s.id, a: v3(s.a), b: v3(s.b), r: s.r, web: s.web || null });
+    // a strand glued to the fan carries its ends in the fan's own frame too (fa, fb), so it turns with every page's fan
+    const wire = s => { if (fan) fan.tag(s); return { id: s.id, a: v3(s.a), b: v3(s.b), r: s.r, web: s.web || null, ...(s.fa && { fa: v3(s.fa) }), ...(s.fb && { fb: v3(s.fb) }) }; };
     function strandIn(s) {
       if (!s || typeof s.id !== 'string' || !ok3(s.a) || !ok3(s.b) || !(s.r > 0 && s.r <= 1)) return;
       const web = typeof s.web === 'string' ? (look({ web: s.web }).web || null) : null;
       const at = sdf.strands.findIndex(x => x.id === s.id), it = { type: 'cap', a: s.a, b: s.b, r: s.r, id: s.id, web };
+      if (fan) { it.fanChecked = true; it.len0 = len(sub(s.b, s.a)); if (ok3(s.fa)) it.fa = s.fa; if (ok3(s.fb)) it.fb = s.fb; }
       if (at >= 0) { if (!sdf.strands[at].mine) sdf.strands[at] = it; } else sdf.strands.push(it);
     }
     function strandsOut(ids) { for (const id of ids) { const i = sdf.strands.findIndex(x => x.id === id); if (i >= 0) sdf.strands.splice(i, 1); } }
@@ -2663,13 +2861,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
     }
     function join(p) { const o = add1(p); toast(`${o.name} joined the hunt!`, 1500); sendT = SEND; }
     function leave(p) { const o = others.get(p.id); if (o) toast(`${o.name} went home`, 1300); drop(p.id); }
-    function host(mine) { if (mine) flies.adopt(); }
+    function host(mine) { if (mine) { flies.adopt(); if (fan) fan.adopt(); } }
+    if (fan) fan.onFlip = () => { if (net) net.send({ t: 'fan', light: fan.light, spin: fan.spin }); };
     function lost() { const had = others.size; for (const id of [...others.keys()]) drop(id); if (had) toast('Lost the arcade server', 1500); }
     function full() { toast('The kitchen is full!', 1800); }
     function message(m) {
       if (m.t === 's') return state(m);
       if (m.t === 'flies') { if (!net.isHost() && m.from === net.host) flies.follow(m.f); return; }
       if (m.t === 'eat') { if (net.isHost() && Number.isInteger(m.i) && ok3(m.p)) flies.claim(m.i, m.p, m.from); return; }
+      if (m.t === 'fan' && fan) { if (m.from === net.host && !net.isHost()) fan.follow(m); else fan.set(m.light, m.spin); return; } // the host's, or a flip
       if (m.t === 'web+') return strandIn(m.s);
       if (m.t === 'web-' && Array.isArray(m.ids)) strandsOut(m.ids.filter(i => typeof i === 'string'));
     }
@@ -2718,6 +2918,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       let Fc = null;
       if (s.on !== null && s.on !== undefined) {
         if (s.on === myId()) Fc = meF;
+        else if (s.on === 'fan') Fc = fan ? fan.F1 : null;
         else { const c = others.get(s.on); if (c && depth < 4) Fc = show(c, dt, depth + 1); }
       }
       if (Fc) {
@@ -2755,10 +2956,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
         const s = sp.snap();
         const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
           li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), et: r2(mine.eatT), c: mine.caught };
-        if (ride && ride.F) Object.assign(m, { on, lp: v3(inF(ride.F, s.p)), lu: v3(dirIn(ride.F, s.up)), ln: v3(dirIn(ride.F, s.n)), lf: v3(dirIn(ride.F, s.f)) });
+        const RF = ride && ride.F ? ride.F : fan && fan.riding ? fan.F1 : null;
+        if (RF) Object.assign(m, { on: RF === fan?.F1 ? 'fan' : on, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
         net.send(m);
       }
-      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) net.send({ t: 'flies', f: flies.snap() }); }
+      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) { net.send({ t: 'flies', f: flies.snap() }); if (fan) net.send({ t: 'fan', ...fan.snap() }); } }
     }
     // the flies for this frame. me: {p, speed, air, sneak, mouth}. Host: run them, scared of every spider here.
     // Otherwise: show the host's, and tell the host what this spider catches. Returns flies.update's events
@@ -2807,12 +3009,19 @@ const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, seg, ball, boxM
 const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
 const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE), sp = YS.Climber(sdf);
 sp.place(KIT.start);
-const flies = YS.Flies(sdf, Math.random, KIT.lures);
+// the kitchen as drawn once at the start: everything but the lamp (it lights up) and what fan.js adds (it moves)
+const still = KIT.solids.filter(s => !(s.o && s.o.lamp));
+// the ceiling fan, its lamp and their wall switch (fan.js). The lamp draws flies while it is on; the air under the
+// fan blows down on a falling spider
+const fan = YS.Fan(sdf, KIT);
+for (const l of KIT.lures) if (l.lamp) l.on = () => fan.light;
+sp.wind = fan.wind;
+const flies = YS.Flies(sdf, Math.random, KIT.lures, { busy: fan.busy, knock: fan.knock });
 // playing together, when served by the home server (together.js). Each spider starts in its own spot along the
 // counter (the server's number for the page picks it); one still waiting at the start when the others are found
 // moves over to it
 const startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
-const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < L) sp.place(startAt(n)); });
+const crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < L) sp.place(startAt(n)); }, fan);
 let caught = 0, eatT = 0;
 
 const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
@@ -2820,10 +3029,11 @@ const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085 });
 if (!g) { $('status').textContent = 'WebGL is not available in this browser.'; throw 0; }
 
 const shape = s => s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
+  : s.type === 'rbox' ? [[g.M.box, model(mul([Math.cos(s.a), 0, -Math.sin(s.a)], 2 * s.h[0]), [0, 2 * s.h[1], 0], mul([Math.sin(s.a), 0, Math.cos(s.a)], 2 * s.h[2]), s.c), s.col, { spec: 0.2, ...s.o }]]
   : s.type === 'cyl' ? [[g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
     : s.type === 'cap' ? [[g.M.ring, seg(s.a, s.b, s.r), s.col, { spec: 0.4, ...s.o }], ...[s.a, s.b].map(p => [g.M.ico1, ball(p, s.r), s.col, { spec: 0.4, ...s.o }])]
       : [[g.M.ico1, ball(s.c, s.r), s.col, { spec: 0.4, ...s.o }]];
-const scenery = [...KIT.solids, ...KIT.decor].flatMap(shape);
+const scenery = [...still, ...KIT.decor].flatMap(shape);
 
 // ---- camera: rolls with the spider. h = where the view is headed, kept perpendicular to up as both turn over edges ----
 // the camera keeps to the spider's scale (L: distances as first tuned for a bigger spider); zoomed out it can pull
@@ -2908,6 +3118,9 @@ const glue = () => {
   const r = sp.glue();
   if (r) YS.ui.toast({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
 };
+// the wall switch: leap onto a lever, or L / F
+const flipped = kind => { sfx.click(); YS.ui.toast(kind === 'light' ? (fan.light ? 'Light on' : 'Light off') : (fan.spin ? 'Fan on!' : 'Fan off'), 900); };
+const flip = kind => { fan.flip(kind); flipped(kind); };
 const cutLine = () => { const r = sp.snip(); if (r) YS.ui.toast(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); };
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
 const reset = () => { sp.place(startAt(crew.slot())); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); view.up = sp.up.slice(); view.h = [0, 0, 1]; view.pitch = -0.3; view.t = sp.p.slice(); charge = -1; };
@@ -2916,6 +3129,7 @@ addEventListener('keydown', e => {
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'Space') aimDown(); else if (e.code === 'KeyQ') ups.down(); else if (e.code === 'KeyE') glue(); else if (e.code === 'KeyX') cutLine(); else if (e.code === 'KeyR') reset(); else if (e.code === 'KeyM') toggleSound();
+  else if (e.code === 'KeyL') flip('light'); else if (e.code === 'KeyF') flip('fan');
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') aimUp(); else if (e.code === 'KeyQ') ups.up(); });
 addEventListener('blur', () => { keys.clear(); charge = -1; ups.held = false; });
@@ -2989,7 +3203,8 @@ function input() {
 function hud() {
   const hang = sp.hanging(), li = sp.line, u = sp.up[1];
   YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
-    : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : crew.riding() ? `Riding on ${crew.riding()}` : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
+    : charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : eatT > 0 ? 'Crunch crunch' : crew.riding() ? `Riding on ${crew.riding()}`
+    : fan.riding && fan.w > 0.3 ? (fan.pull(sp.p) > 0.6 * YS.FAN.GRIP ? 'Hold on tight!' : 'Riding the fan!') : sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
   YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE} cm` : 'none');
   YS.ui.text('flies', String(caught));
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
@@ -3063,7 +3278,7 @@ function pointer() {
 
 // sounds, all synthesized: a buzz that gets louder (and pans) toward the nearest fly, and a crunch
 const sfx = (() => {
-  let ac = null, gain, pan, oscs = [], on = YS.store.get('ys-climb-sound') !== 'off';
+  let ac = null, gain, pan, oscs = [], hum = null, humG, on = YS.store.get('ys-climb-sound') !== 'off';
   const start = () => {
     if (ac || !on) { if (ac && ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -3072,11 +3287,26 @@ const sfx = (() => {
     pan = ac.createStereoPanner ? ac.createStereoPanner() : null;
     for (const f of [168, 171.5]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); oscs.push(o); }
     lp.connect(gain); (pan ? (gain.connect(pan), pan) : gain).connect(ac.destination);
+    hum = ac.createOscillator(); hum.type = 'triangle'; hum.frequency.value = 45; humG = ac.createGain(); humG.gain.value = 0; // the fan's motor
+    hum.connect(humG); humG.connect(ac.destination); hum.start();
   };
   addEventListener('pointerdown', start); addEventListener('keydown', start);
   return {
     get on() { return on; },
-    toggle() { on = !on; YS.store.set('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) gain.gain.value = 0; },
+    toggle() { on = !on; YS.store.set('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) { gain.gain.value = 0; humG.gain.value = 0; } },
+    // the fan: a hum that rises with its speed, throbbing as each blade goes by, louder near it
+    whirr(fan, cam) {
+      if (!ac || !on) return;
+      const t = ac.currentTime, s = Math.abs(fan.w) / YS.FAN.SPIN, near = clamp(1 - len(sub(KIT.fan.hub, cam.eye)) / 260, 0, 1);
+      humG.gain.setTargetAtTime(0.06 * s * near * (0.7 + 0.3 * Math.sin(fan.angle * KIT.fan.blades)), t, 0.02);
+      hum.frequency.setTargetAtTime(38 + 30 * s, t, 0.1);
+    },
+    click() {
+      if (!ac || !on) return;
+      const n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.04, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 6);
+      n.buffer = buf; const g2 = ac.createGain(); g2.gain.value = 0.5; n.connect(g2); g2.connect(ac.destination); n.start();
+    },
     buzz(fl, cam) {
       if (!ac || !on) return;
       let best = null, bd = Infinity;
@@ -3106,8 +3336,24 @@ YS.loop(dt => {
   pollPad(dt);
   ups.tick(dt);
   const inp = input(); sneaking = inp.sneak && sp.state === 'stick';
+  // the fan: standing on it, the spider goes round with it, until it pulls harder than the feet can grip. Its blades
+  // cut the silk they sweep through (this spider's strands here; the others' on their own pages)
+  const wasRiding = fan.riding, onFan = fan.under(sp);
+  for (const s of fan.update(dt)) sp.unweb(s);
+  fan.riding = onFan;
+  if (onFan) {
+    sp.carry(fan.F0, fan.F1);
+    if (fan.pull(sp.p) > YS.FAN.GRIP) { sp.cut(); sp.leap(fan.fling(sp.p, sp.n)); fan.riding = false; YS.ui.toast('Wheeee!', 1000); rumble(0.6, 0.6, 250); }
+    else if (!wasRiding && fan.w > 0.3) YS.ui.toast('Riding the fan!', 900);
+  }
+  if (sp.line && fan.cutting()) {
+    const q = [...sp.line.pts, sp.p];
+    if (fan.riding || q.some((a, i) => i && fan.crosses(q[i - 1], a))) { sp.cut(); YS.ui.toast('The fan cut your line!', 1100); rumble(0.3, 0.3, 120); }
+  }
+  const wasAir = sp.state === 'air';
   crew.tick(dt, { sneak: sneaking, squint: charge >= 0 || sneaking, eatT, caught }); // the others, and riding on them
   sp.step(dt, inp);
+  if (wasAir && sp.state === 'stick') { const k = fan.press(sp.contact()); if (k) flipped(k); } // landed on the switch
   for (const e of crew.hunt(dt, { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: sneaking, mouth: sp.mouth() }, world_t)) {
     caught += e.fly.gold ? 3 : 1; eatT = 0.9; YS.store.best('ys-climb-best', caught); sfx.crunch(); rumble(e.fly.gold ? 0.8 : 0.4, 0.6, 160);
     YS.ui.toast(e.fly.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][caught % 4], 900);
@@ -3120,6 +3366,7 @@ YS.loop(dt => {
   const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: charge >= 0 || sneaking ? 0.4 : 0, fang: eatT > 0 ? 0.5 + 0.5 * Math.sin(eatT * 30) : 0 }), sp);
   g.begin(cam);
   g.drawAll(scenery);
+  g.drawAll(fan.shapes().flatMap(shape));
   for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5, s.web);
   lineOf(sp);
   // the others playing (together.js): dressed in their own outfits, trailing their own silk
@@ -3129,7 +3376,10 @@ YS.loop(dt => {
     lineOf(o.c, o.look.web);
   }
   g.drawAll(flies.parts(g, world_t));
-  g.blended(() => { shadows(sp); for (const o of crewSp) shadows(o.c); });
+  g.blended(() => {
+    if (fan.light) disc([KIT.fan.hub[0], 75, KIT.fan.hub[2]], [0, 1, 0], 32, [1, 0.86, 0.55], 0.13); // the lamp's pool of light on the table
+    shadows(sp); for (const o of crewSp) shadows(o.c);
+  });
   if (charge >= 0) {
     const a = sp.predict(sp.p, sp.leapV(viewFwd(), power()));
     onTarget = flies.alive().some(fl => a.pts.some(p => len(sub(p, fl.p)) < YS.FLIES.CATCH));
@@ -3143,11 +3393,11 @@ YS.loop(dt => {
   drawSpider(parts, ghost);
   pointer();
   crew.label(cam, canvas.clientWidth, canvas.clientHeight);
-  sfx.buzz(flies, cam);
+  sfx.buzz(flies, cam); sfx.whirr(fan, cam);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag.';
-YS.climbGame = { ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. Leap onto the switch by the window to work the lamp and the fan.';
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => caught };
 }
 
 </script>

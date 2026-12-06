@@ -13,17 +13,25 @@
     COUNT: 10, SCALE: 1.5 * L, CRUISE: 30, FLEE: 45, CATCH: 0.62 * L,
     SPOOK_RUN: 5.5 * L, SPOOK_WALK: 2.6 * L, SPOOK_SNEAK: 1.3 * L, SPOOK_AIR: 2.2 * L, REACT: 0.2, // how close the spider gets before it is noticed
     GOLD: 0.15, RESPAWN: 4, PERCH: [14, 20], // seconds a landed fly stays put: [at least, plus up to]
-    LURE_LAND: 0.4, LURE_AIR: 0.3,           // how often a landing, and a wander, is at a lure (the window) when there is one
+    LURE_LAND: 0.45, LURE_AIR: 0.35,         // how often a landing, and a wander, is at a lure (the window, the lamp) when there is one
   };
   const PAINT = ['#d9dde5.chrome', '#7fd0ff.chrome', '#ff8a50.metal', '#c9a0ff.pearl', '#9dff8a.metal', '#d9dde5.chrome.glitter'];
   const ROOM = { min: [-200, 8, -150], max: [200, 230, 150] }; // where they fly: the kitchen, off its walls
 
-  // lures: [{land: {min, max}, air: {min, max}}], places flies are drawn to, as real ones are to a window: they land
-  // on what is in the land box, and buzz about in the air box
-  YS.Flies = function (sdf, rnd = Math.random, lures = []) {
+  // lures: [{land: {min, max}, air: {min, max}, on(), weight}], places flies are drawn to, as real ones are to a window
+  // or a lamp: they land on what is in the land box, and buzz about in the air box. One with on() only draws them while
+  // it says so; weight (1 if not given) is how strongly, next to the others
+  // near: {busy(p): no landing here (a fan that is turning), knock(p): a velocity, when something moving hits a fly at p}
+  YS.Flies = function (sdf, rnd = Math.random, lures = [], near = {}) {
     const list = [];
     const inBox = b => b.min.map((lo, a) => lo + rnd() * (b.max[a] - lo));
-    const lure = k => lures.length && rnd() < F[k] ? lures[Math.floor(rnd() * lures.length)] : null;
+    const lure = k => { // one of the lures that are on, by weight
+      const on = lures.filter(l => !l.on || l.on()); if (!on.length || rnd() >= F[k]) return null;
+      let w = rnd() * on.reduce((s, l) => s + (l.weight || 1), 0);
+      for (const l of on) if ((w -= l.weight || 1) < 0) return l;
+      return on[on.length - 1];
+    };
+    const busy = p => !!(near.busy && near.busy(p));
     const openSpot = (far, minD = 12, box = ROOM) => { for (let i = 0; i < 60; i++) { const p = inBox(box); if (sdf.solid(p).d > minD && (!far || len(sub(p, far)) > 70)) return p; } return [0, 120, 0]; };
     const wander = () => { const l = lure('LURE_AIR'); return l ? openSpot(null, 12, l.air) : openSpot(); };
     function landSpot() { // a point on some surface with room above it
@@ -32,7 +40,7 @@
         let p = inBox(l ? l.land : ROOM), e;
         for (let k = 0; k < 6; k++) { e = sdf.solid(p); p = sub(p, mul(e.n, e.d)); }
         const at = add(p, mul(e.n, 0.12 * L)), clear = sdf.solid(add(p, mul(e.n, 4)));
-        if (clear.d > 3.5 && Math.abs(sdf.solid(at).d - 0.12 * L) < 0.02 * L) return { p: at, n: e.n };
+        if (clear.d > 3.5 && Math.abs(sdf.solid(at).d - 0.12 * L) < 0.02 * L && !busy(at)) return { p: at, n: e.n };
       }
       return null;
     }
@@ -45,7 +53,9 @@
     }
     for (let i = 0; i < F.COUNT; i++) { const fl = {}; spawn(fl); list.push(fl); }
 
-    const strandAt = p => { for (const s of sdf.strands) { const ab = sub(s.b, s.a), t = clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); if (len(sub(p, add(s.a, mul(ab, t)))) < 0.3 * L) return s; } return null; };
+    const along = (s, p) => { const ab = sub(s.b, s.a); return clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); };
+    const strandAt = p => { for (const s of sdf.strands) if (len(sub(p, lerp(s.a, s.b, along(s, p)))) < 0.3 * L) return s; return null; };
+    const stick = (fl, s) => { fl.state = 'stuck'; fl.strand = s; fl.st = along(s, fl.p); fl.spot = null; }; // st: how far along it
     const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3 * V); fl.goal = wander(); fl.alarm = -1; };
 
     const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 0.6 * YS.CLIMB.SPEED ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 * V ? F.SPOOK_SNEAK : F.SPOOK_WALK;
@@ -60,14 +70,14 @@
         if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
         if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
         if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
-        if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); continue; }
+        if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
         for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), F.FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
-        if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0) takeOff(fl); continue; }
+        if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0 || busy(fl.p)) takeOff(fl); continue; }
         // flying: head for the goal with a wobble, keep off surfaces unless landing
         fl.flee = Math.max(0, (fl.flee || 0) - dt);
         const goal = fl.spot ? fl.spot.p : fl.goal, toG = sub(goal, fl.p), dg = len(toG);
@@ -78,8 +88,10 @@
         if (!(fl.spot && dg < 20) && e.d < 8) fl.v = add(fl.v, mul(e.n, (8 - e.d) * 30 * dt));
         fl.p = add(fl.p, mul(fl.v, dt));
         const s2 = sdf.solid(fl.p); if (s2.d < 0.1 * L) fl.p = add(fl.p, mul(s2.n, 0.1 * L - s2.d));
+        const hit = near.knock && near.knock(fl.p);
+        if (hit) { fl.v = hit; fl.flee = 1.2; fl.spot = null; fl.goal = wander(); }  // batted away by a fan blade
         const web = strandAt(fl.p);
-        if (web) { fl.state = 'stuck'; fl.strand = web; fl.spot = null; continue; }
+        if (web) { stick(fl, web); continue; }
         if (fl.spot && dg < 0.25 * L) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = F.PERCH[0] + rnd() * F.PERCH[1]; fl.spot = null; continue; }
         if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / F.CRUISE; } if (!fl.spot) fl.goal = wander(); }
         if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; fl.goal = wander(); } // couldn't get there: try elsewhere
@@ -156,7 +168,7 @@
         if (fl.to) fl.p = fl.to; fl.alarm = -1; fl.flee = 0; fl.spot = null; fl.hold = 0;
         if (fl.state === 'fly') fl.goal = wander();
         else if (fl.state === 'land') fl.timer = 3 + rnd() * 6;
-        else if (fl.state === 'stuck') { fl.strand = strandAt(fl.p); if (!fl.strand) takeOff(fl); }
+        else if (fl.state === 'stuck') { const s = strandAt(fl.p); if (s) stick(fl, s); else takeOff(fl); }
         else { fl.state = 'gone'; fl.timer = F.RESPAWN / 2; }
       }
     }

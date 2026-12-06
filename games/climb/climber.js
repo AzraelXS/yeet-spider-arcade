@@ -116,6 +116,7 @@
     // strands are this spider's (mine: true) or, playing together, someone else's; any of them can be walked on and snipped
     function unweb(s) { const i = sdf.strands.indexOf(s); if (i >= 0) { sdf.strands.splice(i, 1); if (C.onWeb) C.onWeb('remove', s); } }
     C.clearWebs = () => { for (const s of sdf.strands.filter(s => s.mine)) unweb(s); };
+    C.unweb = unweb;
     C.cut = () => { const had = !!C.line; C.line = null; return had; };
     // the placed strand closest to the spider, if one is within reach
     C.nearStrand = () => {
@@ -176,6 +177,7 @@
       const li = C.line;
       C.airT += dt;
       C.v[1] -= T.GRAV * dt;
+      const w = C.wind && C.wind(C.p); if (w) C.v = add(C.v, mul(w, dt)); // moving air (under the fan): an acceleration
       if (li && !li.taut && (C.p[1] < C.y0 - T.CATCH && C.v[1] < 0 || C.lineLen() >= T.LINE)) { li.taut = true; li.L = Math.min(T.LINE, C.lineLen()); C.caught = true; }
       if (li && li.taut) {
         li.L = clamp(li.L - inp.reel * T.REEL * dt, fixedLen() + 0.3 * L, T.LINE);

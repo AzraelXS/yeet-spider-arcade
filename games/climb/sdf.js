@@ -1,5 +1,6 @@
 // climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
 //   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
+//   rbox {c, h, a}: a box of half sizes h about its centre c, turned by a radians about the vertical (a fan blade)
 // Three lists: solids (the kitchen), strands (web) and bodies (the other players' spiders, rebuilt every frame by
 // together.js, so spiders can climb on each other). A shape's own `k` replaces K, the inside-corner rounding.
 // exact(p) matches what is drawn (feet, camera, web lines). smooth(p) rounds inside corners (K) so the body can roll
@@ -18,6 +19,11 @@
       const out = [x / rad, 0, z / rad], cap = [0, Math.sign(y) || 1, 0], dr = rad - s.r, dy = Math.abs(y) - s.h / 2;
       if (dr > 0 && dy > 0) { const l = Math.hypot(dr, dy); return { d: l, n: add(mul(out, dr / l), mul(cap, dy / l)) }; }
       return dr > dy ? { d: dr, n: out } : { d: dy, n: cap };
+    }
+    if (s.type === 'rbox') {
+      const ca = Math.cos(s.a), sa = Math.sin(s.a), d = sub(p, s.c), X = [ca, 0, -sa], Z = [sa, 0, ca];
+      const e = eval1(s.box || (s.box = { type: 'box', min: s.h.map(v => -v), max: s.h }), [dot(d, X), d[1], dot(d, Z)]);
+      return { d: e.d, n: add(add(mul(X, e.n[0]), [0, e.n[1], 0]), mul(Z, e.n[2])) };
     }
     const q = [0, 0, 0], sg = [1, 1, 1];
     let m = -Infinity, ax = 0, o2 = 0;
@@ -78,6 +84,7 @@
       while (t < L) { const p = add(a, mul(dir, t)), d = S.solid(p).d; if (d < worst) { worst = d; at = p; } t += Math.max(0.8, d); }
       return at;
     };
+    S.eval = eval1;
     return S;
   };
 })(globalThis.YS = globalThis.YS || {});

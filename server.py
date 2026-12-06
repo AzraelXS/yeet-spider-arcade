@@ -53,7 +53,7 @@ LIVE_MAX = 8                # spiders in one room
 LIVE_MSG = 64 * 1024        # biggest message a page may send
 LIVE_STRANDS = 240          # web strands a room keeps
 LIVE_IDLE = 75              # seconds of silence before a page counts as gone (pages ping every 10)
-LIVE_RELAY = ('s', 'flies', 'eat')  # passed on as they are, marked with who sent them
+LIVE_RELAY = ('s', 'flies', 'eat', 'fan')  # passed on as they are, marked with who sent them
 
 
 class DB:
@@ -356,7 +356,7 @@ def finite(v, n):
 
 
 def clean_strand(s):
-    """A web strand as the fly hunt makes them: {id, a, b, r, web}, or None."""
+    """A web strand as the fly hunt makes them: {id, a, b, r, web}, plus fa/fb for an end glued to the fan, or None."""
     if not isinstance(s, dict) or not isinstance(s.get('id'), str) or not 0 < len(s['id']) <= 40:
         return None
     if not finite(s.get('a'), 3) or not finite(s.get('b'), 3) or not finite([s.get('r', 0)], 1) or not 0 < s['r'] <= 1:
@@ -364,7 +364,11 @@ def clean_strand(s):
     web = s.get('web')
     if web is not None and not (isinstance(web, str) and len(web) <= 40):
         return None
-    return {'id': s['id'], 'a': s['a'], 'b': s['b'], 'r': s['r'], 'web': web}
+    out = {'id': s['id'], 'a': s['a'], 'b': s['b'], 'r': s['r'], 'web': web}
+    for k in ('fa', 'fb'):
+        if k in s and finite(s[k], 3):
+            out[k] = s[k]
+    return out
 
 
 class Live:

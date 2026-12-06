@@ -79,6 +79,7 @@
         "kitchen.js",
         "climber.js",
         "flies.js",
+        "fan.js",
         "together.js",
         "game.js"
       ]

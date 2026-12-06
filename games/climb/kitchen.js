@@ -65,8 +65,14 @@
     box(-20, 42, 110, 25, 46, 150, C.wood), ...[[-20, 110], [21, 110], [-20, 146], [21, 146]].map(([x, z]) => box(x, 0, z, x + 4, 42, z + 4, C.wood)),
     box(-20, 46, 146, -16, 92, 150, C.wood), box(21, 46, 146, 25, 92, 150, C.wood), box(-20, 80, 146, 25, 92, 150, C.wood),
 
-    // the lamp over the table, hanging on its cord
-    cyl(0, 175, 50, 0.5, 65, C.dark), cyl(0, 160, 50, 18, 15, C.yellow, { e: 0.45 }), sph(0, 158, 50, 5, C.cream, { e: 0.9 }),
+    // a ceiling fan over the table with its lamp underneath. These are the parts that stay still: the canopy on the
+    // ceiling, the downrod, the switch cup under the motor, the lamp's stem, shade and bulb (fan.js lights those two,
+    // and turns the motor and blades, see fan below)
+    cyl(0, 236, 50, 7, 4, C.white), cyl(0, 196, 50, 0.9, 40, C.dark),
+    cyl(0, 180, 50, 5, 6, C.brass, STEEL), cyl(0, 175, 50, 0.6, 5, C.dark),
+    cyl(0, 160, 50, 18, 15, C.yellow, { lamp: 'shade' }), sph(0, 158, 50, 5, C.cream, { lamp: 'bulb' }),
+    // the wall switch for it, beside the window: a double plate, light on the left, fan on the right (fan.js has the levers)
+    box(58, 118, Z - 0.6, 69.5, 129.5, Z, C.white, { spec: 0.5 }),
     // a heating pipe up the left wall, on brackets
     cyl(-205.5, 0, 56, 1.5, H, C.steel, STEEL), ...[60, 140, 200].map(y => box(-X, y, 54.5, -205.5, y + 2, 57.5, C.steel, STEEL)),
     // shelves on the walls to leap between: a radio with an aerial, a pot plant, a row of books
@@ -97,10 +103,24 @@
     box(-181, 110, -135, -163, 110 + D, -133.5, C.dark), box(-181, 110, -128.5, -163, 110 + D, -127, C.dark), // toaster slots
     box(-32, 96, -143, -19, 116, -143 + D, C.orange), box(-29, 99, -143, -22, 106, -143 + 2 * D, C.white),  // cereal box front
     cyl(30, 84.5, 45, 3.6, D, C.coffee),                                                  // the coffee
+    box(60.7, 127.2, Z - 0.6 - D, 61.7, 128.2, Z - 0.6, C.yellow, { e: 0.6 }),             // the switch's labels: a little sun
+    box(65.3, 127.6, Z - 0.6 - D, 67.3, 127.8, Z - 0.6, C.blue), box(66.2, 126.7, Z - 0.6 - D, 66.4, 128.7, Z - 0.6, C.blue), // and a fan
   ];
 
   // flies are drawn to the window, as real ones are: they land on the glass and its frame, and buzz about in front of it
-  const lures = [{ land: { min: [-60, 110, Z - 6], max: [40, 190, Z - 1] }, air: { min: [-55, 118, Z - 40], max: [35, 185, Z - 15] } }];
+  // ...and to the lamp, while it is on (lamp: fan.js says when), twice as much as to the window: they land on the
+  // shade and the bulb, and circle under it
+  const lures = [
+    { land: { min: [-60, 110, Z - 6], max: [40, 190, Z - 1] }, air: { min: [-55, 118, Z - 40], max: [35, 185, Z - 15] } },
+    { lamp: true, weight: 2, land: { min: [-19, 154, 31], max: [19, 176, 69] }, air: { min: [-28, 118, 22], max: [28, 146, 78] } },
+  ];
 
-  YS.KITCHEN = { solids, decor, lures, start: [-5, 91.3, -100] };
+  // the fan: hub = the middle of the blades, which turn about the vertical through it. A real 1.3 m ceiling fan:
+  // five blades out to 62 cm, on a motor 20 cm across. Its switch: a lever each, centred at (x, y), standing out from z
+  const fan = {
+    hub: [0, 191, 50], motor: { r: 10, y: 186, h: 10 }, blades: 5, root: 11, reach: 62, width: 12, thick: 0.8,
+    plate: { min: [58, 118, Z - 3], max: [69.5, 129.5, Z] }, levers: { light: [61.2, 123.75], fan: [66.3, 123.75] }, face: Z - 0.6,
+  };
+
+  YS.KITCHEN = { solids, decor, lures, fan, start: [-5, 91.3, -100] };
 })(globalThis.YS = globalThis.YS || {});
