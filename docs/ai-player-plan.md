@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1–6 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–6 started 2026-12-07). Left for later: the rendered 8-eye view, growing brains (Net2Net) and NEAT.
+Status: **phases 1–7 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–7 started 2026-12-07). Left for later: the rendered 8-eye view and NEAT.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -131,6 +131,14 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
 - **Snapshots and the time-lapse**: the gym keeps up to 24 snapshots of a brain as it learns, a byte a number (about 47 KB each for a 2 × 128 brain). That's its random start, after each round of copying, every 10 practice lessons and after lessons, thinned like the curve. The server keeps them with the brain (`/api/brains/ckpt`). On the brains page, "Look inside" shows the brain thinking about one moment, with a scrubber over its snapshots and "Watch it learn", which blends each into the next: random static, then pathways.
 - Not done: new neurons appearing as it grows (brains don't grow yet: Net2Net is still to come), and NEAT.
 - Human play with no robot is still bit-identical (the replay harness, seeds 3, 7 and 11).
+
+### Phase 7 as built: growing brains
+- The plan had no phase 7; it's the piece phases 4 and 6 left: brains that **really grow** (section 2, decision 3).
+- **Net2Net's wider net** (`YS.Brain.widen`): a new neuron copies one already there, and the two share what it said to the next layer (random shares that add up to all of it), so the brain hunts as before. Checked: outputs move by at most 0.001 (the copies' whisper of noise, there so they can tell themselves apart as they learn), and a brain hunts identically before and after (0.63 flies a minute both, the same 14 seeded hunts).
+- **When**: "Grow it now" in the gym, or by itself in practice ("Grow when it's stuck", on by default): 40 lessons at a level without a 10% gain there. 32 more neurons a thinking layer each time, up to 192 (a 2 × 192 brain is 351 KB kept; the server takes 512 KB). The learner reloads the grown brain (fresh Adam state) and keeps its copying examples. Tested with a short trigger: it grew at lessons 12 and 15 and practised on.
+- **Seen**: the brains page's time-lapse fades new neurons in, ringed green; the curve marks each growing with a green +; the card says how many times it grew. Snapshots keep their growings when thinned.
+- **Not measured yet**: whether growing helps it past a level it was stuck on. That needs long practice runs, grown against not.
+- Also: a **Home** button (H) sends the nearest robot home (Robot now stops at two), and recordings are easier to find: a red "Recording for the robot gym" dot in the Fly hunt (and why it stopped), and how-to notes in the gym and the Wardrobe. A recording replays exactly with robots going home in it (203 of 203 sense samples). Human play is still bit-identical (seeds 3, 7, 11).
 
 ## 1. How the Fly hunt works today
 

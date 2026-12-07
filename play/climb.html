@@ -75,16 +75,18 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 #freed{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:13px;color:var(--dim);background:var(--panel);padding:6px 12px;border-radius:9px;pointer-events:none}
 
 #ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
+#recdot{font-size:13px;font-weight:700;color:#ffb3a8;margin-top:2px}#recdot::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:#ff5a4a;margin-right:6px;vertical-align:1px;animation:recblink 2s infinite}
+@keyframes recblink{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){#recdot::before{animation:none}}
 #ys-wardrobe:hover{background:rgba(255,255,255,.14)}#ys-wardrobe:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="3D kitchen a robot spider can climb all over, hunting robot flies"></canvas>
 <div class="top">
-  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="crew"></div></div>
+  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="recdot" hidden title="This hunt is being recorded so the robot gym can learn from it (the grown-up’s switch in the Wardrobe)">Recording for the robot gym</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back) and T tosses it a treat. V shows what a spider's eyes see, and N shows a learned robot's brain thinking. M mutes. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back), T tosses it a treat and H sends it home. V shows what a spider's eyes see, and N shows a learned robot's brain thinking. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
 <div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
@@ -102,7 +104,8 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <button id="glue">Web<kbd>E</kbd></button>
   <button id="cut">Snip<kbd>X</kbd></button>
   <button id="reset">Reset<kbd>R</kbd></button>
-  <button id="robot" title="Bring a robot spider to hunt with you (twice for two; a third time sends them home)">Robot<kbd>B</kbd></button>
+  <button id="robot" title="Bring a robot spider to hunt with you (twice for two)">Robot<kbd>B</kbd></button>
+  <button id="home" hidden title="Send the nearest robot spider home">Home<kbd>H</kbd></button>
   <button id="wheel" hidden aria-pressed="false" title="Take the wheel of your robot friend and show it how to hunt (again to give it back)">Drive<kbd>G</kbd></button>
   <button id="treat" hidden title="Toss your robot friend a glow-jelly treat: Good spider!">Treat<kbd>T</kbd></button>
   <button id="brainbtn" hidden aria-pressed="false" title="Look inside your robot's brain as it thinks (the game goes slow while it's open)">Brain<kbd>N</kbd></button>
@@ -3745,6 +3748,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
 //   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
+//   YS.Brain.widen(net, l, k, seed)                 k more neurons in hidden layer l (1-based), doing what it did
 // forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
 (function (YS) {
   const B = {};
@@ -3871,6 +3875,35 @@ gl_FragColor=vec4(col,uAlpha);}`;
     for (const l of net.layers) for (const P of [l.W, l.b]) { const m = c.scales[k++] / 127; for (let i = 0; i < P.length; i++) { const b = s.charCodeAt(o++); P[i] = (b > 127 ? b - 256 : b) * m; } }
     return net;
   };
+  // growing (Net2Net's wider net): k new neurons in hidden layer l (net.sizes[l]), each a copy of one already there
+  // (its incoming weights and bias, with a whisper of noise so they can tell themselves apart as they learn). A
+  // neuron and its copies share what it said to the next layer, in random shares that add up to all of it, so the
+  // brain still does just what it did. They're added at the end of the layer; returns which neuron each copies.
+  B.widen = (net, l, k, seed = 1) => {
+    if (!(l >= 1 && l < net.sizes.length - 1) || !(k > 0)) throw new Error('only a hidden layer can grow');
+    const r = rng(seed), A = net.layers[l - 1], N = net.layers[l], n = A.n, nin = A.nin, m = n + k;
+    const from = Array.from({ length: k }, (_, j) => j < n ? Math.floor(r() * n) : j % n);
+    // into the layer: the copies' rows
+    const W = new Float32Array(m * nin), b = new Float32Array(m);
+    W.set(A.W); b.set(A.b);
+    from.forEach((s, j) => {
+      const o = (n + j) * nin; let rms = 0;
+      for (let q = 0; q < nin; q++) rms += A.W[s * nin + q] ** 2;
+      rms = Math.sqrt(rms / nin) * 1e-3;
+      for (let q = 0; q < nin; q++) W[o + q] = A.W[s * nin + q] + (r() * 2 - 1) * rms;
+      b[n + j] = A.b[s];
+    });
+    // out of it: each neuron's share of what it said
+    const share = new Float32Array(m), group = new Map();
+    for (let i = 0; i < m; i++) { const s = i < n ? i : from[i - n]; share[i] = 0.5 + r(); (group.get(s) || group.set(s, []).get(s)).push(i); }
+    for (const ids of group.values()) { const t = ids.reduce((a, i) => a + share[i], 0); for (const i of ids) share[i] /= t; }
+    const W2 = new Float32Array(N.n * m);
+    for (let o = 0; o < N.n; o++) for (let i = 0; i < m; i++) W2[o * m + i] = N.W[o * n + (i < n ? i : from[i - n])] * share[i];
+    net.layers[l - 1] = { nin, n: m, W, b };
+    net.layers[l] = { nin: m, n: N.n, W: W2, b: N.b };
+    net.sizes[l] = m;
+    return from;
+  };
   YS.Brain = B;
 })(globalThis.YS = globalThis.YS || {});
 
@@ -3893,7 +3926,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
-  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], MEMORY, get INPUTS() { return S() + MEMORY.length; },
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
     // the bell curves' starting widths: walking can wobble a bit, the aim (and the pitch a leap goes at) much less
     STD: [0.15, 0.15, 0.08, 0.05] };
   const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
@@ -3907,6 +3940,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
       net.meta = { kind: 'hunter', act: ACT.join(' '), senses: S(), memory: 'short' };
       return net;
     },
+    // growing (engine/brain.js widen): `by` more neurons in each thinking layer, up to HUNTER.WIDEST (a kept brain must
+    // fit the server's 512 KB). It hunts just as before; practice then puts the new ones to use. False if it can't
+    grow(net, by = H.GROW, seed = 1) {
+      const hid = net.sizes.slice(1, -1), k = Math.min(by, H.WIDEST - Math.max(...hid));
+      if (k <= 0) return false;
+      for (let l = 1; l < net.sizes.length - 1; l++) YS.Brain.widen(net, l, k, seed * 31 + l);
+      net.meta = { ...net.meta, grew: (net.meta.grew || 0) + 1 };
+      return true;
+    },
+    canGrow: net => Math.max(...net.sizes.slice(1, -1)) < H.WIDEST,
     // the bell curves' starting widths (log), for a brain that hasn't practised yet
     std: () => H.STD.map(Math.log),
     // a brain this build can run: a hunter, made for these senses and controls
@@ -4003,15 +4046,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 
   // a brain's curve (meta.curve, flat, whole numbers for the server): for each point, thousands of decisions practised
-  // by then, its level (YS.ClimbEnv.skill) × 100, and how it learned: HOW[i]. At most CURVE points: past that, every
-  // other older one goes (the newest stays)
-  const HOW = ['copied', 'practised', 'lessons', 'picks'], CURVE = 60;
+  // by then, its level (YS.ClimbEnv.skill) × 100, and how it learned: HOW[i] ('grew': it got new neurons there). At
+  // most CURVE points: past that, every other older one goes (the newest stays, and so do the growings)
+  const HOW = ['copied', 'practised', 'lessons', 'picks', 'grew'], CURVE = 60;
   YS.Hunter.curve = {
     HOW,
     add(meta, steps, skill, how) {
       let c = (meta.curve || []).slice();
       c.push(Math.round((steps || 0) / 1000), Math.round(skill * 100), Math.max(0, HOW.indexOf(how)));
-      if (c.length / 3 > CURVE) { const keep = []; const n = c.length / 3; for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1) keep.push(c[3 * i], c[3 * i + 1], c[3 * i + 2]); c = keep; }
+      if (c.length / 3 > CURVE) { const keep = []; const n = c.length / 3; for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1 || c[3 * i + 2] === 4) keep.push(c[3 * i], c[3 * i + 1], c[3 * i + 2]); c = keep; }
       meta.curve = c;
       return meta;
     },
@@ -4052,7 +4095,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // A take is one visit to the fly hunt while hunting alone (with the page's robots, if any). Someone else joining ends
 // it: the others' spiders can't be replayed. It is sent in parts every few seconds, and when the page goes away.
 //   const rec = YS.ClimbRecorder(match, driver, { seed, send(part, last) })   (before the pilot is made: it wraps the verbs)
-//   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot)
+//   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot) / ('H', i) (robot i home)
 //   rec.stop(reason)
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
 // Lessons (phase 5, also opt-in, the same switch): a robot friend with a learned brain, ten times a second, from its
@@ -4135,7 +4178,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       opt.send(part, last);
     }
     R.flush = () => flush(true);
-    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; R.why = reason; };
     return R;
   };
   YS.ClimbRecorder.ACT = ACT;
@@ -4181,7 +4224,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       opt.send(part, last);
     }
     R.flush = () => flush(true);
-    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; R.why = reason; };
     return R;
   };
   YS.ClimbLessons.WHO = WHO; YS.ClimbLessons.TREAT = TREAT;
@@ -4224,6 +4267,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (robots.length >= 2) { for (const r of robots.splice(0)) { r.d.sp.clearWebs(); match.remove(r.d); crew.removeBot(r); } }
         else { const d = YS.ClimbBot(match, { level: a, rnd }); const r = { d, name: d.name, look: d.outfit }; robots.push(r); crew.addBot(r); }
       }
+      else if (k === 'H') { const r = robots.splice(a, 1)[0]; if (r) { r.d.sp.clearWebs(); match.remove(r.d); crew.removeBot(r); } } // one went home
     };
     me.pilot = { poll() { pollEv.forEach(apply); }, axes: () => axes };
     return {
@@ -4275,7 +4319,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       keys.add(e.code);
-      if (e.code === 'Space') d.aimDown(); else if (e.code === 'KeyQ') d.ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot();
+      if (e.code === 'Space') d.aimDown(); else if (e.code === 'KeyQ') d.ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot(); else if (e.code === 'KeyH' && o.home) o.home();
       else if (e.code === 'KeyG' && o.wheel) o.wheel(); else if (e.code === 'KeyT' && o.treat) o.treat(); else if (e.code === 'KeyV' && o.eyes) o.eyes(); else if (e.code === 'KeyN' && o.brain) o.brain();
       else if (e.code === 'KeyL') d.flip('light'); else if (e.code === 'KeyF') d.flip('fan');
     });
@@ -4305,7 +4349,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       b.addEventListener('pointermove', e => { if (!last) return; d.ups.move((e.clientX - last[0]) * 0.012, (e.clientY - last[1]) * 0.012); last = [e.clientX, e.clientY]; });
       for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { if (last) d.ups.up(); last = null; });
     } btn('snd', () => o.toggleSound()); btn('glue', () => d.glue()); btn('cut', () => d.cutLine()); btn('reset', o.reset); if (o.robot && $('robot')) btn('robot', o.robot);
-    if (o.wheel && $('wheel')) btn('wheel', o.wheel); if (o.treat && $('treat')) btn('treat', o.treat); if (o.eyes && $('eyes')) btn('eyes', o.eyes); if (o.brain && $('brainbtn')) btn('brainbtn', o.brain);
+    if (o.home && $('home')) btn('home', o.home); if (o.wheel && $('wheel')) btn('wheel', o.wheel); if (o.treat && $('treat')) btn('treat', o.treat); if (o.eyes && $('eyes')) btn('eyes', o.eyes); if (o.brain && $('brainbtn')) btn('brainbtn', o.brain);
 
     const dead = (x, y, dz = 0.16) => { const l = Math.hypot(x, y); if (l < dz) return [0, 0]; const k = Math.min(1, (l - dz) / (1 - dz)) / l; return [x * k, y * k]; };
     function pollPad(dt) {
@@ -4504,6 +4548,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   V.draw(keep, { pick, out }) keep: forward()'s layer values (keep[0] the inputs), or null for the bare wiring;
 //                              pick: {layer, i}; out(i, value) -> text shown by each output's label
 //   V.hit(x, y) -> {layer, i} or null   (CSS pixels on the canvas)
+// A brain caught growing (the brains page's time-lapse: net.born, each layer's size before, and net.bornF, how far in)
+// shows its new neurons fading in, each with a green ring.
 (function (YS) {
   const LINES = 2000, WARM = '255,138,61', COOL = '89,190,255', BUCKETS = 6;
   YS.BrainView = function (canvas, opt) {
@@ -4585,6 +4631,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
           g.fillStyle = m < 0.03 ? 'rgba(120,135,150,.35)' : `rgba(${a > 0 ? '255,170,90' : '110,200,255'},${0.3 + 0.7 * m})`;
           g.beginPath(); g.arc(p.x, y, r[l] * (0.8 + 0.5 * m), 0, 2 * Math.PI); g.fill();
         }));
+        if (net.born) { // new neurons: a green ring, fading in
+          g.lineWidth = 1.5; g.strokeStyle = `rgba(125,255,107,${0.25 + 0.75 * (net.bornF ?? 1)})`;
+          pos.forEach((p, l) => { for (let i = net.born[l]; i < p.ys.length; i++) { g.beginPath(); g.arc(p.x, p.ys[i], r[l] + 2.5, 0, 2 * Math.PI); g.stroke(); } });
+        }
         if (pick && pos[pick.layer]) { const p = pos[pick.layer]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.ys[pick.i], r[pick.layer] + 4, 0, 2 * Math.PI); g.stroke(); }
         // labels: the input groups on the left, each output on the right
         g.font = '11px system-ui'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(163,179,197,.9)'; g.textAlign = 'right';
@@ -4675,7 +4725,7 @@ const reset = () => {
   if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice();
 };
 const pilot = me.pilot = YS.HumanPilot(me, {
-  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(), brain: () => brainOpen(),
+  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), home: () => home(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(), brain: () => brainOpen(),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
 });
 const { pad, keys, rumble, locked, coarse } = pilot, ups = me.ups;
@@ -4700,12 +4750,8 @@ const flip = me.flip;
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
 function robot() {
+  if (robots.length >= 2) { YS.ui.toast('Two robots is the most. Home sends one home.', 1600); return; }
   if (rec) rec.event('B', botLevel);
-  if (robots.length >= 2) {
-    if (drivenBot) handBack();
-    for (const b of robots.splice(0)) { logBrain(b); b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home'); }
-    YS.ui.toast('The robots went home', 1200); return;
-  }
   if (robotBrain && rec && rec.on) rec.stop('brain');
   const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd, brain: robotBrain });
   const tag = document.createElement('div'); tag.className = 'tag robot'; tag.hidden = true;
@@ -4716,6 +4762,15 @@ function robot() {
   if (robotBrain && lessons) b.les = YS.ClimbLessons(match, d, { send: YS.ClimbRecorder.sender() });
   robots.push(b); crew.addBot(b);
   YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
+}
+// Home (H, the Home button; shown while a robot is along): the nearest robot goes home (given back first if driven)
+function home() {
+  const b = nearestRobot(); if (!b) return;
+  if (rec) rec.event('H', robots.indexOf(b));
+  if (drivenBot === b) handBack();
+  robots.splice(robots.indexOf(b), 1);
+  logBrain(b); b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home');
+  YS.ui.toast(`\u{1F44B} ${b.name} went home`, 1300);
 }
 // name tags over this page's robots (like together.js's for the others)
 function labelRobots() {
@@ -4908,6 +4963,9 @@ if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).th
 }).catch(() => {}).then(startBots);
 else startBots();
 
+// the recording badge: on while this hunt is being recorded for the robot gym, and why it stopped
+let recWas = false;
+const recWhy = { brain: 'Recording stopped: a robot with a brain came (it keeps its own lessons instead)', wheel: 'Recording stopped: you took a robot\u2019s wheel', crew: 'Recording stopped: someone came to play' };
 function hud() {
   const D = driven, sp = D.sp, hang = sp.hanging(), li = sp.line, u = sp.up[1]; // the spider being driven
   YS.ui.text('status', (drivenBot ? `\u{1F3AE} ${drivenBot.name}: ` : '') + (hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
@@ -4917,6 +4975,10 @@ function hud() {
   YS.ui.text('flies', String(me.caught));
   const w = $('wheel'); w.hidden = !robots.length; w.firstChild.textContent = drivenBot ? 'Give back' : 'Drive'; w.setAttribute('aria-pressed', String(!!drivenBot));
   $('treat').hidden = !robots.length || !!drivenBot;
+  $('home').hidden = !robots.length;
+  const recOn = !!(rec && rec.on); $('recdot').hidden = !recOn;
+  if (recWas && !recOn) { const t = recWhy[rec.why] || 'Recording stopped'; setTimeout(() => YS.ui.toast(t, 2600), 1700); } // (after the toast for what stopped it)
+  recWas = recOn;
   $('brainbtn').hidden = !robots.some(b => b.bp);
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
@@ -5048,8 +5110,8 @@ YS.loop(dt => {
   brainTick(dt);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel and Treat tosses it a treat. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, home, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }
 
 </script>

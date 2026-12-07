@@ -17,7 +17,7 @@
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
-  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], MEMORY, get INPUTS() { return S() + MEMORY.length; },
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
     // the bell curves' starting widths: walking can wobble a bit, the aim (and the pitch a leap goes at) much less
     STD: [0.15, 0.15, 0.08, 0.05] };
   const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
@@ -31,6 +31,16 @@
       net.meta = { kind: 'hunter', act: ACT.join(' '), senses: S(), memory: 'short' };
       return net;
     },
+    // growing (engine/brain.js widen): `by` more neurons in each thinking layer, up to HUNTER.WIDEST (a kept brain must
+    // fit the server's 512 KB). It hunts just as before; practice then puts the new ones to use. False if it can't
+    grow(net, by = H.GROW, seed = 1) {
+      const hid = net.sizes.slice(1, -1), k = Math.min(by, H.WIDEST - Math.max(...hid));
+      if (k <= 0) return false;
+      for (let l = 1; l < net.sizes.length - 1; l++) YS.Brain.widen(net, l, k, seed * 31 + l);
+      net.meta = { ...net.meta, grew: (net.meta.grew || 0) + 1 };
+      return true;
+    },
+    canGrow: net => Math.max(...net.sizes.slice(1, -1)) < H.WIDEST,
     // the bell curves' starting widths (log), for a brain that hasn't practised yet
     std: () => H.STD.map(Math.log),
     // a brain this build can run: a hunter, made for these senses and controls
@@ -127,15 +137,15 @@
   };
 
   // a brain's curve (meta.curve, flat, whole numbers for the server): for each point, thousands of decisions practised
-  // by then, its level (YS.ClimbEnv.skill) × 100, and how it learned: HOW[i]. At most CURVE points: past that, every
-  // other older one goes (the newest stays)
-  const HOW = ['copied', 'practised', 'lessons', 'picks'], CURVE = 60;
+  // by then, its level (YS.ClimbEnv.skill) × 100, and how it learned: HOW[i] ('grew': it got new neurons there). At
+  // most CURVE points: past that, every other older one goes (the newest stays, and so do the growings)
+  const HOW = ['copied', 'practised', 'lessons', 'picks', 'grew'], CURVE = 60;
   YS.Hunter.curve = {
     HOW,
     add(meta, steps, skill, how) {
       let c = (meta.curve || []).slice();
       c.push(Math.round((steps || 0) / 1000), Math.round(skill * 100), Math.max(0, HOW.indexOf(how)));
-      if (c.length / 3 > CURVE) { const keep = []; const n = c.length / 3; for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1) keep.push(c[3 * i], c[3 * i + 1], c[3 * i + 2]); c = keep; }
+      if (c.length / 3 > CURVE) { const keep = []; const n = c.length / 3; for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1 || c[3 * i + 2] === 4) keep.push(c[3 * i], c[3 * i + 1], c[3 * i + 2]); c = keep; }
       meta.curve = c;
       return meta;
     },

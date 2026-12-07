@@ -61,6 +61,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     <label>Rounds <input id="epochs" type="number" min="1" max="50" value="6"></label>
     <label title="Then the brain hunts, the robot says what it would have done, and the brain learns from that too">Coached hunts <input id="coached" type="number" min="0" max="10" value="3"></label>
     <button id="teachgo" class="primary">Teach it</button>
+    <p class="wide note" id="recnote"></p>
     <div class="wide" id="teachout" role="status"></div>
     <canvas class="wide" id="curve" width="800" height="150" hidden></canvas>
     <table class="wide" id="heads" hidden></table>
@@ -74,7 +75,9 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     <label title="A little reward for having prey ahead, nearer and straighter (it can't be farmed: going round in circles earns nothing)">Hints <input id="pshape" type="number" min="0" max="2" step="0.1" value="0.3"></label>
     <label id="plessonsl" hidden title="While it practises, it also keeps copying your lessons from the Fly hunt a little">Copy my lessons too <input id="plessons" type="checkbox"></label>
     <label id="ppicksl" hidden title="While it practises, what you liked in your picks (the brains page) counts a little too: never more than a fly or two a minute">Follow my picks <input id="ppicks" type="checkbox"></label>
+    <label title="When it has practised a level for a while and stopped getting better there, it grows 32 more neurons in each thinking layer (up to 192). It hunts just as before, then practice puts the new ones to use">Grow when it's stuck <input id="pgrow" type="checkbox" checked></label>
     <button id="pgo" disabled>Practise the brain</button>
+    <button id="growgo" disabled title="32 more neurons in each thinking layer, now (up to 192). It hunts just as before until it practises">Grow it now</button>
     <div class="wide" id="practiceout" role="status"></div>
     <canvas class="wide" id="pcurve" width="800" height="180" hidden></canvas>
     <div class="wide" id="hackwatch" role="status"></div>

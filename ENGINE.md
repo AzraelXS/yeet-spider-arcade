@@ -185,7 +185,8 @@ exactly the game a person does:
 - **bots.js** `YS.BotPilot(driver, match, {level})`: the scripted hunter (snap round to movement, look, stalk,
   hold still and fix it, leap, snip the line), seeing only through its senses and acting only through the verbs.
   `YS.ClimbBot(match)` makes a whole robot friend (spider, driver, pilot, a random outfit and a name). In the game:
-  the Robot button (B) brings one, then a second; once more sends them home. `?bots=2` brings two at the start and
+  the Robot button (B) brings one, then a second (two at most); Home (H, shown while one is along) sends the nearest
+  home (a recording notes it as `['H', i]`, and replays it). `?bots=2` brings two at the start and
   `?botlevel=easy` makes them slower and blurrier-eyed.
 - **Playing together** a robot is a spider of its own in the room: the page asks (`{t: 'bot+', name, look}`), the
   server makes it a peer named `🤖 <name>` (so a robot always shows as one, and nobody can pass for one) and the
@@ -218,7 +219,12 @@ exactly the game a person does:
   For practice the numbers are the middles of bell curves (their widths, `meta.std`, are learned) and the yes/no
   ones are coins: `YS.Hunter.sample(out, logStd, rnd)` rolls an action, `logp` says how likely a roll was.
   `YS.Hunter.curve.add(meta, steps, skill, how)` / `.points(meta)`: a brain's curve (`meta.curve`, flat whole
-  numbers: thousands of decisions, level × 100, how: copied, practised, lessons, picks; at most 60 points).
+  numbers: thousands of decisions, level × 100, how: copied, practised, lessons, picks, grew; at most 60 points).
+  **Growing**: `YS.Brain.widen(net, l, k, seed)` (engine/brain.js, Net2Net's wider net) adds k neurons to hidden
+  layer l, each a copy of one there (its incoming weights and bias, plus a 0.1% whisper of noise), the copies and
+  the original sharing its outgoing weights in random shares that add up to one, so the brain does what it did.
+  `YS.Hunter.grow(net, by = 32)` widens every thinking layer up to `YS.HUNTER.WIDEST` (192: a kept brain must fit
+  the server's 512 KB) and counts it in `meta.grew`; `YS.Hunter.canGrow(net)`.
 - **recorder.js** `YS.ClimbRecorder` / `YS.ClimbReplay`: recording a person's hunt to teach the robots. Opt-in: a
   grown-up ticks "Teach the robot spiders" on the player's account box (the `ys-climb-record` setting), and only
   where server.py allows it (on at home, off with `--public` unless `--recordings on`). The page's match is then
@@ -226,7 +232,8 @@ exactly the game a person does:
   (`data/recordings/<player id>/<take>.jsonl`, at most 50 MB a player), with the senses and a tenth-of-a-second
   action ten times a second. `YS.ClimbReplay(parts).run()` plays a take back exactly. Hunting with someone else
   ends a take (their spiders can't be replayed); scripted robots on the page are fine, but a brain's robot or taking
-  the wheel ends it (`end: 'brain'` / `'wheel'`). **Lessons** (`YS.ClimbLessons(match, robotDriver, {send})`, the
+  the wheel ends it (`end: 'brain'` / `'wheel'`). While a take is on, the Fly hunt shows a red dot under the status
+  ("Recording for the robot gym"), and says why when it stops (`rec.why`). **Lessons** (`YS.ClimbLessons(match, robotDriver, {send})`, the
   same opt-in): a brain's robot keeps a take of its own (`bot: 1`, samples only): its senses and actions ten times
   a second, with two more numbers on each action, who steered (`[WHO]`: 1 its brain, 2 the player at the wheel)
   and whether a treat landed (`[TREAT]`). **Picks** (the brains page, same opt-in): a take of two clips' samples
@@ -261,7 +268,10 @@ exactly the game a person does:
   `{player, name, brain}`, `forget`; `data/brains/<player id>/`, at most 20, numbers and a few fixed words only),
   downloaded, or opened from a file. "Use in the Fly hunt" (the `ys-climb-brain` setting) gives it to the Fly
   hunt's robots from the next visit (a recording of the hunt ends when one comes, and its lessons begin);
-  `?brain=off` turns it off for a visit. Kept brains may carry `curve`, `rounds`, `picks`. **Snapshots**: as a
+  `?brain=off` turns it off for a visit. Kept brains may carry `curve`, `rounds`, `picks`, `grew`. **Growing**:
+  "Grow it now", or practice by itself ("Grow when it's stuck", on): after 40 lessons at a level with no gain of
+  10% there (and 40 since it last grew), `YS.Hunter.grow`, a snapshot and a curve point (`how: 'grew'`), and the
+  learner starts again from the grown brain (keeping the scripted robot's examples). **Snapshots**: as a
   brain learns, the gym keeps up to 24 of it (`YS.Brain.squeeze`: a byte a number, each layer scaled by its
   largest; its random start, after each round of copying, every 10 practice lessons, after lessons), sends them
   after keeping it (`POST /api/brains/ckpt {player, name, i, ckpt}`; keeping a brain again clears its old ones) and
@@ -271,7 +281,9 @@ exactly the game a person does:
   its own rolls (as in practice), played by the env a frame at a time and drawn with scene.js; "Watch again"
   replays them exactly. Each pick is sent like a lesson (only with recordings on). "Look inside": the brain view of
   the brain, thinking about one moment (a practice hunt's start), with a scrubber over its snapshots and "Watch it
-  learn", a time-lapse that blends each snapshot into the next.
+  learn", a time-lapse that blends each snapshot into the next. Across a growing, the smaller snapshot is padded
+  with silent neurons, so the new ones fade in (`net.born` / `net.bornF`: the brain view rings them green); the
+  card's curve marks each growing with a green +.
 
 **Checking a change to the fly hunt** (`tools/`): `python3 tools/harness.py compare A.html B.html` makes
 `.harness/compare.html`, which plays one scripted session (keys, mouse, a fake game controller, seeded randomness

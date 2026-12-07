@@ -3978,6 +3978,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
 //   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
+//   YS.Brain.widen(net, l, k, seed)                 k more neurons in hidden layer l (1-based), doing what it did
 // forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
 (function (YS) {
   const B = {};
@@ -4104,6 +4105,35 @@ gl_FragColor=vec4(col,uAlpha);}`;
     for (const l of net.layers) for (const P of [l.W, l.b]) { const m = c.scales[k++] / 127; for (let i = 0; i < P.length; i++) { const b = s.charCodeAt(o++); P[i] = (b > 127 ? b - 256 : b) * m; } }
     return net;
   };
+  // growing (Net2Net's wider net): k new neurons in hidden layer l (net.sizes[l]), each a copy of one already there
+  // (its incoming weights and bias, with a whisper of noise so they can tell themselves apart as they learn). A
+  // neuron and its copies share what it said to the next layer, in random shares that add up to all of it, so the
+  // brain still does just what it did. They're added at the end of the layer; returns which neuron each copies.
+  B.widen = (net, l, k, seed = 1) => {
+    if (!(l >= 1 && l < net.sizes.length - 1) || !(k > 0)) throw new Error('only a hidden layer can grow');
+    const r = rng(seed), A = net.layers[l - 1], N = net.layers[l], n = A.n, nin = A.nin, m = n + k;
+    const from = Array.from({ length: k }, (_, j) => j < n ? Math.floor(r() * n) : j % n);
+    // into the layer: the copies' rows
+    const W = new Float32Array(m * nin), b = new Float32Array(m);
+    W.set(A.W); b.set(A.b);
+    from.forEach((s, j) => {
+      const o = (n + j) * nin; let rms = 0;
+      for (let q = 0; q < nin; q++) rms += A.W[s * nin + q] ** 2;
+      rms = Math.sqrt(rms / nin) * 1e-3;
+      for (let q = 0; q < nin; q++) W[o + q] = A.W[s * nin + q] + (r() * 2 - 1) * rms;
+      b[n + j] = A.b[s];
+    });
+    // out of it: each neuron's share of what it said
+    const share = new Float32Array(m), group = new Map();
+    for (let i = 0; i < m; i++) { const s = i < n ? i : from[i - n]; share[i] = 0.5 + r(); (group.get(s) || group.set(s, []).get(s)).push(i); }
+    for (const ids of group.values()) { const t = ids.reduce((a, i) => a + share[i], 0); for (const i of ids) share[i] /= t; }
+    const W2 = new Float32Array(N.n * m);
+    for (let o = 0; o < N.n; o++) for (let i = 0; i < m; i++) W2[o * m + i] = N.W[o * n + (i < n ? i : from[i - n])] * share[i];
+    net.layers[l - 1] = { nin, n: m, W, b };
+    net.layers[l] = { nin: m, n: N.n, W: W2, b: N.b };
+    net.sizes[l] = m;
+    return from;
+  };
   YS.Brain = B;
 })(globalThis.YS = globalThis.YS || {});
 
@@ -4126,7 +4156,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
-  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], MEMORY, get INPUTS() { return S() + MEMORY.length; },
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
     // the bell curves' starting widths: walking can wobble a bit, the aim (and the pitch a leap goes at) much less
     STD: [0.15, 0.15, 0.08, 0.05] };
   const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
@@ -4140,6 +4170,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
       net.meta = { kind: 'hunter', act: ACT.join(' '), senses: S(), memory: 'short' };
       return net;
     },
+    // growing (engine/brain.js widen): `by` more neurons in each thinking layer, up to HUNTER.WIDEST (a kept brain must
+    // fit the server's 512 KB). It hunts just as before; practice then puts the new ones to use. False if it can't
+    grow(net, by = H.GROW, seed = 1) {
+      const hid = net.sizes.slice(1, -1), k = Math.min(by, H.WIDEST - Math.max(...hid));
+      if (k <= 0) return false;
+      for (let l = 1; l < net.sizes.length - 1; l++) YS.Brain.widen(net, l, k, seed * 31 + l);
+      net.meta = { ...net.meta, grew: (net.meta.grew || 0) + 1 };
+      return true;
+    },
+    canGrow: net => Math.max(...net.sizes.slice(1, -1)) < H.WIDEST,
     // the bell curves' starting widths (log), for a brain that hasn't practised yet
     std: () => H.STD.map(Math.log),
     // a brain this build can run: a hunter, made for these senses and controls
@@ -4236,15 +4276,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 
   // a brain's curve (meta.curve, flat, whole numbers for the server): for each point, thousands of decisions practised
-  // by then, its level (YS.ClimbEnv.skill) × 100, and how it learned: HOW[i]. At most CURVE points: past that, every
-  // other older one goes (the newest stays)
-  const HOW = ['copied', 'practised', 'lessons', 'picks'], CURVE = 60;
+  // by then, its level (YS.ClimbEnv.skill) × 100, and how it learned: HOW[i] ('grew': it got new neurons there). At
+  // most CURVE points: past that, every other older one goes (the newest stays, and so do the growings)
+  const HOW = ['copied', 'practised', 'lessons', 'picks', 'grew'], CURVE = 60;
   YS.Hunter.curve = {
     HOW,
     add(meta, steps, skill, how) {
       let c = (meta.curve || []).slice();
       c.push(Math.round((steps || 0) / 1000), Math.round(skill * 100), Math.max(0, HOW.indexOf(how)));
-      if (c.length / 3 > CURVE) { const keep = []; const n = c.length / 3; for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1) keep.push(c[3 * i], c[3 * i + 1], c[3 * i + 2]); c = keep; }
+      if (c.length / 3 > CURVE) { const keep = []; const n = c.length / 3; for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1 || c[3 * i + 2] === 4) keep.push(c[3 * i], c[3 * i + 1], c[3 * i + 2]); c = keep; }
       meta.curve = c;
       return meta;
     },
@@ -4285,7 +4325,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // A take is one visit to the fly hunt while hunting alone (with the page's robots, if any). Someone else joining ends
 // it: the others' spiders can't be replayed. It is sent in parts every few seconds, and when the page goes away.
 //   const rec = YS.ClimbRecorder(match, driver, { seed, send(part, last) })   (before the pilot is made: it wraps the verbs)
-//   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot)
+//   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot) / ('H', i) (robot i home)
 //   rec.stop(reason)
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
 // Lessons (phase 5, also opt-in, the same switch): a robot friend with a learned brain, ten times a second, from its
@@ -4368,7 +4408,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       opt.send(part, last);
     }
     R.flush = () => flush(true);
-    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; R.why = reason; };
     return R;
   };
   YS.ClimbRecorder.ACT = ACT;
@@ -4414,7 +4454,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       opt.send(part, last);
     }
     R.flush = () => flush(true);
-    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; R.why = reason; };
     return R;
   };
   YS.ClimbLessons.WHO = WHO; YS.ClimbLessons.TREAT = TREAT;
@@ -4457,6 +4497,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (robots.length >= 2) { for (const r of robots.splice(0)) { r.d.sp.clearWebs(); match.remove(r.d); crew.removeBot(r); } }
         else { const d = YS.ClimbBot(match, { level: a, rnd }); const r = { d, name: d.name, look: d.outfit }; robots.push(r); crew.addBot(r); }
       }
+      else if (k === 'H') { const r = robots.splice(a, 1)[0]; if (r) { r.d.sp.clearWebs(); match.remove(r.d); crew.removeBot(r); } } // one went home
     };
     me.pilot = { poll() { pollEv.forEach(apply); }, axes: () => axes };
     return {
@@ -4639,6 +4680,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   V.draw(keep, { pick, out }) keep: forward()'s layer values (keep[0] the inputs), or null for the bare wiring;
 //                              pick: {layer, i}; out(i, value) -> text shown by each output's label
 //   V.hit(x, y) -> {layer, i} or null   (CSS pixels on the canvas)
+// A brain caught growing (the brains page's time-lapse: net.born, each layer's size before, and net.bornF, how far in)
+// shows its new neurons fading in, each with a green ring.
 (function (YS) {
   const LINES = 2000, WARM = '255,138,61', COOL = '89,190,255', BUCKETS = 6;
   YS.BrainView = function (canvas, opt) {
@@ -4720,6 +4763,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
           g.fillStyle = m < 0.03 ? 'rgba(120,135,150,.35)' : `rgba(${a > 0 ? '255,170,90' : '110,200,255'},${0.3 + 0.7 * m})`;
           g.beginPath(); g.arc(p.x, y, r[l] * (0.8 + 0.5 * m), 0, 2 * Math.PI); g.fill();
         }));
+        if (net.born) { // new neurons: a green ring, fading in
+          g.lineWidth = 1.5; g.strokeStyle = `rgba(125,255,107,${0.25 + 0.75 * (net.bornF ?? 1)})`;
+          pos.forEach((p, l) => { for (let i = net.born[l]; i < p.ys.length; i++) { g.beginPath(); g.arc(p.x, p.ys[i], r[l] + 2.5, 0, 2 * Math.PI); g.stroke(); } });
+        }
         if (pick && pos[pick.layer]) { const p = pos[pick.layer]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.ys[pick.i], r[pick.layer] + 4, 0, 2 * Math.PI); g.stroke(); }
         // labels: the input groups on the left, each output on the right
         g.font = '11px system-ui'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(163,179,197,.9)'; g.textAlign = 'right';
@@ -4790,8 +4837,12 @@ function chart(canvas, pts) {
   g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#a3b3c5'; g.fillText('level, as it learned →', 26, H - 3);
   g.strokeStyle = '#59ffeb'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
   pts.forEach((p, i) => { i ? g.lineTo(x(i), y(p.skill)) : g.moveTo(x(i), y(p.skill)); }); g.stroke();
-  const COL = { copied: '#a3b3c5', practised: '#59ffeb', lessons: '#ff761a', picks: '#ffd84a' };
-  pts.forEach((p, i) => { if (p.how === 'practised') return; g.fillStyle = COL[p.how]; g.beginPath(); g.arc(x(i), y(p.skill), 4, 0, 2 * Math.PI); g.fill(); });
+  const COL = { copied: '#a3b3c5', practised: '#59ffeb', lessons: '#ff761a', picks: '#ffd84a', grew: '#7dff6b' };
+  pts.forEach((p, i) => {
+    if (p.how === 'practised') return;
+    if (p.how === 'grew') { g.strokeStyle = COL.grew; g.lineWidth = 2; g.beginPath(); g.moveTo(x(i), y(p.skill) - 9); g.lineTo(x(i), y(p.skill) + 9); g.moveTo(x(i) - 9, y(p.skill)); g.lineTo(x(i) + 9, y(p.skill)); g.stroke(); return; } // a sprout: it grew here
+    g.fillStyle = COL[p.how]; g.beginPath(); g.arc(x(i), y(p.skill), 4, 0, 2 * Math.PI); g.fill();
+  });
 }
 const HOW_LEARNED = m => m.from === 'practice' ? 'practising in the robot gym' : m.from === 'lessons' ? 'your lessons in the Fly hunt' : m.from === 'mine' ? 'copying your hunts' : m.from === 'both' ? 'copying you and the scripted robot' : 'copying the scripted robot';
 async function show() {
@@ -4822,7 +4873,7 @@ async function show() {
       ...(m.lessons ? [['Your lessons', mins(m.lessons / 10)]] : []),
       ...(m.picks ? [['Your picks', `followed ${plural(m.picks, 'pick')}`]] : []),
       ...(h ? [['With you', `${plural(h.flies, 'fly')} caught in ${mins(h.secs)}` + (h.treats ? `, ${plural(h.treats, 'treat')}` : '') + (h.drove ? `, ${mins(h.drove)} driven by you` : '')]] : []),
-      ['Brain size', `${neurons.length} layer${neurons.length === 1 ? '' : 's'} of ${neurons.every(x => x === neurons[0]) ? neurons[0] : neurons.join(' and ')} neurons, ${links.toLocaleString()} connections`],
+      ['Brain size', `${neurons.length} layer${neurons.length === 1 ? '' : 's'} of ${neurons.every(x => x === neurons[0]) ? neurons[0] : neurons.join(' and ')} neurons, ${links.toLocaleString()} connections` + (m.grew ? ` (it grew ${m.grew === 1 ? 'once' : m.grew === 2 ? 'twice' : m.grew + ' times'})` : '')],
     ];
     const dl = el.querySelector('dl');
     for (const [k, v] of facts) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
@@ -4947,7 +4998,7 @@ YS.loop(dt => {
 // ---- look inside: the brain view (brainview.js) of a brain, and of its snapshots as it learned (the robot gym keeps
 // them): a scrubber, and a time-lapse that blends one snapshot into the next, from random static to pathways. It is
 // shown thinking about one moment: the start of a practice hunt, with a still fly about ----
-const labels = YS.BrainView.hunterLabels(), inside = YS.BrainView($('insidecv'), labels), HOWS = { copied: 'copying', practised: 'practising', lessons: 'your lessons', picks: 'practising with your picks' };
+const labels = YS.BrainView.hunterLabels(), inside = YS.BrainView($('insidecv'), labels), HOWS = { copied: 'copying', practised: 'practising', lessons: 'your lessons', picks: 'practising with your picks', grew: 'growing new neurons' };
 let look = null; // {b, nets: [{net, steps, skill, how}], x: the moment's inputs, at, playing, pick}
 function moment(net) {
   const e = YS.ClimbEnv(), obs = e.reset(3, 0);
@@ -4970,12 +5021,20 @@ async function openInside(b) {
   $('insidenote').textContent = nets.length < 2 ? 'No snapshots of it learning yet: they come from the robot gym (teach or practise it, then keep it).' : `${nets.length - 1} snapshots of it learning. Slide, or press Watch it learn.`;
   $('inside').hidden = false;
 }
-// the brain at a point along its snapshots (between two: a blend of both)
+// the brain at a point along its snapshots (between two: a blend of both). Across a growing, the smaller one is the
+// bigger one with its new neurons silent: they fade in, marked as new (net.born: where each layer's new ones start)
 function blended(at) {
   const i = Math.floor(at), f = at - i, A = look.nets[i], B = look.nets[Math.min(i + 1, look.nets.length - 1)];
-  if (f < 1e-3 || A === B || A.net.sizes.join() !== B.net.sizes.join()) return A.net;
-  const net = YS.Brain.create({ sizes: A.net.sizes });
-  net.layers.forEach((L, l) => { for (const k of ['W', 'b']) { const P = L[k], a = A.net.layers[l][k], b = B.net.layers[l][k]; for (let q = 0; q < P.length; q++) P[q] = a[q] + (b[q] - a[q]) * f; } });
+  if (f < 1e-3 || A === B || A.net.sizes.length !== B.net.sizes.length) return A.net;
+  const same = A.net.sizes.join() === B.net.sizes.join(), net = YS.Brain.create({ sizes: B.net.sizes });
+  net.layers.forEach((L, l) => {
+    const a = A.net.layers[l], b = B.net.layers[l];
+    for (let j = 0; j < L.n; j++) {
+      L.b[j] = (j < a.n ? a.b[j] : 0) * (1 - f) + b.b[j] * f;
+      for (let k = 0; k < L.nin; k++) L.W[j * L.nin + k] = (j < a.n && k < a.nin ? a.W[j * a.nin + k] : 0) * (1 - f) + b.W[j * L.nin + k] * f;
+    }
+  });
+  if (!same) { net.born = A.net.sizes.slice(); net.bornF = f; }
   return net;
 }
 const big = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : n >= 1e3 ? `${Math.round(n / 1e3)} thousand` : String(n);
@@ -4994,7 +5053,11 @@ function insideTick(dt) {
   }
   if ((insideT -= dt) > 0) return;
   insideT = 1 / 15;
-  if (look.shown !== look.at) { look.shown = look.at; look.net = blended(look.at); inside.set(look.net); YS.ui.text('when', whenText(Math.round(look.at))); }
+  if (look.shown !== look.at) {
+    look.shown = look.at; look.net = blended(look.at); inside.set(look.net);
+    const k = Math.round(look.at), grew = look.nets[k].how === 'grew' || look.net.born;
+    YS.ui.text('when', whenText(k) + (grew ? ` \u00b7 ${look.net.sizes.slice(1, -1).join(' \u00d7 ')} neurons` : ''));
+  }
   const keep = []; YS.Brain.forward(look.net, look.x.length === look.net.sizes[0] ? look.x : new Float32Array(look.net.sizes[0]), keep);
   inside.draw(keep, { pick: look.pick, out: YS.BrainView.hunterOut });
 }

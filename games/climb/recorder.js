@@ -8,7 +8,7 @@
 // A take is one visit to the fly hunt while hunting alone (with the page's robots, if any). Someone else joining ends
 // it: the others' spiders can't be replayed. It is sent in parts every few seconds, and when the page goes away.
 //   const rec = YS.ClimbRecorder(match, driver, { seed, send(part, last) })   (before the pilot is made: it wraps the verbs)
-//   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot)
+//   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot) / ('H', i) (robot i home)
 //   rec.stop(reason)
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
 // Lessons (phase 5, also opt-in, the same switch): a robot friend with a learned brain, ten times a second, from its
@@ -91,7 +91,7 @@
       opt.send(part, last);
     }
     R.flush = () => flush(true);
-    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; R.why = reason; };
     return R;
   };
   YS.ClimbRecorder.ACT = ACT;
@@ -137,7 +137,7 @@
       opt.send(part, last);
     }
     R.flush = () => flush(true);
-    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; R.why = reason; };
     return R;
   };
   YS.ClimbLessons.WHO = WHO; YS.ClimbLessons.TREAT = TREAT;
@@ -180,6 +180,7 @@
         if (robots.length >= 2) { for (const r of robots.splice(0)) { r.d.sp.clearWebs(); match.remove(r.d); crew.removeBot(r); } }
         else { const d = YS.ClimbBot(match, { level: a, rnd }); const r = { d, name: d.name, look: d.outfit }; robots.push(r); crew.addBot(r); }
       }
+      else if (k === 'H') { const r = robots.splice(a, 1)[0]; if (r) { r.d.sp.clearWebs(); match.remove(r.d); crew.removeBot(r); } } // one went home
     };
     me.pilot = { poll() { pollEv.forEach(apply); }, axes: () => axes };
     return {

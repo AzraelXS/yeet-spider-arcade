@@ -2142,7 +2142,7 @@ if (ST.server) {
       $('precdel').hidden = !j.takes;
     } catch (e) { /* the note without the numbers */ }
   }
-  $('precon').onchange = () => { ST.set('ys-climb-record', $('precon').checked ? 'on' : 'off'); ST.flush(); note($('precon').checked ? 'Recording on: it starts with the next Fly hunt.' : 'Recording off.'); };
+  $('precon').onchange = () => { ST.set('ys-climb-record', $('precon').checked ? 'on' : 'off'); ST.flush(); note($('precon').checked ? 'Recording on: hunt in the Fly hunt on your own (a red dot shows it\u2019s recording), then teach a brain in the robot gym with \u201cCopy my recorded hunts\u201d.' : 'Recording off.'); };
   $('precdel').onclick = () => {
     if (!confirm(`Delete all of ${me.name}’s Fly hunt recordings? They can’t be brought back.`)) return;
     post('/api/recordings/forget', {}).then(() => { note('Recordings deleted.'); recShow(); }, e => note(e.message));

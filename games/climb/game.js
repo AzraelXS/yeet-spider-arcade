@@ -55,7 +55,7 @@ const reset = () => {
   if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice();
 };
 const pilot = me.pilot = YS.HumanPilot(me, {
-  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(), brain: () => brainOpen(),
+  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), home: () => home(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(), brain: () => brainOpen(),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
 });
 const { pad, keys, rumble, locked, coarse } = pilot, ups = me.ups;
@@ -80,12 +80,8 @@ const flip = me.flip;
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
 function robot() {
+  if (robots.length >= 2) { YS.ui.toast('Two robots is the most. Home sends one home.', 1600); return; }
   if (rec) rec.event('B', botLevel);
-  if (robots.length >= 2) {
-    if (drivenBot) handBack();
-    for (const b of robots.splice(0)) { logBrain(b); b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home'); }
-    YS.ui.toast('The robots went home', 1200); return;
-  }
   if (robotBrain && rec && rec.on) rec.stop('brain');
   const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd, brain: robotBrain });
   const tag = document.createElement('div'); tag.className = 'tag robot'; tag.hidden = true;
@@ -96,6 +92,15 @@ function robot() {
   if (robotBrain && lessons) b.les = YS.ClimbLessons(match, d, { send: YS.ClimbRecorder.sender() });
   robots.push(b); crew.addBot(b);
   YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
+}
+// Home (H, the Home button; shown while a robot is along): the nearest robot goes home (given back first if driven)
+function home() {
+  const b = nearestRobot(); if (!b) return;
+  if (rec) rec.event('H', robots.indexOf(b));
+  if (drivenBot === b) handBack();
+  robots.splice(robots.indexOf(b), 1);
+  logBrain(b); b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home');
+  YS.ui.toast(`\u{1F44B} ${b.name} went home`, 1300);
 }
 // name tags over this page's robots (like together.js's for the others)
 function labelRobots() {
@@ -288,6 +293,9 @@ if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).th
 }).catch(() => {}).then(startBots);
 else startBots();
 
+// the recording badge: on while this hunt is being recorded for the robot gym, and why it stopped
+let recWas = false;
+const recWhy = { brain: 'Recording stopped: a robot with a brain came (it keeps its own lessons instead)', wheel: 'Recording stopped: you took a robot\u2019s wheel', crew: 'Recording stopped: someone came to play' };
 function hud() {
   const D = driven, sp = D.sp, hang = sp.hanging(), li = sp.line, u = sp.up[1]; // the spider being driven
   YS.ui.text('status', (drivenBot ? `\u{1F3AE} ${drivenBot.name}: ` : '') + (hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
@@ -297,6 +305,10 @@ function hud() {
   YS.ui.text('flies', String(me.caught));
   const w = $('wheel'); w.hidden = !robots.length; w.firstChild.textContent = drivenBot ? 'Give back' : 'Drive'; w.setAttribute('aria-pressed', String(!!drivenBot));
   $('treat').hidden = !robots.length || !!drivenBot;
+  $('home').hidden = !robots.length;
+  const recOn = !!(rec && rec.on); $('recdot').hidden = !recOn;
+  if (recWas && !recOn) { const t = recWhy[rec.why] || 'Recording stopped'; setTimeout(() => YS.ui.toast(t, 2600), 1700); } // (after the toast for what stopped it)
+  recWas = recOn;
   $('brainbtn').hidden = !robots.some(b => b.bp);
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
@@ -428,6 +440,6 @@ YS.loop(dt => {
   brainTick(dt);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel and Treat tosses it a treat. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, home, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }

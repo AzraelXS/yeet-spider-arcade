@@ -8,6 +8,8 @@
 //   V.draw(keep, { pick, out }) keep: forward()'s layer values (keep[0] the inputs), or null for the bare wiring;
 //                              pick: {layer, i}; out(i, value) -> text shown by each output's label
 //   V.hit(x, y) -> {layer, i} or null   (CSS pixels on the canvas)
+// A brain caught growing (the brains page's time-lapse: net.born, each layer's size before, and net.bornF, how far in)
+// shows its new neurons fading in, each with a green ring.
 (function (YS) {
   const LINES = 2000, WARM = '255,138,61', COOL = '89,190,255', BUCKETS = 6;
   YS.BrainView = function (canvas, opt) {
@@ -89,6 +91,10 @@
           g.fillStyle = m < 0.03 ? 'rgba(120,135,150,.35)' : `rgba(${a > 0 ? '255,170,90' : '110,200,255'},${0.3 + 0.7 * m})`;
           g.beginPath(); g.arc(p.x, y, r[l] * (0.8 + 0.5 * m), 0, 2 * Math.PI); g.fill();
         }));
+        if (net.born) { // new neurons: a green ring, fading in
+          g.lineWidth = 1.5; g.strokeStyle = `rgba(125,255,107,${0.25 + 0.75 * (net.bornF ?? 1)})`;
+          pos.forEach((p, l) => { for (let i = net.born[l]; i < p.ys.length; i++) { g.beginPath(); g.arc(p.x, p.ys[i], r[l] + 2.5, 0, 2 * Math.PI); g.stroke(); } });
+        }
         if (pick && pos[pick.layer]) { const p = pos[pick.layer]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.ys[pick.i], r[pick.layer] + 4, 0, 2 * Math.PI); g.stroke(); }
         // labels: the input groups on the left, each output on the right
         g.font = '11px system-ui'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(163,179,197,.9)'; g.textAlign = 'right';

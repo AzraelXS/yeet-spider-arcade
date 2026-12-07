@@ -430,7 +430,7 @@ class Brains:
 
     META = {'kind': str, 'act': str, 'senses': int, 'examples': int, 'epochs': int, 'from': str, 'saved': int,
             'memory': str, 'level': int, 'steps': int, 'std': list, 'lessons': int, 'rounds': int, 'picks': int,
-            'curve': 'curve'}
+            'curve': 'curve', 'grew': int}
     CURVE_MAX = 240  # numbers in a brain's curve: how its level went as it learned (the brains page's chart)
 
     def __init__(self, path):

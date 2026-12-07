@@ -254,10 +254,11 @@
   // the learner: one PPO update on everything the rollouts brought back. It keeps both brains and their Adam state
   let L = null;
   function learn(m) {
-    if (m.policy || !L) {
-      const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value);
+    if (m.policy || !L) { // (a brain sent again: coached, or grown. The scripted robot's examples stay)
+      const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), bc0 = L && L.bc;
       L = { pol, val, logStd: Float64Array.from(pol.meta.std || YS.Hunter.std()), sm: new Float64Array(H.CONT), sv: new Float64Array(H.CONT), st: 0,
         tp: YS.Brain.trainer(pol, { lr: m.lr, clip: 1 }), tv: YS.Brain.trainer(val, { lr: m.lrV || 1e-3, clip: 5 }) };
+      if (bc0) L.bc = bc0;
     }
     const { pol, val, logStd } = L, C = H.CONT, eps = m.clip || 0.2;
     const parts = m.data, n = parts.reduce((a, d) => a + d.n, 0);

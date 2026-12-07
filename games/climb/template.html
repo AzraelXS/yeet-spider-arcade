@@ -39,16 +39,18 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 #freed{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:13px;color:var(--dim);background:var(--panel);padding:6px 12px;border-radius:9px;pointer-events:none}
 
 #ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
+#recdot{font-size:13px;font-weight:700;color:#ffb3a8;margin-top:2px}#recdot::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:#ff5a4a;margin-right:6px;vertical-align:1px;animation:recblink 2s infinite}
+@keyframes recblink{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){#recdot::before{animation:none}}
 #ys-wardrobe:hover{background:rgba(255,255,255,.14)}#ys-wardrobe:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="3D kitchen a robot spider can climb all over, hunting robot flies"></canvas>
 <div class="top">
-  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="crew"></div></div>
+  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="recdot" hidden title="This hunt is being recorded so the robot gym can learn from it (the grown-up’s switch in the Wardrobe)">Recording for the robot gym</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back) and T tosses it a treat. V shows what a spider's eyes see, and N shows a learned robot's brain thinking. M mutes. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back), T tosses it a treat and H sends it home. V shows what a spider's eyes see, and N shows a learned robot's brain thinking. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
 <div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
@@ -66,7 +68,8 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <button id="glue">Web<kbd>E</kbd></button>
   <button id="cut">Snip<kbd>X</kbd></button>
   <button id="reset">Reset<kbd>R</kbd></button>
-  <button id="robot" title="Bring a robot spider to hunt with you (twice for two; a third time sends them home)">Robot<kbd>B</kbd></button>
+  <button id="robot" title="Bring a robot spider to hunt with you (twice for two)">Robot<kbd>B</kbd></button>
+  <button id="home" hidden title="Send the nearest robot spider home">Home<kbd>H</kbd></button>
   <button id="wheel" hidden aria-pressed="false" title="Take the wheel of your robot friend and show it how to hunt (again to give it back)">Drive<kbd>G</kbd></button>
   <button id="treat" hidden title="Toss your robot friend a glow-jelly treat: Good spider!">Treat<kbd>T</kbd></button>
   <button id="brainbtn" hidden aria-pressed="false" title="Look inside your robot's brain as it thinks (the game goes slow while it's open)">Brain<kbd>N</kbd></button>

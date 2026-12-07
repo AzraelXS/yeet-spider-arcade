@@ -5,6 +5,7 @@
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
 //   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
+//   YS.Brain.widen(net, l, k, seed)                 k more neurons in hidden layer l (1-based), doing what it did
 // forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
 (function (YS) {
   const B = {};
@@ -130,6 +131,35 @@
     let o = 0, k = 0;
     for (const l of net.layers) for (const P of [l.W, l.b]) { const m = c.scales[k++] / 127; for (let i = 0; i < P.length; i++) { const b = s.charCodeAt(o++); P[i] = (b > 127 ? b - 256 : b) * m; } }
     return net;
+  };
+  // growing (Net2Net's wider net): k new neurons in hidden layer l (net.sizes[l]), each a copy of one already there
+  // (its incoming weights and bias, with a whisper of noise so they can tell themselves apart as they learn). A
+  // neuron and its copies share what it said to the next layer, in random shares that add up to all of it, so the
+  // brain still does just what it did. They're added at the end of the layer; returns which neuron each copies.
+  B.widen = (net, l, k, seed = 1) => {
+    if (!(l >= 1 && l < net.sizes.length - 1) || !(k > 0)) throw new Error('only a hidden layer can grow');
+    const r = rng(seed), A = net.layers[l - 1], N = net.layers[l], n = A.n, nin = A.nin, m = n + k;
+    const from = Array.from({ length: k }, (_, j) => j < n ? Math.floor(r() * n) : j % n);
+    // into the layer: the copies' rows
+    const W = new Float32Array(m * nin), b = new Float32Array(m);
+    W.set(A.W); b.set(A.b);
+    from.forEach((s, j) => {
+      const o = (n + j) * nin; let rms = 0;
+      for (let q = 0; q < nin; q++) rms += A.W[s * nin + q] ** 2;
+      rms = Math.sqrt(rms / nin) * 1e-3;
+      for (let q = 0; q < nin; q++) W[o + q] = A.W[s * nin + q] + (r() * 2 - 1) * rms;
+      b[n + j] = A.b[s];
+    });
+    // out of it: each neuron's share of what it said
+    const share = new Float32Array(m), group = new Map();
+    for (let i = 0; i < m; i++) { const s = i < n ? i : from[i - n]; share[i] = 0.5 + r(); (group.get(s) || group.set(s, []).get(s)).push(i); }
+    for (const ids of group.values()) { const t = ids.reduce((a, i) => a + share[i], 0); for (const i of ids) share[i] /= t; }
+    const W2 = new Float32Array(N.n * m);
+    for (let o = 0; o < N.n; o++) for (let i = 0; i < m; i++) W2[o * m + i] = N.W[o * n + (i < n ? i : from[i - n])] * share[i];
+    net.layers[l - 1] = { nin, n: m, W, b };
+    net.layers[l] = { nin: m, n: N.n, W: W2, b: N.b };
+    net.sizes[l] = m;
+    return from;
   };
   YS.Brain = B;
 })(globalThis.YS = globalThis.YS || {});
