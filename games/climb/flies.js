@@ -22,7 +22,8 @@
   // or a lamp: they land on what is in the land box, and buzz about in the air box. One with on() only draws them while
   // it says so; weight (1 if not given) is how strongly, next to the others
   // near: {busy(p): no landing here (a fan that is turning), knock(p): a velocity, when something moving hits a fly at p}
-  // near.pace: how fast they fly (1; less to practise on). A fly with .calm never notices a spider (practice again)
+  // near.pace: how fast they fly (1; less to practise on). A fly with .calm never notices a spider, one with .wary
+  // (0..1) notices it only that much nearer (practice again: env.js)
   YS.Flies = function (sdf, rnd = Math.random, lures = [], near = {}) {
     const list = [], pace = near.pace || 1, CRUISE = F.CRUISE * pace, FLEE = F.FLEE * pace;
     const inBox = b => b.min.map((lo, a) => lo + rnd() * (b.max[a] - lo));
@@ -76,7 +77,7 @@
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
-        for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        for (const s of spiders) { const w = reachOf(s) * (fl.wary ?? 1) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0 && !fl.calm) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }

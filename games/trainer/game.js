@@ -2,9 +2,11 @@
 // goes. The workers start from the page's own text (the /*WORKER*/ block build.py fills), so the page stays one file.
 // Here a brain (engine/brain.js, games/climb/hunter.js) learns to hunt by copying: the scripted robot, or the
 // player's own recorded hunts (recorder.js). It is then tried on the same seeded hunts as the scripted robot, kept
-// on the home server (server.py /api/brains), and can be given to the Fly hunt's robots.
+// on the home server (server.py /api/brains), and can be given to the Fly hunt's robots. Then it practises (RL:
+// PPO, below): it hunts in every worker, rolling its actions, and a learner worker nudges it toward what caught flies,
+// moving up the practice levels as it gets good at each.
 {
-const $ = id => document.getElementById(id), ENV = YS.ENV, H = YS.HUNTER, N_IN = YS.SENSES.size, N_OUT = H.ACT.length;
+const $ = id => document.getElementById(id), ENV = YS.ENV, H = YS.HUNTER, N_IN = H.INPUTS, N_SENSES = YS.SENSES.size, N_OUT = H.ACT.length;
 let brain = null; // the brain being taught or tried (YS.Brain.save form), and its name once kept
 const withBrain = m => m.policy === 'brain' ? { ...m, brain } : m;
 const blob = URL.createObjectURL(new Blob([$('worker').textContent], { type: 'text/javascript' }));
@@ -70,7 +72,8 @@ $('check').onclick = async () => {
 };
 // a seeded evaluation: whole hunts from seeds 1..n at a level, shared out between workers. Same seeds, same hunts:
 // the way to compare one brain with another. -> {level, policy, hunts: [...], flies a minute, ...}
-function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28, workers = +$('workers').value || 4 } = {}) {
+// sample: the brain rolls its actions (as in practice) instead of always taking the likeliest
+function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28, workers = +$('workers').value || 4, sample = false } = {}) {
   const seeds = Array.from({ length: hunts }, (_, i) => i + 1), out = [];
   return new Promise((ok, no) => {
     const ws = [];
@@ -88,14 +91,14 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
           gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), each: out });
       };
       w.onerror = e => { ws.forEach(x => x.terminate()); no(e.message); };
-      w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy }));
+      w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy, sample }));
     }
   });
 }
 
 // ---- teaching a brain by copying ----
 const workerCount = () => Math.max(1, Math.min(32, +$('workers').value || 1));
-const LEVELS = [0, 1, 0, 1, 2, 3, 4, 5]; // the scripted robot is at its best on the easy ones: more of those
+const LEVELS = [0, 1, 2, 3, 0, 2, 3, 4, 5, 6, 7]; // the scripted robot is at its best on the easy ones: more of those
 // the scripted robot hunting, in every worker at once: -> [{obs, tgt, n}], one per worker (each covers every level)
 function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
   const W = workerCount(), each = Math.ceil(total / W);
@@ -103,7 +106,7 @@ function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
     const w = new Worker(blob);
     w.onmessage = ({ data: m }) => { if (m.t === 'gathered') { w.terminate(); ok(m); } };
     w.onerror = e => { w.terminate(); no(e.message); };
-    w.postMessage({ ...how, decisions: each, levels: LEVELS, seeds: Array.from({ length: 8 }, (_, k) => 100000 + salt * 10000 + i * 100 + k) });
+    w.postMessage({ ...how, decisions: each, levels: how.levels || LEVELS, seeds: Array.from({ length: 8 }, (_, k) => 100000 + salt * 10000 + i * 100 + k) });
   })));
 }
 // the player's own recorded hunts (recorder.js): what the spider sensed, then what the player did over the next tenth
@@ -112,10 +115,11 @@ async function gatherMine() {
   const out = [];
   for (const { take } of list.takes) {
     const text = await fetch('/api/recordings/take?id=' + take).then(r => r.text());
-    const parts = text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_IN).sort((a, b) => a.part - b.part);
+    const parts = text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_SENSES).sort((a, b) => a.part - b.part);
     const senses = parts.flatMap(p => YS.ClimbReplay.senses(p)), acts = parts.flatMap(p => p.samples.acts);
     const n = Math.max(0, senses.length - 1), obs = new Float32Array(n * N_IN), tgt = new Float32Array(n * N_OUT);
-    for (let i = 0; i < n; i++) { obs.set(senses[i], i * N_IN); tgt.set(YS.Hunter.target(acts[i + 1]), i * N_OUT); }
+    const mind = YS.Hunter.mind(); // the memory as the brain would have had it: what the player did, a tenth ago
+    for (let i = 0; i < n; i++) { obs.set(mind.see(senses[i]), i * N_IN); tgt.set(YS.Hunter.target(acts[i + 1]), i * N_OUT); mind.did(acts[i + 1]); }
     if (n) out.push({ obs, tgt, n });
   }
   return out;
@@ -207,8 +211,129 @@ async function teach(opt = {}) {
 $('teachgo').onclick = () => teach().catch(() => {});
 function brainReady() {
   const o = $('policy').querySelector('option[value=brain]'); o.disabled = !brain; o.textContent = brain ? 'The brain' + (brainName ? ` (${brainName})` : '') : 'The brain (teach one first)';
-  $('trygo').disabled = $('bsave').disabled = $('bdown').disabled = !brain;
+  $('trygo').disabled = $('suitego').disabled = $('bsave').disabled = $('bdown').disabled = !brain;
+  $('pgo').disabled = !(brain && brain.meta && brain.meta.memory) && !practising;
+  $('pgo').title = brain && !(brain.meta && brain.meta.memory) ? 'This brain has no memory (it was taught before practice came in): teach a new one' : '';
 }
+
+// ---- practice (RL): PPO with a curriculum ----
+// Each lesson: every worker plays its hunts on (rolling each action from the brain's odds) for `steps` decisions,
+// mostly at the curriculum's level and now and then a lower one; then the learner nudges the brain toward the actions
+// that did better than expected (and away from the others), but never far in one go (PPO's clip), and a second
+// brain learns what each moment is worth (to tell better from worse). For the first lessons it also keeps copying
+// the scripted robot a little. When it catches enough flies a minute at a level, it moves up.
+const VALUE = [64, 64];
+let practising = null;
+const ask = (w, m, tr) => new Promise((ok, no) => { w.onmessage = ({ data }) => ok(data); w.onerror = e => no(e.message); w.postMessage(m, tr || []); });
+function drawPractice(hist) {
+  const c = $('pcurve'), g = c.getContext('2d'), W = c.width, Hh = c.height; c.hidden = false;
+  g.clearRect(0, 0, W, Hh);
+  const max = Math.max(2, ...hist.flatMap(h => Object.values(h.perMin))) * 1.1, n = Math.max(2, hist.length);
+  const x = i => 40 + (W - 60) * i / (n - 1), y = v => Hh - 20 - (Hh - 35) * v / max;
+  const COLS = ['#59ffeb', '#ff761a', '#ffd84a', '#c38bff', '#7dff6b', '#ff5fa2'];
+  g.font = '12px system-ui'; g.fillStyle = '#a3b3c5'; g.fillText('flies a minute, each level', 4, 14); g.fillText('lesson ' + hist.length, W - 80, Hh - 4);
+  for (let L = 0; L < ENV.LEVELS.length; L++) {
+    const pts = hist.map((h, i) => [i, h.perMin[L]]).filter(p => p[1] !== undefined); if (!pts.length) continue;
+    g.strokeStyle = g.fillStyle = COLS[L]; g.lineWidth = 2; g.beginPath();
+    pts.forEach(([i, v], k) => { k ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); }); g.stroke();
+    g.fillText('level ' + L, 200 + 70 * L, 14);
+  }
+  for (const [i, h] of hist.entries()) if (h.up) { g.strokeStyle = '#ffffff55'; g.beginPath(); g.moveTo(x(i), 20); g.lineTo(x(i), Hh - 20); g.stroke(); }
+}
+async function practise(opt = {}) {
+  if (practising) { practising.stop = true; return; }
+  if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Teach a brain first (one with a memory).');
+  const W = workerCount(), envs = opt.envs || Math.max(1, +$('penvs').value || 8), steps = opt.steps || Math.max(16, +$('psteps').value || 128);
+  const iters = opt.iters || Math.max(1, +$('piters').value || 200), shape = opt.shape ?? +$('pshape').value;
+  const P = practising = { stop: false, level: opt.level ?? +$('plevel').value, hist: [], steps: brain.meta.steps || 0, policy: brain };
+  $('pgo').textContent = 'Stop practising'; $('pgo').disabled = false;
+  const rollers = Array.from({ length: W }, () => new Worker(blob)), learner = new Worker(blob);
+  const out = t => say('practiceout', t);
+  try {
+    out('Watching the scripted robot hunt, to keep copying it a little at first…');
+    let bcSet = joinSets([await gatherScripted(opt.bc || 20000)]), bcFrom = 0, levelFrom = 0, coachedAt = -1, reload = false;
+    let policy = brain, value = YS.Brain.save(YS.Brain.create({ sizes: [N_IN, ...VALUE, 1], seed: 7 }));
+    const lastHunts = {}; // the last hunts at each level, to see when to move up
+    const t$ = $('its'); t$.hidden = false;
+    t$.innerHTML = '<tr><th>lesson</th><th>level</th><th>flies a minute</th><th>ran out</th><th>hints a minute</th><th>falls · flings · flips a minute</th><th>moved (KL)</th><th>clipped</th><th>widths</th><th>sure-ness</th></tr>';
+    const t0 = performance.now();
+    for (let it = 1; it <= iters && !P.stop; it++) {
+      const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
+      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape })));
+      const hunts = rolls.flatMap(r => r.hunts), n = rolls.reduce((a, r) => a + r.n, 0);
+      P.steps += warm ? 0 : n;
+      for (const h of hunts) (lastHunts[h.level] = lastHunts[h.level] || []).push(h);
+      for (const k in lastHunts) lastHunts[k] = lastHunts[k].slice(-40);
+      const rate = hs => { const s = hs.reduce((a, h) => a + h.secs, 0); return s ? hs.reduce((a, h) => a + h.caught, 0) / s * 60 : 0; };
+      const perMin = {}; for (const k in lastHunts) perMin[k] = +rate(lastHunts[k]).toFixed(2);
+      const bcWeight = Math.max(0, 1 - (it - bcFrom) / (opt.bcLessons || 30)) * 0.5;
+      const fresh = it === 1 || reload; reload = false;
+      const L = await ask(learner, { t: 'learn', policy: fresh ? policy : undefined, value: fresh ? value : undefined, data: rolls, bc: bcSet || undefined, bcWeight, warm, clip: 0.2, epochs: 4, batch: 512, lr: opt.lr || 3e-4, lrV: 1e-3, ent: 0.003, maxKl: 0.03, seed: it },
+        rolls.flatMap(r => [r.X.buffer, r.raw.buffer, r.logp.buffer, r.adv.buffer, r.ret.buffer]));
+      bcSet = null; // the learner keeps it
+      policy = L.policy; value = L.value;
+      policy.meta = { ...policy.meta, from: 'practice', level: P.level, steps: P.steps };
+      P.policy = brain = policy; brainName = null; brainReady();
+      // the hack watch: what it is getting for things that aren't catching flies
+      const mins = hunts.reduce((a, h) => a + h.secs, 0) / 60 || 1, sum = k => hunts.reduce((a, h) => a + h[k], 0);
+      const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
+      const row = { it, level: P.level, perMin, here: perMin[P.level], starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, falls: sum('falls') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
+      // up a level, when it is good enough at this one (and has played enough hunts there to tell)
+      const need = ENV.CURRICULUM[P.level];
+      if (need !== undefined && (lastHunts[P.level] || []).length >= 20 && perMin[P.level] >= need) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; }
+      // stuck (a level it has been at for a while, hardly catching anything there): trying alone, it can't find a
+      // skill nothing it does now comes near. So the scripted robot coaches it, as when it was taught: it hunts (mostly
+      // at this level, some at the ones before, so it keeps those), the robot says what it would have done, it
+      // learns that for a couple of rounds, and practice carries on from there (copying the coaching a little at first)
+      // (opt.coach: tried, and so far it hasn't helped: see docs/ai-player-plan.md, phase 4)
+      else if (opt.coach && it - levelFrom >= (opt.stuck || 30) && it - coachedAt >= (opt.stuck || 30) && (perMin[P.level] || 0) < (need || 1) / 3) {
+        coachedAt = it; row.coached = true;
+        out(`Lesson ${it}: stuck at level ${P.level}. The robot coaches it there…`);
+        const levels = [P.level, P.level, P.level, ...Array.from({ length: P.level }, (_, k) => k)];
+        const set = joinSets([await gatherScripted(opt.coachN || 30000, { t: 'coach', brain: policy, levels }, it)]);
+        bcSet = joinSets([await gatherScripted(opt.coachN || 30000, { t: 'coach', brain: policy, levels }, it + 7)]);
+        const std = policy.meta.std, r = await trainIn(set, { epochs: 2, init: policy, seed: it, lr: 5e-4, from: 'practice', batch: 64 });
+        policy = r.brain; policy.meta = { ...policy.meta, std, from: 'practice' };
+        bcFrom = it; reload = true;
+      }
+      P.hist.push(row);
+      drawPractice(P.hist);
+      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}</td><td>${row.level}${row.up ? ' → ' + P.level : ''}</td><td>${row.here ?? '–'}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
+      t$.scrollTop = t$.scrollHeight;
+      const warnings = [];
+      if (row.flips > 1) warnings.push('it is flipping the switches a lot');
+      if (row.flings > 0.5) warnings.push('it is riding the fan a lot');
+      if (idleShaped > 0.2) warnings.push('it is earning hints without catching anything');
+      if (row.falls > 1) warnings.push('it is falling a lot');
+      $('hackwatch').className = 'wide' + (warnings.length ? ' bad' : ''); $('hackwatch').textContent = 'Hack watch: ' + (warnings.length ? warnings.join('; ') + '.' : 'nothing odd (falls, fan rides, switch flips and hints without catches all low).');
+      const secs = (performance.now() - t0) / 1000;
+      out(`Lesson ${it}: level ${P.level}, ${row.here ?? '–'} flies a minute there (its last 40 hunts). ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
+      if (opt.onLesson) opt.onLesson(row);
+    }
+    return P;
+  } finally {
+    rollers.forEach(w => w.terminate()); learner.terminate();
+    practising = null; $('pgo').textContent = 'Practise the brain'; brainReady();
+  }
+}
+$('pgo').onclick = () => practise().catch(e => say('practiceout', 'It stopped: ' + (e.message || e)));
+ENV.LEVELS.forEach((l, i) => $('plevel').append(new Option(`${i}: ${l.name}`, i)));
+
+// every level, the brain against the scripted robot, on the same seeds
+async function suite(hunts = Math.max(1, +$('hunts').value || 28)) {
+  const t = $('tried'); t.hidden = false; $('suitego').disabled = true;
+  t.innerHTML = '<tr><th>level</th><th>brain: flies a minute</th><th>scripted robot</th><th>brain ran out</th><th>scripted ran out</th><th>brain falls</th></tr>';
+  const rows = [];
+  try {
+    for (let L = 0; L < ENV.LEVELS.length; L++) {
+      const b = await bench({ level: L, policy: 'brain', hunts }), s = await bench({ level: L, policy: 'scripted', hunts });
+      rows.push({ level: L, brain: b, scripted: s });
+      t.insertAdjacentHTML('beforeend', `<tr><td>${L}: ${ENV.LEVELS[L].name}</td><td>${b.perMin}</td><td>${s.perMin}</td><td>${pc(b.starved)}</td><td>${pc(s.starved)}</td><td>${b.falls}</td></tr>`);
+    }
+  } finally { $('suitego').disabled = !brain; }
+  return rows;
+}
+$('suitego').onclick = () => suite().catch(e => say('bnote', 'A worker failed: ' + e));
 
 // ---- how it hunts, next to the others, on the same seeds ----
 async function tryIt(level = +$('level').value, hunts = Math.max(1, +$('hunts').value || 28)) {
@@ -266,5 +391,5 @@ $('bfile').onchange = async () => {
 if (server && globalThis.YS_SERVER && YS_SERVER.recordings) for (const v of ['mine', 'both']) $('from').querySelector(`option[value=${v}]`).disabled = false;
 listBrains().catch(() => {});
 
-YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, gatherScripted, gatherMine, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
+YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
 }

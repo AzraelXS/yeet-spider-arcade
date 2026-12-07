@@ -412,7 +412,8 @@ class Brains:
     """Robot brains taught in the robot gym (engine/brain.js): one JSON file each, per player, named by the hex of
     its name. Only the brain's shape, its numbers (base64) and a few plain facts about it get in."""
 
-    META = {'kind': str, 'act': str, 'senses': int, 'examples': int, 'epochs': int, 'from': str, 'saved': int}
+    META = {'kind': str, 'act': str, 'senses': int, 'examples': int, 'epochs': int, 'from': str, 'saved': int,
+            'memory': str, 'level': int, 'steps': int, 'std': list}
 
     def __init__(self, path):
         self.path = path
@@ -442,6 +443,9 @@ class Brains:
             if want is int and not (isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 53):
                 return None
             if want is str and not (isinstance(v, str) and re.match(r'^[a-z ]{0,120}$', v)):
+                return None
+            if want is list and not (isinstance(v, list) and len(v) <= 16 and all(
+                    isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and -20 <= x <= 20 for x in v)):
                 return None
         return {'v': 1, 'sizes': sizes, 'params': params, 'meta': meta}
 

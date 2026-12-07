@@ -10,6 +10,11 @@
 //                                                   have done (env.js coach): learning from these is DAgger
 //        {t: 'train', obs, tgt, n, test, epochs, lr, hidden, seed, batch, init?}   teach a brain to copy those
 //                                                   (init: a saved brain to carry on from)
+//   practice (RL: PPO, the brain trying things and keeping what brings flies):
+//        {t: 'rollout', policy, value, envs, steps, level, mix, seed, gamma, lam, shape}   play on (the same hunts
+//                                                   carry on from one rollout to the next), rolling each action
+//        {t: 'learn', policy?, value?, data: [rollouts], bc?: {obs, tgt, n}, bcWeight, clip, epochs, batch, lr,
+//                                                   ent}   one PPO update (the learner keeps its Adam state)
 //   policy: 'scripted' (bots.js) | 'steady' (it, under a brain's limits: env.js) | 'random' | 'brain' (brain: a saved brain, YS.Brain.save)
 //   out: {t: 'stats', decisions, simSecs, episodes, epSecs, caught, gold, falls, flings, flips, starved, leaps, wallMs}
 //        (the per-hunt counts, and epSecs, only from hunts that have finished)
@@ -17,8 +22,11 @@
 //        {t: 'hunt', seed, caught, gold, secs, starved, reward, falls, flings, flips, leaps}   one per bench seed
 //        {t: 'gathered', obs, tgt, n, caught, secs}   (Float32Arrays, handed over; caught, secs: the brain's, coached)
 //        {t: 'epoch', epoch, train, test, heads}   {t: 'brain', brain, heads}
+//        {t: 'rolled', n, X, raw, logp, adv, ret, hunts: [{level, caught, gold, secs, starved, falls, flings, flips,
+//                                                   leaps, reward, shaped}]}
+//        {t: 'learned', policy, value, kl, clipped, vloss, entropy, std, bc}
 (function () {
-  const ENV = YS.ENV, H = YS.HUNTER, N_IN = YS.SENSES.size, N_OUT = H.ACT.length;
+  const ENV = YS.ENV, H = YS.HUNTER, N_IN = H.INPUTS, N_OUT = H.ACT.length;
   // a random pilot that holds each choice a little while (pure noise would only jitter on the spot)
   function randomPolicy(seed) {
     const r = YS.seeded(seed ^ 0x5eed), a = { move: [0, 0], look: [0, 0], sneak: false, leap: false };
@@ -35,7 +43,13 @@
   function start(env, seed, level, m) {
     const obs = env.reset(seed, level);
     if (m.policy === 'scripted' || m.policy === 'steady') { YS.ClimbEnv.scripted(env, undefined, { steady: m.policy === 'steady' }); return { obs, act: () => null }; }
-    if (m.policy === 'brain') { const b = brainOf(m.brain), r = YS.seeded(seed ^ 0xb7a1); return { obs, act: o => YS.Hunter.decide(b, o, { sample: !!m.sample, rnd: r }) }; }
+    if (m.policy === 'brain') {
+      const b = brainOf(m.brain), r = YS.seeded(seed ^ 0xb7a1);
+      if (!m.sample) { const p = YS.Hunter.player(b); return { obs, act: o => p.act(o) }; }
+      // rolling its actions, as in practice (the memory keeps what it meant)
+      const mind = YS.Hunter.mind(), ls = b.meta.std || YS.Hunter.std();
+      return { obs, act: o => { const x = mind.see(o), out = YS.Brain.forward(b, x), s = YS.Hunter.sample(out, ls, r); mind.did(YS.Hunter.meant(out, s.raw)); return YS.Hunter.action(s.raw); } };
+    }
     const f = randomPolicy(seed); return { obs, act: () => f() };
   }
   const play = (e, p) => { const r = e.step(p.act(p.obs)); p.obs = r.obs; return r; };
@@ -102,9 +116,12 @@
     while (n < m.decisions) {
       const e = YS.ClimbEnv(), level = m.levels[k % m.levels.length], seed = m.seeds[k % m.seeds.length] + 1000 * Math.floor(k / m.seeds.length); k++;
       let o = e.reset(seed, level), r; YS.ClimbEnv.scripted(e, undefined, { steady: m.steady !== false });
+      const mind = YS.Hunter.mind();
       do {
+        obs.set(mind.see(o), n * N_IN);
         r = e.step(null);
-        obs.set(o, n * N_IN); tgt.set(YS.Hunter.target(r.info.act), n * N_OUT); n++;
+        tgt.set(YS.Hunter.target(r.info.act), n * N_OUT); n++;
+        mind.did(r.info.act); // what it was made to do (as the brain would know of its own)
         o = r.obs;
       } while (!r.done && n < m.decisions);
     }
@@ -115,10 +132,12 @@
     let n = 0, k = 0, caught = 0, secs = 0;
     while (n < m.decisions) {
       const e = YS.ClimbEnv(), level = m.levels[k % m.levels.length], seed = m.seeds[k % m.seeds.length] + 1000 * Math.floor(k / m.seeds.length); k++;
-      let o = e.reset(seed, level), r; const c = YS.ClimbEnv.coach(e);
+      let o = e.reset(seed, level), r; const c = YS.ClimbEnv.coach(e), mind = YS.Hunter.mind();
       do {
-        r = e.step(YS.Hunter.decide(b, o));
-        obs.set(o, n * N_IN); tgt.set(YS.Hunter.target(c.said()), n * N_OUT); n++;
+        const x = mind.see(o), a = YS.Hunter.decide(b, x);
+        obs.set(x, n * N_IN); mind.did(a);
+        r = e.step(a);
+        tgt.set(YS.Hunter.target(c.said()), n * N_OUT); n++;
         o = r.obs;
       } while (!r.done && n < m.decisions);
       caught += r.info.caught; secs += e.t;
@@ -175,6 +194,128 @@
     postMessage({ t: 'brain', brain: YS.Brain.save(b), heads: heads(b, obs, tgt, learnN, N) });
   }
 
+  // ---- practice (RL): PPO ----
+  // A little reward for having prey in front, nearer and more nearly straight ahead, given as the change in it
+  // (gamma * after - before): a potential, so going round in circles near a fly earns nothing overall
+  const SEEN = 0, YAW = 5, DIST = 7;
+  const potential = v => v[SEEN] > 0 && (v[1] > 0 || v[2] > 0) ? (1 - Math.min(1, v[DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[YAW]))) : 0;
+  let hunts = null; // the rollout worker's hunts, carried on between rollouts: {e, mind, x (inputs now), level, shaped, reward}
+  function rollout(m) {
+    const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), logStd = pol.meta.std || YS.Hunter.std();
+    const r = YS.seeded(m.seed), T = m.steps, K = m.envs, n = T * K, g = m.gamma, lam = m.lam, k = m.shape || 0;
+    const pick = () => m.level > 0 && r() < m.mix ? Math.floor(r() * m.level) : m.level;
+    const fresh = h => { h.level = pick(); h.x = h.mind.see(h.e.reset(Math.floor(r() * 2 ** 31), h.level)).slice(); h.reward = 0; h.shaped = 0; };
+    if (!hunts || hunts.length !== K) hunts = Array.from({ length: K }, () => { const h = { e: YS.ClimbEnv(), mind: YS.Hunter.mind() }; fresh(h); return h; });
+    // a hunt left over from before at a level now off the menu starts again
+    for (const h of hunts) if (h.level > m.level) { h.mind.reset(); fresh(h); }
+    const X = new Float32Array(n * N_IN), raw = new Float32Array(n * N_OUT), logp = new Float32Array(n), rew = new Float32Array(n), v = new Float32Array(n), stop = new Uint8Array(n), nextV = new Float32Array(n);
+    const out = [];
+    for (let t = 0; t < T; t++) for (let j = 0; j < K; j++) {
+      const h = hunts[j], i = j * T + t; // laid out hunt by hunt, so each one's steps are in order
+      X.set(h.x, i * N_IN);
+      const o = YS.Brain.forward(pol, h.x), s = YS.Hunter.sample(o, logStd, r), a = YS.Hunter.action(s.raw);
+      raw.set(s.raw, i * N_OUT); logp[i] = s.logp; v[i] = YS.Brain.forward(val, h.x)[0];
+      const phi = potential(h.x), st = h.e.step(a);
+      h.mind.did(YS.Hunter.meant(o, s.raw));
+      const xn = h.mind.see(st.obs).slice(), phiN = st.done ? 0 : potential(xn);
+      const shaped = k * (g * phiN - phi);
+      rew[i] = st.reward + shaped; h.reward += st.reward; h.shaped += shaped;
+      if (st.done) {
+        const f = st.info;
+        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3) });
+        // ran out of energy: the end. Out of time: not the spider's doing, so what it would have gone on to get counts
+        stop[i] = 1; nextV[i] = f.truncated ? YS.Brain.forward(val, xn)[0] : 0;
+        h.mind.reset(); fresh(h);
+      } else h.x = xn;
+    }
+    // what each hunt's last state is worth, to finish the sums with
+    const tail = hunts.map(h => YS.Brain.forward(val, h.x)[0]);
+    // GAE: how much better each action did than the brain expected, looking ahead with fading weight
+    const adv = new Float32Array(n), ret = new Float32Array(n);
+    for (let j = 0; j < K; j++) {
+      let A = 0;
+      for (let t = T - 1; t >= 0; t--) {
+        const i = j * T + t, vn = stop[i] ? nextV[i] : t === T - 1 ? tail[j] : v[i + 1];
+        const delta = rew[i] + g * vn - v[i];
+        A = delta + (stop[i] ? 0 : g * lam * A);
+        adv[i] = A; ret[i] = A + v[i];
+      }
+    }
+    postMessage({ t: 'rolled', n, X, raw, logp, adv, ret, hunts: out }, [X.buffer, raw.buffer, logp.buffer, adv.buffer, ret.buffer]);
+  }
+
+  // the learner: one PPO update on everything the rollouts brought back. It keeps both brains and their Adam state
+  let L = null;
+  function learn(m) {
+    if (m.policy || !L) {
+      const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value);
+      L = { pol, val, logStd: Float64Array.from(pol.meta.std || YS.Hunter.std()), sm: new Float64Array(H.CONT), sv: new Float64Array(H.CONT), st: 0,
+        tp: YS.Brain.trainer(pol, { lr: m.lr, clip: 1 }), tv: YS.Brain.trainer(val, { lr: m.lrV || 1e-3, clip: 5 }) };
+    }
+    const { pol, val, logStd } = L, C = H.CONT, eps = m.clip || 0.2;
+    const parts = m.data, n = parts.reduce((a, d) => a + d.n, 0);
+    const X = new Float32Array(n * N_IN), raw = new Float32Array(n * N_OUT), old = new Float32Array(n), adv = new Float32Array(n), ret = new Float32Array(n);
+    let o = 0; for (const d of parts) { X.set(d.X, o * N_IN); raw.set(d.raw, o * N_OUT); old.set(d.logp, o); adv.set(d.adv, o); ret.set(d.ret, o); o += d.n; }
+    // advantages as a share of their spread, so one update is the same size whatever the rewards
+    let mu = 0, sd = 0; for (const a of adv) mu += a; mu /= n; for (const a of adv) sd += (a - mu) ** 2; sd = Math.sqrt(sd / n) + 1e-8;
+    for (let i = 0; i < n; i++) adv[i] = (adv[i] - mu) / sd;
+    const r = YS.seeded(m.seed || 1), order = Uint32Array.from({ length: n }, (_, i) => i), B = m.batch || 512;
+    if (m.bc) L.bc = m.bc; // the scripted robot's examples come once, and stay
+    const bc = L.bc && m.bcWeight > 0 && !m.warm ? L.bc : null, bcLoss = bc && YS.Hunter.loss({}), bx = new Float32Array(N_IN), by = new Float32Array(N_OUT);
+    const x = new Float32Array(N_IN), gStd = new Float64Array(C);
+    let kl = 0, clipped = 0, vloss = 0, cnt = 0, bcL = 0, bcN = 0;
+    for (let ep = 0; ep < (m.epochs || 4); ep++) {
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
+      let epKl = 0, epN = 0;
+      for (let b0 = 0; b0 < n; b0 += B) {
+        const b1 = Math.min(n, b0 + B); gStd.fill(0);
+        for (let q = b0; q < b1; q++) {
+          const i = order[q]; x.set(X.subarray(i * N_IN, (i + 1) * N_IN));
+          const a = raw.subarray(i * N_OUT, (i + 1) * N_OUT), A = adv[i];
+          if (!m.warm) L.tp.add(x, out => {
+            const lp = YS.Hunter.logp(out, a, logStd), ratio = Math.exp(lp - old[i]);
+            epKl += old[i] - lp; epN++;
+            const cut = (A > 0 && ratio > 1 + eps) || (A < 0 && ratio < 1 - eps);
+            if (cut) clipped++;
+            const w = cut ? 0 : -A * ratio, d = new Float32Array(N_OUT); // dLoss/dlogp, then on through logp
+            for (let k = 0; k < C; k++) {
+              const s2 = Math.exp(2 * logStd[k]), e = a[k] - out[k];
+              d[k] = w * e / s2 + 0.05 * (out[k] - Math.max(-1.2, Math.min(1.2, out[k]))); // and keep the middles near -1..1
+              gStd[k] += w * (e * e / s2 - 1) - (m.ent || 0);
+            }
+            for (let k = C; k < N_OUT; k++) {
+              const p = 1 / (1 + Math.exp(-out[k]));
+              d[k] = w * (a[k] - p) + (m.ent || 0) * out[k] * p * (1 - p); // the coin's entropy, kept up a little
+            }
+            d.loss = 0; return d;
+          });
+          L.tv.add(x, out => { const e = out[0] - ret[i]; vloss += 0.5 * e * e; cnt++; const d = new Float32Array(1); d[0] = e; d.loss = 0; return d; });
+        }
+        // early on, also copy the scripted robot a little (so practice doesn't wipe out how it learned to move)
+        if (bc) for (let q = 0; q < Math.round((b1 - b0) / 4); q++) {
+          const i = Math.floor(r() * bc.n); bx.set(bc.obs.subarray(i * N_IN, (i + 1) * N_IN)); by.set(bc.tgt.subarray(i * N_OUT, (i + 1) * N_OUT));
+          bcL += L.tp.add(bx, out => { const d = bcLoss(out, by); for (let k = 0; k < N_OUT; k++) d[k] *= m.bcWeight * 4; return d; }) ; bcN++;
+        }
+        if (!m.warm) L.tp.step(); L.tv.step();
+        // the bell curves' widths: Adam by hand, four numbers
+        if (!m.warm) L.st++;
+        if (!m.warm) for (let k = 0; k < C; k++) {
+          const gk = gStd[k] / (b1 - b0);
+          L.sm[k] = 0.9 * L.sm[k] + 0.1 * gk; L.sv[k] = 0.999 * L.sv[k] + 0.001 * gk * gk;
+          logStd[k] -= (m.lr || 3e-4) * (L.sm[k] / (1 - 0.9 ** L.st)) / (Math.sqrt(L.sv[k] / (1 - 0.999 ** L.st)) + 1e-8);
+          logStd[k] = Math.max(Math.log(0.03), Math.min(Math.log(1), logStd[k]));
+        }
+      }
+      kl = epN ? epKl / epN : 0;
+      if (kl > (m.maxKl || 0.03)) break; // it has moved far enough from the brain that played: stop here
+    }
+    // how sure it is: the coins' entropy, on what was played
+    let ent = 0; const ss = Math.min(n, 2000);
+    for (let q = 0; q < ss; q++) { x.set(X.subarray(q * N_IN, (q + 1) * N_IN)); const out = YS.Brain.forward(pol, x); for (let k = C; k < N_OUT; k++) { const p = 1 / (1 + Math.exp(-out[k])); ent -= p * Math.log(p + 1e-9) + (1 - p) * Math.log(1 - p + 1e-9); } }
+    pol.meta = { ...pol.meta, std: Array.from(logStd, v => +v.toFixed(4)) };
+    postMessage({ t: 'learned', policy: YS.Brain.save(pol), value: YS.Brain.save(val), kl: +kl.toFixed(4), clipped: +(clipped / Math.max(1, cnt)).toFixed(3), vloss: +(vloss / Math.max(1, cnt)).toFixed(3), entropy: +(ent / ss).toFixed(3), std: Array.from(logStd, v => +Math.exp(v).toFixed(3)), bc: bcN ? +(bcL / bcN).toFixed(3) : null });
+  }
+
   onmessage = ({ data: m }) => {
     if (m.t === 'bench') bench(m);
     else if (m.t === 'run') run(m);
@@ -182,6 +323,8 @@
     else if (m.t === 'check') check(m);
     else if (m.t === 'gather') gather(m);
     else if (m.t === 'coach') coach(m);
+    else if (m.t === 'rollout') rollout(m);
+    else if (m.t === 'learn') learn(m);
     else if (m.t === 'train') train(m);
   };
 })();

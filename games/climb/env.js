@@ -24,12 +24,16 @@
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
+      { name: 'flies that notice late', flies: 3, near: [15, 45], wary: 0.4 }, // even rushing in works
+      { name: 'flies that notice sooner', flies: 3, near: [15, 45], wary: 0.7 }, // walking works, running doesn't
       { name: 'flies sitting about', flies: 3, near: [15, 45] },
       { name: 'slow flies', pace: 0.5 },
       { name: 'flies', light: false },
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
     ],
+    // practice (the robot gym) moves up a level when the last 40 hunts there average this many flies a minute
+    CURRICULUM: [6, 3, 3, 3, 1, 1, 1],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -38,14 +42,14 @@
     const meals = []; // flies caught this decision (true: a golden one)
 
     // a fly sitting still on the counter (or wherever the spider is), some way off in front-ish: practice levels
-    function perch(fl, calm) {
+    function perch(fl, calm, wary) {
       const d = env.d, sp = d.sp, M = env.match, r = env.rnd, [lo, hi] = lv.near;
       for (let i = 0; i < 30; i++) {
         const a = (r() - 0.5) * 2.4, dist = lo + r() * (hi - lo), h = norm(add(mul(d.aim.h, Math.cos(a)), mul(cross(d.aim.h, sp.up), Math.sin(a))));
         const s = M.sdf.onSurface(add(add(sp.p, mul(h, dist)), mul(sp.up, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L || dot(s.n, sp.up) < 0.7 || Math.abs(dot(sub(at, sp.p), sp.up)) > 3) continue;
-        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, gold: false });
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false });
         return true;
       }
       return false;
@@ -62,7 +66,7 @@
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
-      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm); });
+      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
       d.energy = 1; d.sinceAte = 0;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
       env.info = { caught: 0, gold: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
@@ -131,7 +135,7 @@
         d.energy = Math.min(1, d.energy + (gold ? E.GOLD_MEAL : E.MEAL));
       }
       // practice levels: an eaten fly comes back as another sitting one, near the spider
-      if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm) || park(fl);
+      if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;
       return { obs: env.observe(), reward, done, info };

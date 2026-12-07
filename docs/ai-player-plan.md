@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1, 2 and 3 built** (approved 2026-12-06 with the recommendations in section 4; phases 2 and 3 started 2026-12-07). Phases 4–6 not started.
+Status: **phases 1–4 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–4 started 2026-12-07). Phases 5 and 6 not started.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -73,6 +73,41 @@ On the easy levels, when the scripted robot starves it is usually stuck: on seed
 | 5 | brain, final | 0.02 | 1.52 | 100% | 6 | 0 |
 
 So the copied brain is far better than random and gets to 73% of the scripted robot when the fly sits still. With flies that can notice it (level 1 and up) it hardly catches anything. It is not scaring them off more than the robot does (12 flies spooked near each, on 4 seeds), and it spends more time near flies than the robot. It just doesn't land the catch. The likely reason is memory: the robot holds still for three looks to fix a fly's place, then pounces, and remembers where a fly went for 2 s. A brain that sees only this moment's senses can't count looks or remember. The next steps, for phase 4: give the brain a short memory (its last action, or a recurrent layer), then let it improve by reward (RL) from this copied start, up the practice levels.
+
+### Phase 4 as built
+- **A short memory** (`YS.HUNTER.MEMORY`, 22 numbers after the 117 senses; `meta.memory: 'short'`): what it meant to do last decision, what its front eyes last saw (and how long ago, up to 3 s), and how long it has been watching prey. Phase 3's main suspect was a brain with no memory, and with memory, copying alone does better: 7.31 flies a minute at level 0 (0 falls, 21% ran out of energy), up from 6.34. The memory keeps the *meant* action, not the rolled one. With the rolled one, any wobble got copied on into the next decision, because in the robot's examples one decision's action nearly always equals the last.
+- **PPO** in the gym ("Practise"). Each lesson, 7 workers × 8 spiders play 128 decisions each (7,168), rolling the brain's actions: bell curves with learned widths for walk and look, coins for the buttons. A learner worker then runs 4 epochs of clipped PPO (0.2), stopping early past KL 0.03. A value brain (139-64-64-1) learns alongside, with GAE (γ 0.99, λ 0.95). The first 2 lessons only warm up the value brain. For the first 30 lessons it also keeps copying the scripted robot a little: the plan's BC term, weight 0.5 fading to 0. About 10 s a lesson.
+- **Starting widths matter**: walking and looking are touchy. A width of 0.3 cut the copied brain's level-0 catch rate to a quarter, so they start at 0.15, 0.15, 0.08 and 0.05 (walk x, y, yaw, pitch) and are learned from there.
+- **Rewards**: env.js's (+1 fly, +3 gold, −0.5 long fall with no line, −0.001 a decision), plus "hints" for prey in the front eyes, nearer and more nearly ahead. The hints are potential-based (γΦ′ − Φ, 0.3 by default), so they can't be farmed; in practice they summed to slightly below 0 a minute.
+- **Curriculum**: it moves up a level when its last 40 hunts there average `YS.ENV.CURRICULUM[level]` flies a minute (6, 3, 3, 3, 1, 1, 1). A quarter of hunts are at a lower level, so it keeps those. **Two practice levels were added** (the env's levels are now 0–7), because the old step from level 0 to 1 was too big. A calm fly can just be walked into, but a fly that notices you can be caught only by sneaking in fast or leaping. Flies now have a `wary` share of their noticing distance (`flies.js`; undefined in the live game, so human play is still bit-identical, hash `cec846eb`):
+  - 1 *flies that notice late* (0.4): even rushing in works;
+  - 2 *flies that notice sooner* (0.7): walking works, running doesn't.
+- **Hack watch** (each lesson): falls, fan rides and switch flips a minute, and hints earned in hunts with no catch. It warns past 1 flip, 0.5 rides or 1 fall a minute, or 0.2 hints without catches. Nothing was gamed: falls ≈ 0, rides 0, hints without catches ≤ 0. Rolling its button coins does flip the switches a lot (about 7 a minute), but that's noise from the coin, not a hack: no reward comes from it, and deterministic play flipped 4 times in 28 hunts.
+- **Coaching when stuck** (`practise({coach: true})`; off by default): after N lessons at a level with almost no catches, the scripted robot coaches the brain there, as in phase 3. That's a short copying round, then practice goes on. **It didn't help**: at level 2 it stayed about 0.1–0.5 flies a minute, and coaching every 10 lessons wore down levels 0 and 1.
+- **Not done**: Net2Net growth (no plateau reached where a bigger brain was the limit) and a weekly league. The every-level test ("The brain against the scripted robot, at every level", `YS.gym.suite`) serves as the seeded eval suite.
+- Kept brains now carry `memory`, `std` (the widths), `level` and `steps` (decisions practised); the server checks each. Phase 3 brains with no memory still load and play.
+- `YS.gym.bench({..., sample: true})` plays the brain rolling its actions, as in practice.
+
+**Results**: "Practised L1", 1.16M decisions practised (32 sim-hours, about 25 minutes of practice) from a memory brain that copied the robot. 28 seeded hunts a row:
+
+| level | brain (deterministic) | brain (rolling, as in practice) | scripted robot |
+|---|---|---|---|
+| 0 one still fly | **12.35** (71% ran out) | **14.79** (54%) | 8.65 (46%) |
+| 1 flies that notice late | **10.55** (86%) | 6.46 (96%) | 7.99 (39%) |
+| 2 flies that notice sooner | 0.02 | 0 | 4.79 |
+| 3 flies sitting about (old 1) | 0.05 | 0 | 4.12 |
+| 4 slow flies | 0 | – | 0.05 |
+| 5 flies | 0 | – | 0.02 |
+| 7 the whole kitchen | 0 | – | 0.11 |
+
+- **Where it beats the robot**: on the first two levels it catches more flies a minute than the scripted robot, by walking or rushing straight in (0 leaps at level 0).
+- **Where it falls short**: its hunts are hit or miss. At level 0 it either catches about 100 flies in 5 minutes, or gets stuck early (deterministic play can repeat one thing forever) and runs out of energy.
+- **Level 2 is where it stops**: it needs to slow to under 6.3 cm/s (or sneak) for the last few centimetres, and it rushes in at 6–12 cm/s. Practice alone, the hints, and coaching haven't taught it that yet.
+- **Next to try**:
+  - a finer curriculum on speed;
+  - a reward for being near prey *slowly* (still from the senses);
+  - more lessons per level;
+  - and phase 5's people in the loop: someone sneaking up on flies is just what it needs to copy.
 
 ## 1. How the Fly hunt works today
 

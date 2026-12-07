@@ -173,7 +173,8 @@ exactly the game a person does:
   brain sees (the senses), `env.step(action)` holds an action for a tenth of a second (6 frames) and gives
   `{obs, reward, done, info}`. Actions are a person's controls (`move`, `look`, `sneak`, `leap` held, presses
   `glue`, `snip`, `light`, `fan`). An energy meter (robots only) drains and refills with catches; rewards and the
-  practice levels (one still fly ... the whole kitchen) are in `YS.ENV`. `YS.ClimbEnv.scripted(env, level,
+  practice levels (one still fly, flies that notice late or sooner (`wary`), ... the whole kitchen) and the
+  curriculum's bar for each are in `YS.ENV`. `YS.ClimbEnv.scripted(env, level,
   {steady})` lets the scripted robot play it, for baselines (steady: under a brain's limits, turning at most
   `LOOK` a decision and letting go of a leap only as a decision starts, so a brain can copy it).
   `YS.ClimbEnv.coach(env)` has it watch while something else plays and say what it would have done
@@ -181,11 +182,16 @@ exactly the game a person does:
   decision, whoever drove it.
 - **engine/brain.js** `YS.Brain`: a small neural network (tanh layers, a plain last layer) in plain JS, with Adam
   (`trainer(net).add(x, grad)` ... `step()`), and `save` / `load` as JSON (the numbers as float32 in base64).
-- **hunter.js** `YS.Hunter` / `YS.BrainPilot`: a brain as a fly hunter. 117 senses in, 10 outputs: walk x and y,
+- **hunter.js** `YS.Hunter` / `YS.BrainPilot`: a brain as a fly hunter. 117 senses in (plus, for brains made since
+  practice came in, `meta.memory: 'short'`, a 22-number memory, `YS.HUNTER.MEMORY`: what it meant to do last
+  decision, what its front eyes last saw and how long ago, and how long it has been watching prey; `YS.Hunter.mind()`
+  keeps it, `YS.Hunter.player(net)` plays with it), 10 outputs: walk x and y,
   look yaw and pitch (a share of `YS.HUNTER.LOOK`, the most a tenth of a second can turn), and a yes/no for sneak,
   leap held, web, snip, light and fan. `decide(net, senses)` gives an env action; `target(action or recorded act)`
   what it should have said; `loss` the error. `YS.BrainPilot(driver, match, net)` plays a spider with it in the
   live game, ten times a second, like the env. `YS.ClimbBot(match, {brain})` makes a robot friend that uses one.
+  For practice the numbers are the middles of bell curves (their widths, `meta.std`, are learned) and the yes/no
+  ones are coins: `YS.Hunter.sample(out, logStd, rnd)` rolls an action, `logp` says how likely a roll was.
 - **recorder.js** `YS.ClimbRecorder` / `YS.ClimbReplay`: recording a person's hunt to teach the robots. Opt-in: a
   grown-up ticks "Teach the robot spiders" on the player's account box (the `ys-climb-record` setting), and only
   where server.py allows it (on at home, off with `--public` unless `--recordings on`). The page's match is then
@@ -201,7 +207,15 @@ exactly the game a person does:
   worker teaches a brain to do what it did; the last part of each source is kept back to test on (loss curve, and
   for each control how well it copies). Then a few coached hunts (DAgger): the brain hunts, the robot says what it
   would have done in each place the brain got to, and the brain learns from that too; the one that hunted best
-  is kept. **How does it hunt?** benches the brain, the scripted robot and random buttons on the same seeds.
+  is kept. **Practise** (RL: PPO with a curriculum): every worker plays hunts on, rolling the brain's actions;
+  a learner worker nudges the brain toward what did better than expected (clipped, and stopped early if it moves
+  too far from the brain that played), and a second brain (`[139, 64, 64, 1]`, not kept) learns what each moment
+  is worth. Rewards are env.js's, plus small "hints" for having prey ahead, nearer and straighter, given as the
+  change in that (potential-based, so they can't be farmed). For the first 30 lessons it also keeps copying the
+  scripted robot a little. It moves up a level when its last 40 hunts there average `YS.ENV.CURRICULUM[level]`
+  flies a minute. A curve for each level, a row for each lesson, and a hack watch (falls, fan rides, switch flips,
+  hints earned without catches). **How does it hunt?** benches the brain, the scripted robot and random buttons on the same seeds, or (every level) the brain against the scripted
+  robot at each practice level.
   **Brains**: kept on the home server for the player logged in (`/api/brains`: list, `get?name=`, POST
   `{player, name, brain}`, `forget`; `data/brains/<player id>/`, at most 20, numbers and a few fixed words only),
   downloaded, or opened from a file. "Use in the Fly hunt" (the `ys-climb-brain` setting) gives it to the Fly

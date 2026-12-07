@@ -109,8 +109,7 @@ let robotBrain = null;
 const brainPick = !rec && YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
 const startBots = () => { for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
 if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
-  const m = j && j.meta || {};
-  if (m.kind === 'hunter' && m.senses === YS.SENSES.size && m.act === YS.HUNTER.ACT.join(' ')) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
+  if (j && YS.Hunter.fits(j)) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
 }).catch(() => {}).then(startBots);
 else startBots();
 

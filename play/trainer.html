@@ -58,6 +58,10 @@ input[type=number]{width:90px}
 #checked{font-variant-numeric:tabular-nums;color:var(--dim);margin:8px 0 0;white-space:pre-wrap}
 .ok{color:var(--glow)}.bad{color:#ff6b6b}
 .wide{flex-basis:100%}
+#practiceout,#hackwatch{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
+#hackwatch.bad{color:#ff6b6b}
+canvas#pcurve{height:180px}
+#its{max-height:260px;overflow:auto;display:block}
 #teachout,#bnote{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
 canvas.wide{width:100%;height:150px;background:var(--panel);border-radius:10px}
 table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
@@ -96,10 +100,24 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     <canvas class="wide" id="curve" width="800" height="150" hidden></canvas>
     <table class="wide" id="heads" hidden></table>
   </fieldset>
+  <fieldset id="practice">
+    <legend>Practise (it tries things, and keeps what catches flies)</legend>
+    <label>Start at level <select id="plevel"></select></label>
+    <label title="Decisions each worker plays between lessons">Steps <input id="psteps" type="number" min="16" max="2048" value="128"></label>
+    <label>Spiders each <input id="penvs" type="number" min="1" max="64" value="8"></label>
+    <label title="How many lessons, at most">Lessons <input id="piters" type="number" min="1" max="100000" value="200"></label>
+    <label title="A little reward for having prey ahead, nearer and straighter (it can't be farmed: going round in circles earns nothing)">Hints <input id="pshape" type="number" min="0" max="2" step="0.1" value="0.3"></label>
+    <button id="pgo" disabled>Practise the brain</button>
+    <div class="wide" id="practiceout" role="status"></div>
+    <canvas class="wide" id="pcurve" width="800" height="180" hidden></canvas>
+    <div class="wide" id="hackwatch" role="status"></div>
+    <table class="wide" id="its" hidden></table>
+  </fieldset>
   <fieldset id="tryit">
     <legend>How does it hunt?</legend>
     <label>Hunts each <input id="hunts" type="number" min="1" max="200" value="28"></label>
     <button id="trygo" disabled>Brain, scripted robot and random buttons, at the level above</button>
+    <button id="suitego" disabled>The brain against the scripted robot, at every level</button>
     <table class="wide" id="tried" hidden></table>
   </fieldset>
   <fieldset id="keep">
@@ -1537,7 +1555,8 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
   // or a lamp: they land on what is in the land box, and buzz about in the air box. One with on() only draws them while
   // it says so; weight (1 if not given) is how strongly, next to the others
   // near: {busy(p): no landing here (a fan that is turning), knock(p): a velocity, when something moving hits a fly at p}
-  // near.pace: how fast they fly (1; less to practise on). A fly with .calm never notices a spider (practice again)
+  // near.pace: how fast they fly (1; less to practise on). A fly with .calm never notices a spider, one with .wary
+  // (0..1) notices it only that much nearer (practice again: env.js)
   YS.Flies = function (sdf, rnd = Math.random, lures = [], near = {}) {
     const list = [], pace = near.pace || 1, CRUISE = F.CRUISE * pace, FLEE = F.FLEE * pace;
     const inBox = b => b.min.map((lo, a) => lo + rnd() * (b.max[a] - lo));
@@ -1591,7 +1610,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
-        for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        for (const s of spiders) { const w = reachOf(s) * (fl.wary ?? 1) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0 && !fl.calm) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
@@ -2475,12 +2494,16 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
+      { name: 'flies that notice late', flies: 3, near: [15, 45], wary: 0.4 }, // even rushing in works
+      { name: 'flies that notice sooner', flies: 3, near: [15, 45], wary: 0.7 }, // walking works, running doesn't
       { name: 'flies sitting about', flies: 3, near: [15, 45] },
       { name: 'slow flies', pace: 0.5 },
       { name: 'flies', light: false },
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
     ],
+    // practice (the robot gym) moves up a level when the last 40 hunts there average this many flies a minute
+    CURRICULUM: [6, 3, 3, 3, 1, 1, 1],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -2489,14 +2512,14 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     const meals = []; // flies caught this decision (true: a golden one)
 
     // a fly sitting still on the counter (or wherever the spider is), some way off in front-ish: practice levels
-    function perch(fl, calm) {
+    function perch(fl, calm, wary) {
       const d = env.d, sp = d.sp, M = env.match, r = env.rnd, [lo, hi] = lv.near;
       for (let i = 0; i < 30; i++) {
         const a = (r() - 0.5) * 2.4, dist = lo + r() * (hi - lo), h = norm(add(mul(d.aim.h, Math.cos(a)), mul(cross(d.aim.h, sp.up), Math.sin(a))));
         const s = M.sdf.onSurface(add(add(sp.p, mul(h, dist)), mul(sp.up, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L || dot(s.n, sp.up) < 0.7 || Math.abs(dot(sub(at, sp.p), sp.up)) > 3) continue;
-        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, gold: false });
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false });
         return true;
       }
       return false;
@@ -2513,7 +2536,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
-      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm); });
+      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
       d.energy = 1; d.sinceAte = 0;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
       env.info = { caught: 0, gold: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
@@ -2582,7 +2605,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
         d.energy = Math.min(1, d.energy + (gold ? E.GOLD_MEAL : E.MEAL));
       }
       // practice levels: an eaten fly comes back as another sitting one, near the spider
-      if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm) || park(fl);
+      if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;
       return { obs: env.observe(), reward, done, info };
@@ -2784,19 +2807,63 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
 //   YS.Hunter.target(action or recorded act) -> what the brain should have said (for learning by copying)
 //   YS.Hunter.loss(weights)(out, target) -> dLoss/dOut (with .loss)
 //   d.pilot = YS.BrainPilot(d, match, net)          plays a spider in the live game, as a person would
+//   const p = YS.Hunter.player(net); p.act(senses) -> action   (keeps the brain's short memory between decisions)
+// The brain's inputs: the senses, then (brains made since phase 4, meta.memory) a short memory, YS.HUNTER.MEMORY:
+// what it did last decision, what its front eyes last saw and how long ago, and how long it has been watching prey.
+// A spider has that much: a jumping spider remembers prey that went out of sight, and knows what its legs just did.
 // The brain's outputs: walk x, y and look yaw, pitch (as numbers; look as a share of the most a tenth of a second
 // can turn), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
+// Practising (RL, the robot gym): the numbers are the middle of a bell curve (its width, meta.std, is learned too),
+// the yes/no ones a coin with those odds: YS.Hunter.sample rolls an action and says how likely it was (logp).
 (function (YS) {
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
-  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128] };
+  const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
+  const S = () => YS.SENSES.size;
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], MEMORY, get INPUTS() { return S() + MEMORY.length; },
+    // the bell curves' starting widths: walking can wobble a bit, the aim (and the pitch a leap goes at) much less
+    STD: [0.15, 0.15, 0.08, 0.05] };
   const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
   const sig = x => 1 / (1 + Math.exp(-x));
+  const LOG2PI = Math.log(2 * Math.PI);
+  const gauss = r => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
 
   YS.Hunter = {
     create(seed = 1, hidden = H.HIDDEN) {
-      const net = YS.Brain.create({ sizes: [YS.SENSES.size, ...hidden, ACT.length], seed });
-      net.meta = { kind: 'hunter', act: ACT.join(' '), senses: YS.SENSES.size };
+      const net = YS.Brain.create({ sizes: [H.INPUTS, ...hidden, ACT.length], seed });
+      net.meta = { kind: 'hunter', act: ACT.join(' '), senses: S(), memory: 'short' };
       return net;
+    },
+    // the bell curves' starting widths (log), for a brain that hasn't practised yet
+    std: () => H.STD.map(Math.log),
+    // a brain this build can run: a hunter, made for these senses and controls
+    fits(j) { const m = j && j.meta || {}; return m.kind === 'hunter' && m.senses === S() && m.act === ACT.join(' ') && j.sizes[0] === S() + (m.memory === 'short' ? MEMORY.length : 0); },
+    // the short memory: mind.see(senses) -> the brain's inputs (the same array each time: copy it to keep it), and
+    // after deciding, mind.did(action or recorded act)
+    mind() {
+      const N = S(), x = new Float32Array(N + MEMORY.length), A = N, SAW = N + ACT.length, AGO = SAW + 10;
+      let ago = 1, watch = 0;
+      const m = {
+        reset() { x.fill(0); ago = 1; watch = 0; x[AGO] = 1; },
+        see(v) {
+          for (let i = 0; i < N; i++) x[i] = v[i];
+          ago = Math.min(1, ago + 1 / (3 * HZ)); // up to 3 s
+          if (v[0] > 0) { for (let i = 0; i < 10; i++) x[SAW + i] = v[i]; ago = 0; }
+          watch = v[0] > 0 && (v[1] > 0 || v[2] > 0) ? Math.min(1, watch + 1 / HZ) : 0; // seconds on prey, up to 1
+          x[AGO] = ago; x[AGO + 1] = watch;
+          return x;
+        },
+        did(a) { x.set(YS.Hunter.target(a), A); },
+      };
+      m.reset();
+      return m;
+    },
+    // a brain playing, decision after decision (with its memory, if it has one): act(senses) -> action
+    player(net, opt = {}) {
+      const mind = net.sizes[0] > S() ? YS.Hunter.mind() : null;
+      return {
+        reset() { if (mind) mind.reset(); },
+        act(v) { const x = mind ? mind.see(v) : v, a = YS.Hunter.decide(net, x, opt); if (mind) mind.did(a); return a; },
+      };
     },
     // an action (env.js's object) or a recorded act (recorder.js: [x, y, yaw, pitch, sneak, leap, glue, snip, light,
     // fan, ...]) as the outputs the brain should have given
@@ -2835,19 +2902,42 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       a.out = o;
       return a;
     },
+    // practising: roll an action from the brain's outputs. raw: what was rolled (the numbers before clamping, then
+    // 0/1), logp: how likely that roll was. logStd: the bell curves' widths (log), one for each number
+    sample(out, logStd, r) {
+      const raw = new Float32Array(ACT.length); let logp = 0;
+      for (let i = 0; i < CONT; i++) { const sd = Math.exp(logStd[i]), z = gauss(r); raw[i] = out[i] + sd * z; logp += -0.5 * z * z - logStd[i] - 0.5 * LOG2PI; }
+      for (let i = CONT; i < ACT.length; i++) { const p = sig(out[i]), y = r() < p ? 1 : 0; raw[i] = y; logp += Math.log((y ? p : 1 - p) + 1e-9); }
+      return { raw, logp };
+    },
+    logp(out, raw, logStd) {
+      let L = 0;
+      for (let i = 0; i < CONT; i++) { const z = (raw[i] - out[i]) / Math.exp(logStd[i]); L += -0.5 * z * z - logStd[i] - 0.5 * LOG2PI; }
+      for (let i = CONT; i < ACT.length; i++) { const p = sig(out[i]); L += Math.log((raw[i] ? p : 1 - p) + 1e-9); }
+      return L;
+    },
+    // what it meant to do (the middles of the bell curves, and the coins as they fell): what its memory keeps, so a
+    // wobble in practice isn't taken for a choice and copied on into the next decision
+    meant(out, raw) { const r = Float32Array.from(out); for (let i = CONT; i < ACT.length; i++) r[i] = raw[i]; return YS.Hunter.action(r); },
+    // a rolled action, as the env takes it
+    action(raw) {
+      const a = { move: [clamp1(raw[0]), clamp1(raw[1])], look: [clamp1(raw[2]) * LOOK, clamp1(raw[3]) * LOOK] };
+      ACT.slice(CONT).forEach((k, i) => { a[k] = raw[CONT + i] > 0.5; });
+      return a;
+    },
   };
 
   // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
   // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
   YS.BrainPilot = function (d, match, net, opt = {}) {
-    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null };
+    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
     P.poll = dt => {
       t += dt;
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
-      const a = P.action = YS.Hunter.decide(net, YS.SpiderSenses(match, d, {}).vec, opt);
+      const a = P.action = me.act(YS.SpiderSenses(match, d, {}).vec);
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
@@ -2870,6 +2960,11 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
 //                                                   have done (env.js coach): learning from these is DAgger
 //        {t: 'train', obs, tgt, n, test, epochs, lr, hidden, seed, batch, init?}   teach a brain to copy those
 //                                                   (init: a saved brain to carry on from)
+//   practice (RL: PPO, the brain trying things and keeping what brings flies):
+//        {t: 'rollout', policy, value, envs, steps, level, mix, seed, gamma, lam, shape}   play on (the same hunts
+//                                                   carry on from one rollout to the next), rolling each action
+//        {t: 'learn', policy?, value?, data: [rollouts], bc?: {obs, tgt, n}, bcWeight, clip, epochs, batch, lr,
+//                                                   ent}   one PPO update (the learner keeps its Adam state)
 //   policy: 'scripted' (bots.js) | 'steady' (it, under a brain's limits: env.js) | 'random' | 'brain' (brain: a saved brain, YS.Brain.save)
 //   out: {t: 'stats', decisions, simSecs, episodes, epSecs, caught, gold, falls, flings, flips, starved, leaps, wallMs}
 //        (the per-hunt counts, and epSecs, only from hunts that have finished)
@@ -2877,8 +2972,11 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
 //        {t: 'hunt', seed, caught, gold, secs, starved, reward, falls, flings, flips, leaps}   one per bench seed
 //        {t: 'gathered', obs, tgt, n, caught, secs}   (Float32Arrays, handed over; caught, secs: the brain's, coached)
 //        {t: 'epoch', epoch, train, test, heads}   {t: 'brain', brain, heads}
+//        {t: 'rolled', n, X, raw, logp, adv, ret, hunts: [{level, caught, gold, secs, starved, falls, flings, flips,
+//                                                   leaps, reward, shaped}]}
+//        {t: 'learned', policy, value, kl, clipped, vloss, entropy, std, bc}
 (function () {
-  const ENV = YS.ENV, H = YS.HUNTER, N_IN = YS.SENSES.size, N_OUT = H.ACT.length;
+  const ENV = YS.ENV, H = YS.HUNTER, N_IN = H.INPUTS, N_OUT = H.ACT.length;
   // a random pilot that holds each choice a little while (pure noise would only jitter on the spot)
   function randomPolicy(seed) {
     const r = YS.seeded(seed ^ 0x5eed), a = { move: [0, 0], look: [0, 0], sneak: false, leap: false };
@@ -2895,7 +2993,13 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
   function start(env, seed, level, m) {
     const obs = env.reset(seed, level);
     if (m.policy === 'scripted' || m.policy === 'steady') { YS.ClimbEnv.scripted(env, undefined, { steady: m.policy === 'steady' }); return { obs, act: () => null }; }
-    if (m.policy === 'brain') { const b = brainOf(m.brain), r = YS.seeded(seed ^ 0xb7a1); return { obs, act: o => YS.Hunter.decide(b, o, { sample: !!m.sample, rnd: r }) }; }
+    if (m.policy === 'brain') {
+      const b = brainOf(m.brain), r = YS.seeded(seed ^ 0xb7a1);
+      if (!m.sample) { const p = YS.Hunter.player(b); return { obs, act: o => p.act(o) }; }
+      // rolling its actions, as in practice (the memory keeps what it meant)
+      const mind = YS.Hunter.mind(), ls = b.meta.std || YS.Hunter.std();
+      return { obs, act: o => { const x = mind.see(o), out = YS.Brain.forward(b, x), s = YS.Hunter.sample(out, ls, r); mind.did(YS.Hunter.meant(out, s.raw)); return YS.Hunter.action(s.raw); } };
+    }
     const f = randomPolicy(seed); return { obs, act: () => f() };
   }
   const play = (e, p) => { const r = e.step(p.act(p.obs)); p.obs = r.obs; return r; };
@@ -2962,9 +3066,12 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     while (n < m.decisions) {
       const e = YS.ClimbEnv(), level = m.levels[k % m.levels.length], seed = m.seeds[k % m.seeds.length] + 1000 * Math.floor(k / m.seeds.length); k++;
       let o = e.reset(seed, level), r; YS.ClimbEnv.scripted(e, undefined, { steady: m.steady !== false });
+      const mind = YS.Hunter.mind();
       do {
+        obs.set(mind.see(o), n * N_IN);
         r = e.step(null);
-        obs.set(o, n * N_IN); tgt.set(YS.Hunter.target(r.info.act), n * N_OUT); n++;
+        tgt.set(YS.Hunter.target(r.info.act), n * N_OUT); n++;
+        mind.did(r.info.act); // what it was made to do (as the brain would know of its own)
         o = r.obs;
       } while (!r.done && n < m.decisions);
     }
@@ -2975,10 +3082,12 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     let n = 0, k = 0, caught = 0, secs = 0;
     while (n < m.decisions) {
       const e = YS.ClimbEnv(), level = m.levels[k % m.levels.length], seed = m.seeds[k % m.seeds.length] + 1000 * Math.floor(k / m.seeds.length); k++;
-      let o = e.reset(seed, level), r; const c = YS.ClimbEnv.coach(e);
+      let o = e.reset(seed, level), r; const c = YS.ClimbEnv.coach(e), mind = YS.Hunter.mind();
       do {
-        r = e.step(YS.Hunter.decide(b, o));
-        obs.set(o, n * N_IN); tgt.set(YS.Hunter.target(c.said()), n * N_OUT); n++;
+        const x = mind.see(o), a = YS.Hunter.decide(b, x);
+        obs.set(x, n * N_IN); mind.did(a);
+        r = e.step(a);
+        tgt.set(YS.Hunter.target(c.said()), n * N_OUT); n++;
         o = r.obs;
       } while (!r.done && n < m.decisions);
       caught += r.info.caught; secs += e.t;
@@ -3035,6 +3144,128 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     postMessage({ t: 'brain', brain: YS.Brain.save(b), heads: heads(b, obs, tgt, learnN, N) });
   }
 
+  // ---- practice (RL): PPO ----
+  // A little reward for having prey in front, nearer and more nearly straight ahead, given as the change in it
+  // (gamma * after - before): a potential, so going round in circles near a fly earns nothing overall
+  const SEEN = 0, YAW = 5, DIST = 7;
+  const potential = v => v[SEEN] > 0 && (v[1] > 0 || v[2] > 0) ? (1 - Math.min(1, v[DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[YAW]))) : 0;
+  let hunts = null; // the rollout worker's hunts, carried on between rollouts: {e, mind, x (inputs now), level, shaped, reward}
+  function rollout(m) {
+    const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), logStd = pol.meta.std || YS.Hunter.std();
+    const r = YS.seeded(m.seed), T = m.steps, K = m.envs, n = T * K, g = m.gamma, lam = m.lam, k = m.shape || 0;
+    const pick = () => m.level > 0 && r() < m.mix ? Math.floor(r() * m.level) : m.level;
+    const fresh = h => { h.level = pick(); h.x = h.mind.see(h.e.reset(Math.floor(r() * 2 ** 31), h.level)).slice(); h.reward = 0; h.shaped = 0; };
+    if (!hunts || hunts.length !== K) hunts = Array.from({ length: K }, () => { const h = { e: YS.ClimbEnv(), mind: YS.Hunter.mind() }; fresh(h); return h; });
+    // a hunt left over from before at a level now off the menu starts again
+    for (const h of hunts) if (h.level > m.level) { h.mind.reset(); fresh(h); }
+    const X = new Float32Array(n * N_IN), raw = new Float32Array(n * N_OUT), logp = new Float32Array(n), rew = new Float32Array(n), v = new Float32Array(n), stop = new Uint8Array(n), nextV = new Float32Array(n);
+    const out = [];
+    for (let t = 0; t < T; t++) for (let j = 0; j < K; j++) {
+      const h = hunts[j], i = j * T + t; // laid out hunt by hunt, so each one's steps are in order
+      X.set(h.x, i * N_IN);
+      const o = YS.Brain.forward(pol, h.x), s = YS.Hunter.sample(o, logStd, r), a = YS.Hunter.action(s.raw);
+      raw.set(s.raw, i * N_OUT); logp[i] = s.logp; v[i] = YS.Brain.forward(val, h.x)[0];
+      const phi = potential(h.x), st = h.e.step(a);
+      h.mind.did(YS.Hunter.meant(o, s.raw));
+      const xn = h.mind.see(st.obs).slice(), phiN = st.done ? 0 : potential(xn);
+      const shaped = k * (g * phiN - phi);
+      rew[i] = st.reward + shaped; h.reward += st.reward; h.shaped += shaped;
+      if (st.done) {
+        const f = st.info;
+        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3) });
+        // ran out of energy: the end. Out of time: not the spider's doing, so what it would have gone on to get counts
+        stop[i] = 1; nextV[i] = f.truncated ? YS.Brain.forward(val, xn)[0] : 0;
+        h.mind.reset(); fresh(h);
+      } else h.x = xn;
+    }
+    // what each hunt's last state is worth, to finish the sums with
+    const tail = hunts.map(h => YS.Brain.forward(val, h.x)[0]);
+    // GAE: how much better each action did than the brain expected, looking ahead with fading weight
+    const adv = new Float32Array(n), ret = new Float32Array(n);
+    for (let j = 0; j < K; j++) {
+      let A = 0;
+      for (let t = T - 1; t >= 0; t--) {
+        const i = j * T + t, vn = stop[i] ? nextV[i] : t === T - 1 ? tail[j] : v[i + 1];
+        const delta = rew[i] + g * vn - v[i];
+        A = delta + (stop[i] ? 0 : g * lam * A);
+        adv[i] = A; ret[i] = A + v[i];
+      }
+    }
+    postMessage({ t: 'rolled', n, X, raw, logp, adv, ret, hunts: out }, [X.buffer, raw.buffer, logp.buffer, adv.buffer, ret.buffer]);
+  }
+
+  // the learner: one PPO update on everything the rollouts brought back. It keeps both brains and their Adam state
+  let L = null;
+  function learn(m) {
+    if (m.policy || !L) {
+      const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value);
+      L = { pol, val, logStd: Float64Array.from(pol.meta.std || YS.Hunter.std()), sm: new Float64Array(H.CONT), sv: new Float64Array(H.CONT), st: 0,
+        tp: YS.Brain.trainer(pol, { lr: m.lr, clip: 1 }), tv: YS.Brain.trainer(val, { lr: m.lrV || 1e-3, clip: 5 }) };
+    }
+    const { pol, val, logStd } = L, C = H.CONT, eps = m.clip || 0.2;
+    const parts = m.data, n = parts.reduce((a, d) => a + d.n, 0);
+    const X = new Float32Array(n * N_IN), raw = new Float32Array(n * N_OUT), old = new Float32Array(n), adv = new Float32Array(n), ret = new Float32Array(n);
+    let o = 0; for (const d of parts) { X.set(d.X, o * N_IN); raw.set(d.raw, o * N_OUT); old.set(d.logp, o); adv.set(d.adv, o); ret.set(d.ret, o); o += d.n; }
+    // advantages as a share of their spread, so one update is the same size whatever the rewards
+    let mu = 0, sd = 0; for (const a of adv) mu += a; mu /= n; for (const a of adv) sd += (a - mu) ** 2; sd = Math.sqrt(sd / n) + 1e-8;
+    for (let i = 0; i < n; i++) adv[i] = (adv[i] - mu) / sd;
+    const r = YS.seeded(m.seed || 1), order = Uint32Array.from({ length: n }, (_, i) => i), B = m.batch || 512;
+    if (m.bc) L.bc = m.bc; // the scripted robot's examples come once, and stay
+    const bc = L.bc && m.bcWeight > 0 && !m.warm ? L.bc : null, bcLoss = bc && YS.Hunter.loss({}), bx = new Float32Array(N_IN), by = new Float32Array(N_OUT);
+    const x = new Float32Array(N_IN), gStd = new Float64Array(C);
+    let kl = 0, clipped = 0, vloss = 0, cnt = 0, bcL = 0, bcN = 0;
+    for (let ep = 0; ep < (m.epochs || 4); ep++) {
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
+      let epKl = 0, epN = 0;
+      for (let b0 = 0; b0 < n; b0 += B) {
+        const b1 = Math.min(n, b0 + B); gStd.fill(0);
+        for (let q = b0; q < b1; q++) {
+          const i = order[q]; x.set(X.subarray(i * N_IN, (i + 1) * N_IN));
+          const a = raw.subarray(i * N_OUT, (i + 1) * N_OUT), A = adv[i];
+          if (!m.warm) L.tp.add(x, out => {
+            const lp = YS.Hunter.logp(out, a, logStd), ratio = Math.exp(lp - old[i]);
+            epKl += old[i] - lp; epN++;
+            const cut = (A > 0 && ratio > 1 + eps) || (A < 0 && ratio < 1 - eps);
+            if (cut) clipped++;
+            const w = cut ? 0 : -A * ratio, d = new Float32Array(N_OUT); // dLoss/dlogp, then on through logp
+            for (let k = 0; k < C; k++) {
+              const s2 = Math.exp(2 * logStd[k]), e = a[k] - out[k];
+              d[k] = w * e / s2 + 0.05 * (out[k] - Math.max(-1.2, Math.min(1.2, out[k]))); // and keep the middles near -1..1
+              gStd[k] += w * (e * e / s2 - 1) - (m.ent || 0);
+            }
+            for (let k = C; k < N_OUT; k++) {
+              const p = 1 / (1 + Math.exp(-out[k]));
+              d[k] = w * (a[k] - p) + (m.ent || 0) * out[k] * p * (1 - p); // the coin's entropy, kept up a little
+            }
+            d.loss = 0; return d;
+          });
+          L.tv.add(x, out => { const e = out[0] - ret[i]; vloss += 0.5 * e * e; cnt++; const d = new Float32Array(1); d[0] = e; d.loss = 0; return d; });
+        }
+        // early on, also copy the scripted robot a little (so practice doesn't wipe out how it learned to move)
+        if (bc) for (let q = 0; q < Math.round((b1 - b0) / 4); q++) {
+          const i = Math.floor(r() * bc.n); bx.set(bc.obs.subarray(i * N_IN, (i + 1) * N_IN)); by.set(bc.tgt.subarray(i * N_OUT, (i + 1) * N_OUT));
+          bcL += L.tp.add(bx, out => { const d = bcLoss(out, by); for (let k = 0; k < N_OUT; k++) d[k] *= m.bcWeight * 4; return d; }) ; bcN++;
+        }
+        if (!m.warm) L.tp.step(); L.tv.step();
+        // the bell curves' widths: Adam by hand, four numbers
+        if (!m.warm) L.st++;
+        if (!m.warm) for (let k = 0; k < C; k++) {
+          const gk = gStd[k] / (b1 - b0);
+          L.sm[k] = 0.9 * L.sm[k] + 0.1 * gk; L.sv[k] = 0.999 * L.sv[k] + 0.001 * gk * gk;
+          logStd[k] -= (m.lr || 3e-4) * (L.sm[k] / (1 - 0.9 ** L.st)) / (Math.sqrt(L.sv[k] / (1 - 0.999 ** L.st)) + 1e-8);
+          logStd[k] = Math.max(Math.log(0.03), Math.min(Math.log(1), logStd[k]));
+        }
+      }
+      kl = epN ? epKl / epN : 0;
+      if (kl > (m.maxKl || 0.03)) break; // it has moved far enough from the brain that played: stop here
+    }
+    // how sure it is: the coins' entropy, on what was played
+    let ent = 0; const ss = Math.min(n, 2000);
+    for (let q = 0; q < ss; q++) { x.set(X.subarray(q * N_IN, (q + 1) * N_IN)); const out = YS.Brain.forward(pol, x); for (let k = C; k < N_OUT; k++) { const p = 1 / (1 + Math.exp(-out[k])); ent -= p * Math.log(p + 1e-9) + (1 - p) * Math.log(1 - p + 1e-9); } }
+    pol.meta = { ...pol.meta, std: Array.from(logStd, v => +v.toFixed(4)) };
+    postMessage({ t: 'learned', policy: YS.Brain.save(pol), value: YS.Brain.save(val), kl: +kl.toFixed(4), clipped: +(clipped / Math.max(1, cnt)).toFixed(3), vloss: +(vloss / Math.max(1, cnt)).toFixed(3), entropy: +(ent / ss).toFixed(3), std: Array.from(logStd, v => +Math.exp(v).toFixed(3)), bc: bcN ? +(bcL / bcN).toFixed(3) : null });
+  }
+
   onmessage = ({ data: m }) => {
     if (m.t === 'bench') bench(m);
     else if (m.t === 'run') run(m);
@@ -3042,6 +3273,8 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     else if (m.t === 'check') check(m);
     else if (m.t === 'gather') gather(m);
     else if (m.t === 'coach') coach(m);
+    else if (m.t === 'rollout') rollout(m);
+    else if (m.t === 'learn') learn(m);
     else if (m.t === 'train') train(m);
   };
 })();
@@ -5422,7 +5655,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // or a lamp: they land on what is in the land box, and buzz about in the air box. One with on() only draws them while
   // it says so; weight (1 if not given) is how strongly, next to the others
   // near: {busy(p): no landing here (a fan that is turning), knock(p): a velocity, when something moving hits a fly at p}
-  // near.pace: how fast they fly (1; less to practise on). A fly with .calm never notices a spider (practice again)
+  // near.pace: how fast they fly (1; less to practise on). A fly with .calm never notices a spider, one with .wary
+  // (0..1) notices it only that much nearer (practice again: env.js)
   YS.Flies = function (sdf, rnd = Math.random, lures = [], near = {}) {
     const list = [], pace = near.pace || 1, CRUISE = F.CRUISE * pace, FLEE = F.FLEE * pace;
     const inBox = b => b.min.map((lo, a) => lo + rnd() * (b.max[a] - lo));
@@ -5476,7 +5710,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
-        for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        for (const s of spiders) { const w = reachOf(s) * (fl.wary ?? 1) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0 && !fl.calm) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
@@ -6360,12 +6594,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
+      { name: 'flies that notice late', flies: 3, near: [15, 45], wary: 0.4 }, // even rushing in works
+      { name: 'flies that notice sooner', flies: 3, near: [15, 45], wary: 0.7 }, // walking works, running doesn't
       { name: 'flies sitting about', flies: 3, near: [15, 45] },
       { name: 'slow flies', pace: 0.5 },
       { name: 'flies', light: false },
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
     ],
+    // practice (the robot gym) moves up a level when the last 40 hunts there average this many flies a minute
+    CURRICULUM: [6, 3, 3, 3, 1, 1, 1],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -6374,14 +6612,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const meals = []; // flies caught this decision (true: a golden one)
 
     // a fly sitting still on the counter (or wherever the spider is), some way off in front-ish: practice levels
-    function perch(fl, calm) {
+    function perch(fl, calm, wary) {
       const d = env.d, sp = d.sp, M = env.match, r = env.rnd, [lo, hi] = lv.near;
       for (let i = 0; i < 30; i++) {
         const a = (r() - 0.5) * 2.4, dist = lo + r() * (hi - lo), h = norm(add(mul(d.aim.h, Math.cos(a)), mul(cross(d.aim.h, sp.up), Math.sin(a))));
         const s = M.sdf.onSurface(add(add(sp.p, mul(h, dist)), mul(sp.up, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L || dot(s.n, sp.up) < 0.7 || Math.abs(dot(sub(at, sp.p), sp.up)) > 3) continue;
-        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, gold: false });
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false });
         return true;
       }
       return false;
@@ -6398,7 +6636,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
-      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm); });
+      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
       d.energy = 1; d.sinceAte = 0;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
       env.info = { caught: 0, gold: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
@@ -6467,7 +6705,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         d.energy = Math.min(1, d.energy + (gold ? E.GOLD_MEAL : E.MEAL));
       }
       // practice levels: an eaten fly comes back as another sitting one, near the spider
-      if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm) || park(fl);
+      if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;
       return { obs: env.observe(), reward, done, info };
@@ -6669,19 +6907,63 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   YS.Hunter.target(action or recorded act) -> what the brain should have said (for learning by copying)
 //   YS.Hunter.loss(weights)(out, target) -> dLoss/dOut (with .loss)
 //   d.pilot = YS.BrainPilot(d, match, net)          plays a spider in the live game, as a person would
+//   const p = YS.Hunter.player(net); p.act(senses) -> action   (keeps the brain's short memory between decisions)
+// The brain's inputs: the senses, then (brains made since phase 4, meta.memory) a short memory, YS.HUNTER.MEMORY:
+// what it did last decision, what its front eyes last saw and how long ago, and how long it has been watching prey.
+// A spider has that much: a jumping spider remembers prey that went out of sight, and knows what its legs just did.
 // The brain's outputs: walk x, y and look yaw, pitch (as numbers; look as a share of the most a tenth of a second
 // can turn), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
+// Practising (RL, the robot gym): the numbers are the middle of a bell curve (its width, meta.std, is learned too),
+// the yes/no ones a coin with those odds: YS.Hunter.sample rolls an action and says how likely it was (logp).
 (function (YS) {
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
-  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128] };
+  const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
+  const S = () => YS.SENSES.size;
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], MEMORY, get INPUTS() { return S() + MEMORY.length; },
+    // the bell curves' starting widths: walking can wobble a bit, the aim (and the pitch a leap goes at) much less
+    STD: [0.15, 0.15, 0.08, 0.05] };
   const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
   const sig = x => 1 / (1 + Math.exp(-x));
+  const LOG2PI = Math.log(2 * Math.PI);
+  const gauss = r => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
 
   YS.Hunter = {
     create(seed = 1, hidden = H.HIDDEN) {
-      const net = YS.Brain.create({ sizes: [YS.SENSES.size, ...hidden, ACT.length], seed });
-      net.meta = { kind: 'hunter', act: ACT.join(' '), senses: YS.SENSES.size };
+      const net = YS.Brain.create({ sizes: [H.INPUTS, ...hidden, ACT.length], seed });
+      net.meta = { kind: 'hunter', act: ACT.join(' '), senses: S(), memory: 'short' };
       return net;
+    },
+    // the bell curves' starting widths (log), for a brain that hasn't practised yet
+    std: () => H.STD.map(Math.log),
+    // a brain this build can run: a hunter, made for these senses and controls
+    fits(j) { const m = j && j.meta || {}; return m.kind === 'hunter' && m.senses === S() && m.act === ACT.join(' ') && j.sizes[0] === S() + (m.memory === 'short' ? MEMORY.length : 0); },
+    // the short memory: mind.see(senses) -> the brain's inputs (the same array each time: copy it to keep it), and
+    // after deciding, mind.did(action or recorded act)
+    mind() {
+      const N = S(), x = new Float32Array(N + MEMORY.length), A = N, SAW = N + ACT.length, AGO = SAW + 10;
+      let ago = 1, watch = 0;
+      const m = {
+        reset() { x.fill(0); ago = 1; watch = 0; x[AGO] = 1; },
+        see(v) {
+          for (let i = 0; i < N; i++) x[i] = v[i];
+          ago = Math.min(1, ago + 1 / (3 * HZ)); // up to 3 s
+          if (v[0] > 0) { for (let i = 0; i < 10; i++) x[SAW + i] = v[i]; ago = 0; }
+          watch = v[0] > 0 && (v[1] > 0 || v[2] > 0) ? Math.min(1, watch + 1 / HZ) : 0; // seconds on prey, up to 1
+          x[AGO] = ago; x[AGO + 1] = watch;
+          return x;
+        },
+        did(a) { x.set(YS.Hunter.target(a), A); },
+      };
+      m.reset();
+      return m;
+    },
+    // a brain playing, decision after decision (with its memory, if it has one): act(senses) -> action
+    player(net, opt = {}) {
+      const mind = net.sizes[0] > S() ? YS.Hunter.mind() : null;
+      return {
+        reset() { if (mind) mind.reset(); },
+        act(v) { const x = mind ? mind.see(v) : v, a = YS.Hunter.decide(net, x, opt); if (mind) mind.did(a); return a; },
+      };
     },
     // an action (env.js's object) or a recorded act (recorder.js: [x, y, yaw, pitch, sneak, leap, glue, snip, light,
     // fan, ...]) as the outputs the brain should have given
@@ -6720,19 +7002,42 @@ gl_FragColor=vec4(col,uAlpha);}`;
       a.out = o;
       return a;
     },
+    // practising: roll an action from the brain's outputs. raw: what was rolled (the numbers before clamping, then
+    // 0/1), logp: how likely that roll was. logStd: the bell curves' widths (log), one for each number
+    sample(out, logStd, r) {
+      const raw = new Float32Array(ACT.length); let logp = 0;
+      for (let i = 0; i < CONT; i++) { const sd = Math.exp(logStd[i]), z = gauss(r); raw[i] = out[i] + sd * z; logp += -0.5 * z * z - logStd[i] - 0.5 * LOG2PI; }
+      for (let i = CONT; i < ACT.length; i++) { const p = sig(out[i]), y = r() < p ? 1 : 0; raw[i] = y; logp += Math.log((y ? p : 1 - p) + 1e-9); }
+      return { raw, logp };
+    },
+    logp(out, raw, logStd) {
+      let L = 0;
+      for (let i = 0; i < CONT; i++) { const z = (raw[i] - out[i]) / Math.exp(logStd[i]); L += -0.5 * z * z - logStd[i] - 0.5 * LOG2PI; }
+      for (let i = CONT; i < ACT.length; i++) { const p = sig(out[i]); L += Math.log((raw[i] ? p : 1 - p) + 1e-9); }
+      return L;
+    },
+    // what it meant to do (the middles of the bell curves, and the coins as they fell): what its memory keeps, so a
+    // wobble in practice isn't taken for a choice and copied on into the next decision
+    meant(out, raw) { const r = Float32Array.from(out); for (let i = CONT; i < ACT.length; i++) r[i] = raw[i]; return YS.Hunter.action(r); },
+    // a rolled action, as the env takes it
+    action(raw) {
+      const a = { move: [clamp1(raw[0]), clamp1(raw[1])], look: [clamp1(raw[2]) * LOOK, clamp1(raw[3]) * LOOK] };
+      ACT.slice(CONT).forEach((k, i) => { a[k] = raw[CONT + i] > 0.5; });
+      return a;
+    },
   };
 
   // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
   // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
   YS.BrainPilot = function (d, match, net, opt = {}) {
-    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null };
+    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
     P.poll = dt => {
       t += dt;
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
-      const a = P.action = YS.Hunter.decide(net, YS.SpiderSenses(match, d, {}).vec, opt);
+      const a = P.action = me.act(YS.SpiderSenses(match, d, {}).vec);
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
@@ -7201,9 +7506,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // goes. The workers start from the page's own text (the /*WORKER*/ block build.py fills), so the page stays one file.
 // Here a brain (engine/brain.js, games/climb/hunter.js) learns to hunt by copying: the scripted robot, or the
 // player's own recorded hunts (recorder.js). It is then tried on the same seeded hunts as the scripted robot, kept
-// on the home server (server.py /api/brains), and can be given to the Fly hunt's robots.
+// on the home server (server.py /api/brains), and can be given to the Fly hunt's robots. Then it practises (RL:
+// PPO, below): it hunts in every worker, rolling its actions, and a learner worker nudges it toward what caught flies,
+// moving up the practice levels as it gets good at each.
 {
-const $ = id => document.getElementById(id), ENV = YS.ENV, H = YS.HUNTER, N_IN = YS.SENSES.size, N_OUT = H.ACT.length;
+const $ = id => document.getElementById(id), ENV = YS.ENV, H = YS.HUNTER, N_IN = H.INPUTS, N_SENSES = YS.SENSES.size, N_OUT = H.ACT.length;
 let brain = null; // the brain being taught or tried (YS.Brain.save form), and its name once kept
 const withBrain = m => m.policy === 'brain' ? { ...m, brain } : m;
 const blob = URL.createObjectURL(new Blob([$('worker').textContent], { type: 'text/javascript' }));
@@ -7269,7 +7576,8 @@ $('check').onclick = async () => {
 };
 // a seeded evaluation: whole hunts from seeds 1..n at a level, shared out between workers. Same seeds, same hunts:
 // the way to compare one brain with another. -> {level, policy, hunts: [...], flies a minute, ...}
-function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28, workers = +$('workers').value || 4 } = {}) {
+// sample: the brain rolls its actions (as in practice) instead of always taking the likeliest
+function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28, workers = +$('workers').value || 4, sample = false } = {}) {
   const seeds = Array.from({ length: hunts }, (_, i) => i + 1), out = [];
   return new Promise((ok, no) => {
     const ws = [];
@@ -7287,14 +7595,14 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
           gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), each: out });
       };
       w.onerror = e => { ws.forEach(x => x.terminate()); no(e.message); };
-      w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy }));
+      w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy, sample }));
     }
   });
 }
 
 // ---- teaching a brain by copying ----
 const workerCount = () => Math.max(1, Math.min(32, +$('workers').value || 1));
-const LEVELS = [0, 1, 0, 1, 2, 3, 4, 5]; // the scripted robot is at its best on the easy ones: more of those
+const LEVELS = [0, 1, 2, 3, 0, 2, 3, 4, 5, 6, 7]; // the scripted robot is at its best on the easy ones: more of those
 // the scripted robot hunting, in every worker at once: -> [{obs, tgt, n}], one per worker (each covers every level)
 function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
   const W = workerCount(), each = Math.ceil(total / W);
@@ -7302,7 +7610,7 @@ function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
     const w = new Worker(blob);
     w.onmessage = ({ data: m }) => { if (m.t === 'gathered') { w.terminate(); ok(m); } };
     w.onerror = e => { w.terminate(); no(e.message); };
-    w.postMessage({ ...how, decisions: each, levels: LEVELS, seeds: Array.from({ length: 8 }, (_, k) => 100000 + salt * 10000 + i * 100 + k) });
+    w.postMessage({ ...how, decisions: each, levels: how.levels || LEVELS, seeds: Array.from({ length: 8 }, (_, k) => 100000 + salt * 10000 + i * 100 + k) });
   })));
 }
 // the player's own recorded hunts (recorder.js): what the spider sensed, then what the player did over the next tenth
@@ -7311,10 +7619,11 @@ async function gatherMine() {
   const out = [];
   for (const { take } of list.takes) {
     const text = await fetch('/api/recordings/take?id=' + take).then(r => r.text());
-    const parts = text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_IN).sort((a, b) => a.part - b.part);
+    const parts = text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_SENSES).sort((a, b) => a.part - b.part);
     const senses = parts.flatMap(p => YS.ClimbReplay.senses(p)), acts = parts.flatMap(p => p.samples.acts);
     const n = Math.max(0, senses.length - 1), obs = new Float32Array(n * N_IN), tgt = new Float32Array(n * N_OUT);
-    for (let i = 0; i < n; i++) { obs.set(senses[i], i * N_IN); tgt.set(YS.Hunter.target(acts[i + 1]), i * N_OUT); }
+    const mind = YS.Hunter.mind(); // the memory as the brain would have had it: what the player did, a tenth ago
+    for (let i = 0; i < n; i++) { obs.set(mind.see(senses[i]), i * N_IN); tgt.set(YS.Hunter.target(acts[i + 1]), i * N_OUT); mind.did(acts[i + 1]); }
     if (n) out.push({ obs, tgt, n });
   }
   return out;
@@ -7406,8 +7715,129 @@ async function teach(opt = {}) {
 $('teachgo').onclick = () => teach().catch(() => {});
 function brainReady() {
   const o = $('policy').querySelector('option[value=brain]'); o.disabled = !brain; o.textContent = brain ? 'The brain' + (brainName ? ` (${brainName})` : '') : 'The brain (teach one first)';
-  $('trygo').disabled = $('bsave').disabled = $('bdown').disabled = !brain;
+  $('trygo').disabled = $('suitego').disabled = $('bsave').disabled = $('bdown').disabled = !brain;
+  $('pgo').disabled = !(brain && brain.meta && brain.meta.memory) && !practising;
+  $('pgo').title = brain && !(brain.meta && brain.meta.memory) ? 'This brain has no memory (it was taught before practice came in): teach a new one' : '';
 }
+
+// ---- practice (RL): PPO with a curriculum ----
+// Each lesson: every worker plays its hunts on (rolling each action from the brain's odds) for `steps` decisions,
+// mostly at the curriculum's level and now and then a lower one; then the learner nudges the brain toward the actions
+// that did better than expected (and away from the others), but never far in one go (PPO's clip), and a second
+// brain learns what each moment is worth (to tell better from worse). For the first lessons it also keeps copying
+// the scripted robot a little. When it catches enough flies a minute at a level, it moves up.
+const VALUE = [64, 64];
+let practising = null;
+const ask = (w, m, tr) => new Promise((ok, no) => { w.onmessage = ({ data }) => ok(data); w.onerror = e => no(e.message); w.postMessage(m, tr || []); });
+function drawPractice(hist) {
+  const c = $('pcurve'), g = c.getContext('2d'), W = c.width, Hh = c.height; c.hidden = false;
+  g.clearRect(0, 0, W, Hh);
+  const max = Math.max(2, ...hist.flatMap(h => Object.values(h.perMin))) * 1.1, n = Math.max(2, hist.length);
+  const x = i => 40 + (W - 60) * i / (n - 1), y = v => Hh - 20 - (Hh - 35) * v / max;
+  const COLS = ['#59ffeb', '#ff761a', '#ffd84a', '#c38bff', '#7dff6b', '#ff5fa2'];
+  g.font = '12px system-ui'; g.fillStyle = '#a3b3c5'; g.fillText('flies a minute, each level', 4, 14); g.fillText('lesson ' + hist.length, W - 80, Hh - 4);
+  for (let L = 0; L < ENV.LEVELS.length; L++) {
+    const pts = hist.map((h, i) => [i, h.perMin[L]]).filter(p => p[1] !== undefined); if (!pts.length) continue;
+    g.strokeStyle = g.fillStyle = COLS[L]; g.lineWidth = 2; g.beginPath();
+    pts.forEach(([i, v], k) => { k ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); }); g.stroke();
+    g.fillText('level ' + L, 200 + 70 * L, 14);
+  }
+  for (const [i, h] of hist.entries()) if (h.up) { g.strokeStyle = '#ffffff55'; g.beginPath(); g.moveTo(x(i), 20); g.lineTo(x(i), Hh - 20); g.stroke(); }
+}
+async function practise(opt = {}) {
+  if (practising) { practising.stop = true; return; }
+  if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Teach a brain first (one with a memory).');
+  const W = workerCount(), envs = opt.envs || Math.max(1, +$('penvs').value || 8), steps = opt.steps || Math.max(16, +$('psteps').value || 128);
+  const iters = opt.iters || Math.max(1, +$('piters').value || 200), shape = opt.shape ?? +$('pshape').value;
+  const P = practising = { stop: false, level: opt.level ?? +$('plevel').value, hist: [], steps: brain.meta.steps || 0, policy: brain };
+  $('pgo').textContent = 'Stop practising'; $('pgo').disabled = false;
+  const rollers = Array.from({ length: W }, () => new Worker(blob)), learner = new Worker(blob);
+  const out = t => say('practiceout', t);
+  try {
+    out('Watching the scripted robot hunt, to keep copying it a little at first…');
+    let bcSet = joinSets([await gatherScripted(opt.bc || 20000)]), bcFrom = 0, levelFrom = 0, coachedAt = -1, reload = false;
+    let policy = brain, value = YS.Brain.save(YS.Brain.create({ sizes: [N_IN, ...VALUE, 1], seed: 7 }));
+    const lastHunts = {}; // the last hunts at each level, to see when to move up
+    const t$ = $('its'); t$.hidden = false;
+    t$.innerHTML = '<tr><th>lesson</th><th>level</th><th>flies a minute</th><th>ran out</th><th>hints a minute</th><th>falls · flings · flips a minute</th><th>moved (KL)</th><th>clipped</th><th>widths</th><th>sure-ness</th></tr>';
+    const t0 = performance.now();
+    for (let it = 1; it <= iters && !P.stop; it++) {
+      const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
+      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape })));
+      const hunts = rolls.flatMap(r => r.hunts), n = rolls.reduce((a, r) => a + r.n, 0);
+      P.steps += warm ? 0 : n;
+      for (const h of hunts) (lastHunts[h.level] = lastHunts[h.level] || []).push(h);
+      for (const k in lastHunts) lastHunts[k] = lastHunts[k].slice(-40);
+      const rate = hs => { const s = hs.reduce((a, h) => a + h.secs, 0); return s ? hs.reduce((a, h) => a + h.caught, 0) / s * 60 : 0; };
+      const perMin = {}; for (const k in lastHunts) perMin[k] = +rate(lastHunts[k]).toFixed(2);
+      const bcWeight = Math.max(0, 1 - (it - bcFrom) / (opt.bcLessons || 30)) * 0.5;
+      const fresh = it === 1 || reload; reload = false;
+      const L = await ask(learner, { t: 'learn', policy: fresh ? policy : undefined, value: fresh ? value : undefined, data: rolls, bc: bcSet || undefined, bcWeight, warm, clip: 0.2, epochs: 4, batch: 512, lr: opt.lr || 3e-4, lrV: 1e-3, ent: 0.003, maxKl: 0.03, seed: it },
+        rolls.flatMap(r => [r.X.buffer, r.raw.buffer, r.logp.buffer, r.adv.buffer, r.ret.buffer]));
+      bcSet = null; // the learner keeps it
+      policy = L.policy; value = L.value;
+      policy.meta = { ...policy.meta, from: 'practice', level: P.level, steps: P.steps };
+      P.policy = brain = policy; brainName = null; brainReady();
+      // the hack watch: what it is getting for things that aren't catching flies
+      const mins = hunts.reduce((a, h) => a + h.secs, 0) / 60 || 1, sum = k => hunts.reduce((a, h) => a + h[k], 0);
+      const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
+      const row = { it, level: P.level, perMin, here: perMin[P.level], starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, falls: sum('falls') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
+      // up a level, when it is good enough at this one (and has played enough hunts there to tell)
+      const need = ENV.CURRICULUM[P.level];
+      if (need !== undefined && (lastHunts[P.level] || []).length >= 20 && perMin[P.level] >= need) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; }
+      // stuck (a level it has been at for a while, hardly catching anything there): trying alone, it can't find a
+      // skill nothing it does now comes near. So the scripted robot coaches it, as when it was taught: it hunts (mostly
+      // at this level, some at the ones before, so it keeps those), the robot says what it would have done, it
+      // learns that for a couple of rounds, and practice carries on from there (copying the coaching a little at first)
+      // (opt.coach: tried, and so far it hasn't helped: see docs/ai-player-plan.md, phase 4)
+      else if (opt.coach && it - levelFrom >= (opt.stuck || 30) && it - coachedAt >= (opt.stuck || 30) && (perMin[P.level] || 0) < (need || 1) / 3) {
+        coachedAt = it; row.coached = true;
+        out(`Lesson ${it}: stuck at level ${P.level}. The robot coaches it there…`);
+        const levels = [P.level, P.level, P.level, ...Array.from({ length: P.level }, (_, k) => k)];
+        const set = joinSets([await gatherScripted(opt.coachN || 30000, { t: 'coach', brain: policy, levels }, it)]);
+        bcSet = joinSets([await gatherScripted(opt.coachN || 30000, { t: 'coach', brain: policy, levels }, it + 7)]);
+        const std = policy.meta.std, r = await trainIn(set, { epochs: 2, init: policy, seed: it, lr: 5e-4, from: 'practice', batch: 64 });
+        policy = r.brain; policy.meta = { ...policy.meta, std, from: 'practice' };
+        bcFrom = it; reload = true;
+      }
+      P.hist.push(row);
+      drawPractice(P.hist);
+      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}</td><td>${row.level}${row.up ? ' → ' + P.level : ''}</td><td>${row.here ?? '–'}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
+      t$.scrollTop = t$.scrollHeight;
+      const warnings = [];
+      if (row.flips > 1) warnings.push('it is flipping the switches a lot');
+      if (row.flings > 0.5) warnings.push('it is riding the fan a lot');
+      if (idleShaped > 0.2) warnings.push('it is earning hints without catching anything');
+      if (row.falls > 1) warnings.push('it is falling a lot');
+      $('hackwatch').className = 'wide' + (warnings.length ? ' bad' : ''); $('hackwatch').textContent = 'Hack watch: ' + (warnings.length ? warnings.join('; ') + '.' : 'nothing odd (falls, fan rides, switch flips and hints without catches all low).');
+      const secs = (performance.now() - t0) / 1000;
+      out(`Lesson ${it}: level ${P.level}, ${row.here ?? '–'} flies a minute there (its last 40 hunts). ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
+      if (opt.onLesson) opt.onLesson(row);
+    }
+    return P;
+  } finally {
+    rollers.forEach(w => w.terminate()); learner.terminate();
+    practising = null; $('pgo').textContent = 'Practise the brain'; brainReady();
+  }
+}
+$('pgo').onclick = () => practise().catch(e => say('practiceout', 'It stopped: ' + (e.message || e)));
+ENV.LEVELS.forEach((l, i) => $('plevel').append(new Option(`${i}: ${l.name}`, i)));
+
+// every level, the brain against the scripted robot, on the same seeds
+async function suite(hunts = Math.max(1, +$('hunts').value || 28)) {
+  const t = $('tried'); t.hidden = false; $('suitego').disabled = true;
+  t.innerHTML = '<tr><th>level</th><th>brain: flies a minute</th><th>scripted robot</th><th>brain ran out</th><th>scripted ran out</th><th>brain falls</th></tr>';
+  const rows = [];
+  try {
+    for (let L = 0; L < ENV.LEVELS.length; L++) {
+      const b = await bench({ level: L, policy: 'brain', hunts }), s = await bench({ level: L, policy: 'scripted', hunts });
+      rows.push({ level: L, brain: b, scripted: s });
+      t.insertAdjacentHTML('beforeend', `<tr><td>${L}: ${ENV.LEVELS[L].name}</td><td>${b.perMin}</td><td>${s.perMin}</td><td>${pc(b.starved)}</td><td>${pc(s.starved)}</td><td>${b.falls}</td></tr>`);
+    }
+  } finally { $('suitego').disabled = !brain; }
+  return rows;
+}
+$('suitego').onclick = () => suite().catch(e => say('bnote', 'A worker failed: ' + e));
 
 // ---- how it hunts, next to the others, on the same seeds ----
 async function tryIt(level = +$('level').value, hunts = Math.max(1, +$('hunts').value || 28)) {
@@ -7465,7 +7895,7 @@ $('bfile').onchange = async () => {
 if (server && globalThis.YS_SERVER && YS_SERVER.recordings) for (const v of ['mine', 'both']) $('from').querySelector(`option[value=${v}]`).disabled = false;
 listBrains().catch(() => {});
 
-YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, gatherScripted, gatherMine, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
+YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
 }
 
 </script>
