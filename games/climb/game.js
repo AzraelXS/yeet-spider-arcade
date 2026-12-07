@@ -1,14 +1,12 @@
 // Fly hunt (climb.html): walk on anything, leap, hang from a safety line, climb back, and hunt robot flies.
 {
-const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, seg, ball, boxM, model } = YS.math, P = YS.palette;
+const { add, sub, mul, dot, len, norm, lerp, clamp, damp, ball } = YS.math, P = YS.palette;
 const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
 // the rules and everything in the kitchen (match.js); this page's own spider is its first driver (driver.js).
 // Recording this hunt to teach the robots (recorder.js, opt-in): the match is seeded, so the recording replays exactly
 const recording = YS.ClimbRecorder.wanted(), seed = recording ? Math.floor(Math.random() * 2 ** 32) : 0;
 const match = YS.ClimbMatch(recording ? { rnd: YS.seeded(seed) } : {}), { sdf, fan, flies } = match, startAt = match.startAt;
 const sp = match.climber(KIT.start), me = match.add(YS.ClimbDriver(sp, match, { rnd: match.rnd }));
-// the kitchen as drawn once at the start: everything but the lamp (it lights up) and what fan.js adds (it moves)
-const still = KIT.solids.filter(s => !(s.o && s.o.lamp));
 // playing together, when served by the home server (together.js). Each spider starts in its own spot along the
 // counter (the server's number for the page picks it); one still waiting at the start when the others are found
 // moves over to it
@@ -18,12 +16,8 @@ const canvas = document.getElementById('c'), $ = id => document.getElementById(i
 const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085 });
 if (!g) { $('status').textContent = 'WebGL is not available in this browser.'; throw 0; }
 
-const shape = s => s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
-  : s.type === 'rbox' ? [[g.M.box, model(mul([Math.cos(s.a), 0, -Math.sin(s.a)], 2 * s.h[0]), [0, 2 * s.h[1], 0], mul([Math.sin(s.a), 0, Math.cos(s.a)], 2 * s.h[2]), s.c), s.col, { spec: 0.2, ...s.o }]]
-  : s.type === 'cyl' ? [[g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
-    : s.type === 'cap' ? [[g.M.ring, seg(s.a, s.b, s.r), s.col, { spec: 0.4, ...s.o }], ...[s.a, s.b].map(p => [g.M.ico1, ball(p, s.r), s.col, { spec: 0.4, ...s.o }])]
-      : [[g.M.ico1, ball(s.c, s.r), s.col, { spec: 0.4, ...s.o }]];
-const scenery = [...still, ...KIT.decor].flatMap(shape);
+// drawing the kitchen and the spiders (scene.js)
+const S = YS.ClimbScene(g, sdf), { disc, shadows, lit, lineOf, drawSpider } = S;
 
 // ---- camera: rolls with the spider. h = where the view is headed, kept perpendicular to up as both turn over edges ----
 // the camera keeps to the spider's scale (L: distances as first tuned for a bigger spider); zoomed out it can pull
@@ -61,7 +55,7 @@ const reset = () => {
   if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice();
 };
 const pilot = me.pilot = YS.HumanPilot(me, {
-  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(),
+  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
 });
 const { pad, keys, rumble, locked, coarse } = pilot, ups = me.ups;
@@ -89,7 +83,7 @@ function robot() {
   if (rec) rec.event('B', botLevel);
   if (robots.length >= 2) {
     if (drivenBot) handBack();
-    for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home'); }
+    for (const b of robots.splice(0)) { logBrain(b); b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home'); }
     YS.ui.toast('The robots went home', 1200); return;
   }
   if (robotBrain && rec && rec.on) rec.stop('brain');
@@ -98,7 +92,7 @@ function robot() {
   const nm = document.createElement('b'); nm.textContent = '\u{1F916} ' + d.name; const n = document.createElement('span'); tag.append(nm, n);
   $('tags').append(tag);
   // o: drawn like the others playing (crewSp below)
-  const b = { d, name: d.name, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
+  const b = { d, name: d.name, brain: robotBrain && robotBrain.name, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
   if (robotBrain && lessons) b.les = YS.ClimbLessons(match, d, { send: YS.ClimbRecorder.sender() });
   robots.push(b); crew.addBot(b);
   YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
@@ -166,12 +160,53 @@ function moveTreats(dt) {
     if (!k.done && k.t >= k.fl) {
       k.done = true;
       const b = k.b, ok = robots.includes(b) && len(sub(b.d.sp.p, k.p)) < 3 * L;
-      if (ok) { k.gone = true; b.d.eatT = 0.9; b.d.ups.play(2); if (b.les) b.les.treat(); sfx.crunch(); YS.ui.toast(`Good spider, ${b.name}!`, 1300); }
+      if (ok) { k.gone = true; b.treats = (b.treats || 0) + 1; b.d.eatT = 0.9; b.d.ups.play(2); if (b.les) b.les.treat(); sfx.crunch(); YS.ui.toast(`Good spider, ${b.name}!`, 1300); }
       else YS.ui.toast('Missed! Try again in a moment', 1000);
     }
   }
   for (let i = treats.length - 1; i >= 0; i--) if (treats[i].gone || treats[i].t > 2.5) treats.splice(i, 1);
 }
+
+// ---- the eye view (V, the Eyes button): what a spider's eight eyes tell it (eyes.js), the senses a robot's brain
+// gets. Off, then the spider being driven, then each robot in turn, then off. Drawn only while open ----
+const eyeView = YS.EyeView($('eyecv'));
+let eyesOf = null, eyeT = 0;
+function eyes() {
+  const list = [driven, ...robots.map(b => b.d).filter(d => d !== driven)], i = eyesOf ? list.indexOf(eyesOf) : -1;
+  eyesOf = list[i + 1] || null; eyeT = 0;
+  $('eyepanel').hidden = !eyesOf; $('eyes').setAttribute('aria-pressed', String(!!eyesOf));
+}
+function lookThrough(dt) {
+  if (!eyesOf) return;
+  if (eyesOf !== me && !robots.some(b => b.d === eyesOf)) { eyesOf = null; $('eyepanel').hidden = true; $('eyes').setAttribute('aria-pressed', 'false'); return; } // its robot went home
+  if ((eyeT -= dt) > 0) return;
+  eyeT = 0.1;
+  const b = robots.find(x => x.d === eyesOf);
+  YS.ui.text('eyewho', `\u{1F441} ${b ? b.name + '\u2019s' : 'Your spider\u2019s'} eyes${b && b.d.pilot && b.d.pilot.mode === 'learned' ? ' (what its brain sees)' : ''}`);
+  eyeView.draw(YS.SpiderSenses(match, eyesOf, {}));
+}
+
+// ---- how a brain's robots do in the Fly hunt (the brains page shows it): flies caught, time out hunting, treats,
+// time driven. Kept with this player's things (YS.store), by brain name ('b:' + name) ----
+const BRAIN_LOG = 'ys-climb-brainlog';
+function logBrain(b) {
+  if (!b.brain) return;
+  const got = b.d.caught - (b.logged || 0), secs = b.secs || 0, treats = b.treats || 0, drove = b.drove || 0;
+  if (!got && secs < 1 && !treats && drove < 1) return;
+  let all; try { all = JSON.parse(YS.store.get(BRAIN_LOG) || '{}'); } catch (e) { all = {}; }
+  const key = 'b:' + b.brain, o = all[key] = all[key] || { flies: 0, secs: 0, treats: 0, drove: 0 };
+  o.flies += got; o.secs = Math.round(o.secs + secs); o.treats += treats; o.drove = Math.round(o.drove + drove);
+  b.logged = b.d.caught; b.secs = 0; b.treats = 0; b.drove = 0;
+  YS.store.set(BRAIN_LOG, JSON.stringify(all));
+}
+let logT = 0;
+function tallyBrains(dt) {
+  for (const b of robots) { if (!b.brain) continue; b.secs = (b.secs || 0) + dt; if (drivenBot === b) b.drove = (b.drove || 0) + dt; }
+  if ((logT += dt) >= 20) { logT = 0; robots.forEach(logBrain); }
+}
+const logAll = () => { robots.forEach(logBrain); YS.store.flush(); }; // (after the store's own pagehide flush: send again)
+addEventListener('pagehide', logAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) logAll(); });
 
 let robotBrain = null;
 const lessons = YS.ClimbRecorder.wanted();
@@ -200,53 +235,8 @@ function hud() {
   YS.ui.text('crew', others.length ? 'Hunting with ' + others.join(', ') : '');
 }
 
-// ---- drawing helpers ----
-function disc(p, n, r, c, alpha, e = 1) {
-  const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);
-  g.draw(g.M.ring, model(mul(x, r), mul(n, 0.01 * L), mul(z, r), add(p, mul(n, 0.03 * L))), c, { alpha, e });
-}
-function shadows(sp) { // the engine's shadows only know the floor; these sit on whatever the spider is on
-  const dark = [0.02, 0.03, 0.05], s = sdf.onSurface(sp.p), h = len(sub(sp.p, s.p)), Z = T.SIZE;
-  const flatness = r => { const x = norm(cross(Math.abs(s.n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], s.n)), z = cross(x, s.n); let m = 0; for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, Math.abs(sdf.exact(add(s.p, add(mul(x, a), mul(z, b)))).d)); return m; };
-  if (h < 5 * L) { const a = 0.34 * (1 - h / (5 * L)) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
-  if (sp.state === 'stick') for (const ft of sp.feet) if (ft.t >= 1) disc(sub(ft.p, mul(ft.n, 0.08 * Z)), ft.n, 0.2 * Z, dark, 0.3, 0);
-}
-// silk in the outfit's web colour (the wardrobe's web, the feeder's glow jelly); the factory web is glow-jelly cyan.
-// Rainbow and cotton candy are cut into short pieces so their colour bands drift along each thread.
-// web: the colour of whoever spun it (a strand's .web, another player's outfit); this player's by default
-function silk(a, b, r, glow, web = YS.look.current.web) {
-  const d = len(sub(b, a)), wc = YS.look.webColour(0, undefined, web), n = wc && wc.fancy ? Math.max(1, Math.min(24, Math.ceil(d / 4))) : 1;
-  for (let i = 0; i < n; i++) {
-    const c = n > 1 ? YS.look.webColour((i + 0.5) * 4 / 40, undefined, web) : wc;
-    g.draw(g.M.hex, seg(lerp(a, b, i / n), lerp(a, b, (i + 1) / n), r), c ? c.c : P.eye, { e: c && c.e != null ? c.e : glow });
-  }
-}
 let onTarget = false, ghost = 1;
-// the light comes from above: keep an upside-down spider readable
-function lit(parts, c) {
-  const under = clamp(-c.up[1], 0, 1) * 0.35;
-  if (under > 0.02) for (const it of parts) it[3] = { ...it[3], e: Math.max((it[3] && it[3].e) || 0, under) };
-  return parts;
-}
-// a spider's safety line, from the glue blob to its spinnerets
-function lineOf(c, web = YS.look.current.web) {
-  if (!c.line) return;
-  const q = [...c.line.pts, ...c.lineEnd()];
-  for (let i = 1; i < q.length; i++) silk(q[i - 1], q[i], 0.03 * L, 0.6, web);
-  const a = YS.look.webColour(0, undefined, web); g.draw(g.M.ico0, ball(q[0], 0.14 * L), a ? a.c : P.eye, { e: 0.6 }); // the glue blob
-}
-
-// see-through spider: a first pass writes only its depth, then its front surface is blended over the room,
-// so it fades as one shape instead of showing its legs and insides through itself
 const FADE_FAR = 6 * L, FADE_NEAR = 1.2 * L, FADE_MIN = 0.12, FADE_AIM = 0.5; // camera distance: solid beyond FAR, faintest at NEAR
-function drawSpider(parts, a) {
-  if (a > 0.98) { g.drawAll(parts); return; }
-  const gl = g.gl;
-  gl.colorMask(false, false, false, false); g.drawAll(parts); gl.colorMask(true, true, true, true);
-  gl.depthFunc(gl.LEQUAL);
-  g.blended(() => { for (const it of parts) g.draw(it[0], it[1], it[2], { ...it[3], alpha: a }); });
-  gl.depthFunc(gl.LESS);
-}
 
 // an arrow at the screen edge toward the nearest fly when none is in view
 function pointer() {
@@ -323,12 +313,13 @@ YS.loop(dt => {
   if (rec) rec.end();
   for (const b of robots) if (b.les) b.les.tick(step, drivenBot === b);
   moveTreats(step);
+  tallyBrains(step);
   moveCamera(dt);
   const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: me.charge >= 0 || me.sneaking ? 0.4 : 0, fang: me.eatT > 0 ? 0.5 + 0.5 * Math.sin(me.eatT * 30) : 0 }), sp);
   g.begin(cam);
-  g.drawAll(scenery);
-  g.drawAll(fan.shapes().flatMap(shape));
-  for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5, s.web);
+  g.drawAll(S.scenery);
+  S.fan(fan);
+  S.strands();
   lineOf(sp);
   // the others playing (together.js): dressed in their own outfits, trailing their own silk
   const crewSp = [...crew.others(), ...robots.map(b => b.o)], drivenO = drivenBot && drivenBot.o;
@@ -341,7 +332,7 @@ YS.loop(dt => {
   for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
   g.drawAll(flies.parts(g, match.t));
   g.blended(() => {
-    if (fan.light) disc([KIT.fan.hub[0], 75, KIT.fan.hub[2]], [0, 1, 0], 32, [1, 0.86, 0.55], 0.13); // the lamp's pool of light on the table
+    S.lampPool(fan);
     shadows(sp); for (const o of crewSp) shadows(o.c);
   });
   const D = driven, Dsp = D.sp;
@@ -362,8 +353,9 @@ YS.loop(dt => {
   pointer();
   crew.label(cam, canvas.clientWidth, canvas.clientHeight); labelRobots();
   sfx.buzz(flies, cam); sfx.whirr(fan, cam);
+  lookThrough(dt);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel and Treat tosses it a treat. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, get driven() { return driven; } };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel and Treat tosses it a treat. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, eyes, get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }

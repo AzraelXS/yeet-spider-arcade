@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1–4 built, phase 5 begun** (approved 2026-12-06 with the recommendations in section 4; phases 2–5 started 2026-12-07): take the wheel and treats are in. Pick the better hunt, the brain stats page and the eye view, and phase 6, not started.
+Status: **phases 1–5 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–5 started 2026-12-07): take the wheel, treats, pick the better hunt, the brain stats page and the eye view (the sense view; the rendered 8-eye view not done) are in. Phase 6 not started.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -109,7 +109,7 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
   - more lessons per level;
   - and phase 5's people in the loop: someone sneaking up on flies is just what it needs to copy.
 
-### Phase 5 as built (so far: take the wheel, treats)
+### Phase 5 as built
 - **Take the wheel** (🎮 Drive, G; shown while a robot is along): the player's hands (`HumanPilot.drive`) and the camera move onto the nearest robot; its own pilot waits and the player's spider stands still. G again (Give back) hands it back, and the brain's short memory starts afresh. Reset while driving puts the robot back at the start.
 - **Treats** (Treat, T): a glow-jelly treat tossed to the nearest robot within 80 cm. It homes in on the robot, so a moving robot still catches it (a straight arc aimed ahead missed a walking robot). The robot munches and cheers ("Good spider, Boing!"). One every 10 s at most. There's no separate "Good spider!" button: the treat is the praise.
 - **Lessons** (recorder.js `YS.ClimbLessons`; the same grown-up opt-in as recordings): a robot with a learned brain keeps a take of its own (`bot: 1`): its senses and actions ten times a second, who steered (its brain, or the player at the wheel) and when a treat landed. Samples only: a brain's hunt isn't replayed. The server takes `bot` as its one new key.
@@ -117,6 +117,12 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
 - **In the gym**, "Lessons from the Fly hunt" fine-tunes the open brain by copying (DAgger with the player as the coach, and treats as reward-weighted copying): her driving counted 3 times, the brain's own actions in the 2 s before each treat twice, everything else it did once (so learning a few minutes of lessons doesn't wipe out how it hunts). Treats at most one per 10 s keep the credited share small (at most 20 of every 100 decisions). Practice can also keep copying the lessons a little ("Copy my lessons too"). Kept brains carry `lessons` (decisions learned from).
 - **Not measured yet**: whether her lessons get it past level 2. That needs real lessons from her (sneaking up slowly is what it lacks), then a before/after on the every-level test.
 - Human play with no robot is still bit-identical (the replay harness, seeds 3, 7 and 11, old build against new).
+- **Pick the better hunt** is on the new **brains page** (Robot brains, in the Play menu), not after a Fly hunt round (the Fly hunt has no rounds, and a brain's live hunt can't be replayed): two 10 s clips of the brain at its level, the same seed, its own rolls in each (as in practice), played by the env a frame at a time (`env.act` / `frame` / `settle`, which `env.step` is now made of: the gym's hashes are unchanged) and drawn by the Fly hunt's drawing (now `scene.js`). "Watch again" replays them exactly. A pick is kept like a lesson (`pick: [which, n]`, recordings on only). Instead of re-simulating from seed + actions, it keeps what the brain sensed and did (about 40 KB a pick), so it still works after the game changes.
+- **What she likes**, in the gym: a Bradley-Terry model (a `[127, 16, 1]` brain scoring each decision; a clip scores its mean), shifted and scaled to mean 0, spread 1. Practice can add `0.003 × tanh(score)` a decision (at most 1.8 a minute, about two flies), shown on each lesson and in the hack watch. Checked: on the same seed, the play is identical and the returns move by at most 0.03 with it on.
+- **The brain stats page** (the same page): a card a brain with a level (1-based for her: `floor(skill) + 1`, the practice level's name, and a bar to the next), a chart of its level as it learned (`meta.curve`: added by practice once a level has 20 hunts, and by a measurement after teaching and after lessons), how it learned and how many sessions (`meta.rounds`), practice (decisions and hours of hunting), her lessons and picks, how it has done hunting with her in the Fly hunt (flies, time, treats, time driven; the `ys-climb-brainlog` setting) and its size (layers, neurons, connections). Brains kept before this have no curve yet: they show the level they practised at.
+- **The eye view** (Eyes, V, in the Fly hunt): a panel drawn from the senses ten times a second, only while open: the four motion eyes all round (smudges), the front eyes' tunnel (named things with distances, depth tint), light and buzz. V cycles your spider (or the one you drive), each robot, off. Play is bit-identical with it open (harness, seed 7). The rendered 8-eye view (framebuffers) is left for later.
+- The dock now has ten buttons and wraps onto two rows.
+- **Not measured yet**: whether her picks help. They'd need a few dozen picks, then practice with and without "Follow my picks" on the every-level test.
 
 ## 1. How the Fly hunt works today
 

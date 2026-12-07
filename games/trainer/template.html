@@ -27,7 +27,7 @@ input[type=number]{width:90px}
 #hackwatch.bad{color:#ff6b6b}
 canvas#pcurve{height:180px}
 #its{max-height:260px;overflow:auto;display:block}
-#teachout,#bnote,#lessonsout,p.note{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
+#teachout,#bnote,#lessonsout,#picksout,p.note{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
 canvas.wide{width:100%;height:150px;background:var(--panel);border-radius:10px}
 table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid rgba(255,255,255,.08)}
@@ -73,6 +73,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     <label title="How many lessons, at most">Lessons <input id="piters" type="number" min="1" max="100000" value="200"></label>
     <label title="A little reward for having prey ahead, nearer and straighter (it can't be farmed: going round in circles earns nothing)">Hints <input id="pshape" type="number" min="0" max="2" step="0.1" value="0.3"></label>
     <label id="plessonsl" hidden title="While it practises, it also keeps copying your lessons from the Fly hunt a little">Copy my lessons too <input id="plessons" type="checkbox"></label>
+    <label id="ppicksl" hidden title="While it practises, what you liked in your picks (the brains page) counts a little too: never more than a fly or two a minute">Follow my picks <input id="ppicks" type="checkbox"></label>
     <button id="pgo" disabled>Practise the brain</button>
     <div class="wide" id="practiceout" role="status"></div>
     <canvas class="wide" id="pcurve" width="800" height="180" hidden></canvas>
@@ -85,6 +86,12 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     <label>Rounds <input id="lepochs" type="number" min="1" max="20" value="3"></label>
     <button id="lgo" disabled>Learn from my lessons</button>
     <div class="wide" id="lessonsout" role="status"></div>
+  </fieldset>
+  <fieldset id="picks" hidden>
+    <legend>Your picks from the brains page</legend>
+    <p class="wide note">On the brains page (recordings on), “Which hunt was better?” shows two of a brain's hunts and you pick the better one. From those picks a small model learns what you like; practice can follow it (“Follow my picks”, above).</p>
+    <button id="kgo">Learn what I like</button>
+    <div class="wide" id="picksout" role="status"></div>
   </fieldset>
   <fieldset id="tryit">
     <legend>How does it hunt?</legend>

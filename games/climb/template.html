@@ -23,6 +23,11 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 .tag span{font-weight:500;color:var(--acc)}
 .tag.behind{opacity:.5}
 .tag.robot b{color:var(--acc)}
+#eyepanel{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(96px,calc(env(safe-area-inset-top) + 84px));margin:0;width:min(300px,44vw);background:var(--panel);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:6px 6px 4px;pointer-events:none}
+#eyepanel figcaption{font-size:13px;font-weight:700;color:var(--acc);padding:0 4px 4px}
+#eyecv{position:static;display:block;width:100%;height:auto;aspect-ratio:5/3;touch-action:auto}
+.dock .row{flex-wrap:wrap}.dock .row>button{flex:1 0 auto}
+#hint{--hint-gap:122px} /* the dock's buttons take two rows */
 #freed{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:13px;color:var(--dim);background:var(--panel);padding:6px 12px;border-radius:9px;pointer-events:none}
 
 #ys-wardrobe{pointer-events:auto;display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
@@ -35,11 +40,12 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back) and T tosses it a treat. M mutes. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back) and T tosses it a treat. V shows what a spider's eyes see. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
 <div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
 <div id="toast"></div>
+<figure id="eyepanel" hidden><figcaption id="eyewho"></figcaption><canvas id="eyecv" role="img" aria-label="What the spider's eyes see: moving smudges all around, and its front eyes' sharp view ahead"></canvas></figure>
 <div class="dock"><div class="row">
   <button id="leap" class="primary">Leap<kbd>Space</kbd></button>
   <button id="uppies">Uppies<kbd>Q</kbd></button>
@@ -49,6 +55,7 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <button id="robot" title="Bring a robot spider to hunt with you (twice for two; a third time sends them home)">Robot<kbd>B</kbd></button>
   <button id="wheel" hidden aria-pressed="false" title="Take the wheel of your robot friend and show it how to hunt (again to give it back)">Drive<kbd>G</kbd></button>
   <button id="treat" hidden title="Toss your robot friend a glow-jelly treat: Good spider!">Treat<kbd>T</kbd></button>
+  <button id="eyes" aria-pressed="false" title="See what a spider's eight eyes tell it: yours, then each robot's (again to close)">Eyes<kbd>V</kbd></button>
   <button id="snd" aria-pressed="true">Sound<kbd>M</kbd></button>
 </div></div>
 <script>

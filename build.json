@@ -89,6 +89,8 @@
         "hunter.js",
         "recorder.js",
         "pilot.js",
+        "scene.js",
+        "eyes.js",
         "game.js"
       ]
     },
@@ -130,6 +132,30 @@
         "@brain",
         "../climb/hunter.js",
         "worker.js"
+      ]
+    },
+    "brains.html": {
+      "src": "brains",
+      "scripts": [
+        "@arcade-link",
+        "@fly",
+        "@net",
+        "../climb/sdf.js",
+        "../climb/kitchen.js",
+        "../climb/climber.js",
+        "../climb/flies.js",
+        "../climb/fan.js",
+        "../climb/together.js",
+        "../climb/match.js",
+        "../climb/senses.js",
+        "../climb/driver.js",
+        "../climb/bots.js",
+        "../climb/env.js",
+        "@brain",
+        "../climb/hunter.js",
+        "../climb/recorder.js",
+        "../climb/scene.js",
+        "game.js"
       ]
     }
   }

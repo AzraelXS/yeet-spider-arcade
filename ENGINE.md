@@ -37,7 +37,7 @@ build.json           engine module order, and for each built page: its folder an
 build.py             the build
 server.py            the arcade server: serves play/, player accounts (name + password) and their saved data in data/arcade.db
 deploy/              systemd user service for server.py (deploy/install.sh)
-play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, climb.html, starter.html, trainer.html (the robot gym).
+play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, climb.html, brains.html, starter.html, trainer.html (the robot gym).
                      Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
@@ -50,6 +50,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess (the class climbs all over the room), tap anywhere to walk or climb there, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering and climbing over the crates and up the rims |
 | climb.html | games/climb | Fly hunt, in centimetres and at real sizes: a 1.3 cm bold jumping spider (`YS.CLIMB.SIZE`; the game's distances, times and speeds follow it through `L`, `TAU` and `V`) in a real-sized kitchen (`kitchen.js`: solids to climb and drawn-only decor; a sugar cube is 1.6 cm, the counter 91): walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); 'uppies' (front legs raised while aiming a leap, reaching ahead as it takes off; Q / the Uppies button / pad Y: tap for a random gesture, hold and move the mouse to work them, shown to the others too); robot flies in shiny paint that land anywhere and spook if you rush them, drawn to the window and (while it is on) the lamp (`flies.js`); a ceiling fan over the table with the lamp under it and a wall switch to walk into or leap onto (`fan.js`: blades that carry a spider round and fling it off when they spin too fast for its grip, cut silk they sweep through, bat flies away and blow down on whatever falls under them; L / F flip the switches); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble); played together on the home server (`together.js`); robot spiders to hunt with, which see through spider senses and play through the same controls (`bots.js`, below) |
+| brains.html | games/brains | Robot brains: a card for each of the player's kept Fly hunt brains (level, its curve, how it learned, how it did hunting with them, size), and "Which hunt was better?" (two 10 s clips, tap the better) |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow
@@ -157,7 +158,16 @@ exactly the game a person does:
   hands and the camera onto the nearest robot (its own pilot waits; the player's spider stands still), and again
   (G, the Give back button) hands it back (`BrainPilot.resume()` clears its short memory). Reset while driving puts
   the robot back at the start. Treat (T) tosses a glow-jelly treat that homes onto the nearest robot within 80 cm:
-  it munches and cheers. One every 10 s (sim time). Taking the wheel ends a recording of the hunt.
+  it munches and cheers. One every 10 s (sim time). Taking the wheel ends a recording of the hunt. While a brain's
+  robot is along, game.js tallies how it does (flies, time out, treats, time driven) in the `ys-climb-brainlog`
+  setting, by brain name (`'b:' + name`), for the brains page.
+- **The eye view** (eyes.js `YS.EyeView(canvas)`, game.js; the Eyes button, V): a small panel of what a spider's
+  eyes tell it, drawn from `YS.SpiderSenses` ten times a second, only while open: the four motion eyes all the way
+  round (moving things as smudges), the front eyes' tunnel (each thing named, with its distance; depth tints it),
+  the light eyes and the buzz. V cycles: the spider being driven, each robot, off. It only reads (no noise, no
+  randomness), so play is unchanged with it open.
+- **scene.js** `YS.ClimbScene(g, sdf)`: the drawing helpers (kitchen shapes, silk, lines, shadows, the fading
+  spider, `spiderOf(climber, {look, squint, eat})`), shared by the Fly hunt and the brains page's clips.
 - **senses.js** `YS.SpiderSenses(match, driver, {noise})`: what one spider can tell, the way a jumping spider can:
   the big front eyes (a narrow cone: what, exactly where, how far, still things too, plus depth straight ahead), the
   side eyes (motion only: exact bearing, rough distance, never what), the little top eyes (light, left and right),
@@ -176,7 +186,9 @@ exactly the game a person does:
 
 - **env.js** `YS.ClimbEnv()`: the training ground (a "gym" environment). `env.reset(seed, level)` gives what the
   brain sees (the senses), `env.step(action)` holds an action for a tenth of a second (6 frames) and gives
-  `{obs, reward, done, info}`. Actions are a person's controls (`move`, `look`, `sneak`, `leap` held, presses
+  `{obs, reward, done, info}`; to watch one, `env.act(a)`, then `env.frame()` 6 times, then `env.settle()` (what
+  `step` is made of, so it plays the same). `YS.ClimbEnv.skill(level, perMin)`: a brain's level as one number (2.5:
+  halfway through level 2, by its flies a minute there against the curriculum's bar). Actions are a person's controls (`move`, `look`, `sneak`, `leap` held, presses
   `glue`, `snip`, `light`, `fan`). An energy meter (robots only) drains and refills with catches; rewards and the
   practice levels (one still fly, flies that notice late or sooner (`wary`), ... the whole kitchen) and the
   curriculum's bar for each are in `YS.ENV`. `YS.ClimbEnv.scripted(env, level,
@@ -197,6 +209,8 @@ exactly the game a person does:
   live game, ten times a second, like the env. `YS.ClimbBot(match, {brain})` makes a robot friend that uses one.
   For practice the numbers are the middles of bell curves (their widths, `meta.std`, are learned) and the yes/no
   ones are coins: `YS.Hunter.sample(out, logStd, rnd)` rolls an action, `logp` says how likely a roll was.
+  `YS.Hunter.curve.add(meta, steps, skill, how)` / `.points(meta)`: a brain's curve (`meta.curve`, flat whole
+  numbers: thousands of decisions, level × 100, how: copied, practised, lessons, picks; at most 60 points).
 - **recorder.js** `YS.ClimbRecorder` / `YS.ClimbReplay`: recording a person's hunt to teach the robots. Opt-in: a
   grown-up ticks "Teach the robot spiders" on the player's account box (the `ys-climb-record` setting), and only
   where server.py allows it (on at home, off with `--public` unless `--recordings on`). The page's match is then
@@ -207,7 +221,8 @@ exactly the game a person does:
   the wheel ends it (`end: 'brain'` / `'wheel'`). **Lessons** (`YS.ClimbLessons(match, robotDriver, {send})`, the
   same opt-in): a brain's robot keeps a take of its own (`bot: 1`, samples only): its senses and actions ten times
   a second, with two more numbers on each action, who steered (`[WHO]`: 1 its brain, 2 the player at the wheel)
-  and whether a treat landed (`[TREAT]`).
+  and whether a treat landed (`[TREAT]`). **Picks** (the brains page, same opt-in): a take of two clips' samples
+  (`bot: 1`, `end: 'pick'`, `pick: [which, the first clip's n]`; which: 1 the first, 2 the second, 0 the same).
 - **The robot gym** (`play/trainer.html`, from `games/trainer/`; not in the Play menu): runs envs in Web Workers
   (made from the page's own `/*WORKER*/` text, see `build.py`), with a level, the scripted robot or random buttons,
   and counts (flies a minute, falls, flings, switch flips...). "Run it twice" plays one seed in two workers and
@@ -226,12 +241,23 @@ exactly the game a person does:
   hints earned without catches). **How does it hunt?** benches the brain, the scripted robot and random buttons on the same seeds, or (every level) the brain against the scripted
   robot at each practice level. **Lessons from the Fly hunt** (shown with recordings): fine-tunes the open brain by
   copying its lessons: what the player did at the wheel (3 times over), what the brain did in the 2 s before each
-  treat (twice), and the rest of what it did (once, so it keeps how it hunts).
+  treat (twice), and the rest of what it did (once, so it keeps how it hunts). **Your picks** (shown with
+  recordings): "Learn what I like" fits a small model (worker `prefs`: a `[127, 16, 1]` brain scoring each
+  decision's senses and action; a clip scores its mean; Bradley-Terry odds between the two; scaled to mean 0, spread
+  1) and says how often it agrees with the picks (and with some it never saw, from 10 picks on). "Follow my picks"
+  in Practise adds `0.003 × tanh(score)` to each decision's reward (at most 1.8 a minute either way; the hack watch
+  says if it outweighs the flies). Teaching, learning lessons and practising each add to the brain's curve and
+  `meta.rounds`; after teaching and lessons the gym measures its level (`measure()`: 12 hunts a level from 0 until
+  it falls short of the bar).
   **Brains**: kept on the home server for the player logged in (`/api/brains`: list, `get?name=`, POST
   `{player, name, brain}`, `forget`; `data/brains/<player id>/`, at most 20, numbers and a few fixed words only),
   downloaded, or opened from a file. "Use in the Fly hunt" (the `ys-climb-brain` setting) gives it to the Fly
   hunt's robots from the next visit (a recording of the hunt ends when one comes, and its lessons begin);
-  `?brain=off` turns it off for a visit.
+  `?brain=off` turns it off for a visit. Kept brains may carry `curve`, `rounds`, `picks`.
+- **The brains page** (`play/brains.html`, from `games/brains/`; in the Play menu as Robot brains): the player's
+  kept brains as cards, and "Which hunt was better?": two clips of the brain at its level from the same seed with
+  its own rolls (as in practice), played by the env a frame at a time and drawn with scene.js; "Watch again"
+  replays them exactly. Each pick is sent like a lesson (only with recordings on).
 
 **Checking a change to the fly hunt** (`tools/`): `python3 tools/harness.py compare A.html B.html` makes
 `.harness/compare.html`, which plays one scripted session (keys, mouse, a fake game controller, seeded randomness

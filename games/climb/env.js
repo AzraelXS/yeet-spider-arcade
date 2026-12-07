@@ -91,14 +91,18 @@
     env.observe = () => YS.SpiderSenses(env.match, env.d, { noise: opt.noise || 0, rnd: env.rnd }).vec;
 
     // a: the action; null: the driver's own pilot plays (the scripted robot: YS.ClimbEnv.scripted)
-    env.step = (a = {}) => {
-      const M = env.match, d = env.d, sp = d.sp, info = env.info, clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, +x || 0));
-      let lk = [0, 0];
+    env.step = (a = {}) => { env.act(a); for (let i = 0; i < E.REPEAT; i++) env.frame(); return env.settle(); };
+    // the same decision a frame at a time, to watch it (the brains page's clips): env.act(a), then env.frame() REPEAT
+    // times, then env.settle() -> what env.step returns. env.step is just these, so it plays the same
+    let cur = null;
+    env.act = (a = {}) => {
+      const d = env.d, info = env.info;
+      cur = { lk: [0, 0], reward: E.TICK, frames: 0 };
       did = fresh();
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak };
-        d.pilot = { poll() {}, axes: () => axes }; lk = a.look || lk;
+        d.pilot = { poll() {}, axes: () => axes }; cur.lk = a.look || cur.lk;
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
         if (a.snip) d.cutLine();
@@ -106,29 +110,34 @@
         if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
-      let reward = E.TICK;
-      for (let i = 0; i < E.REPEAT; i++) {
-        if (lk[0] || lk[1]) d.look(clampL(lk[0]) / E.REPEAT, clampL(lk[1]) / E.REPEAT);
-        const y0 = sp.p[1];
-        if (env.coach) env.coach.poll(E.DT); // it thinks on what the spider senses as the decision starts, like the brain
-        M.step(E.DT);
-        // a long fall with no safety line: from where it left the surface (a leap starts at the decision, before
-        // this frame) to where it lands. A line out at any point in the flight makes it safe
-        if (sp.state === 'air') {
-          if (!inAir) { inAir = true; fallFrom = y0; }
-          if (sp.line) fallFrom = null;
-        } else if (inAir) {
-          inAir = false;
-          if (fallFrom !== null && fallFrom - sp.p[1] > E.FALL_CM) { reward += E.FALL; info.falls++; }
-          fallFrom = null;
-        }
-        d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
-        if (d.charge >= 0) did.leap = true;
+    };
+    env.frame = () => {
+      const M = env.match, d = env.d, sp = d.sp, info = env.info, lk = cur.lk, clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, +x || 0));
+      if (lk[0] || lk[1]) d.look(clampL(lk[0]) / E.REPEAT, clampL(lk[1]) / E.REPEAT);
+      const y0 = sp.p[1];
+      if (env.coach) env.coach.poll(E.DT); // it thinks on what the spider senses as the decision starts, like the brain
+      M.step(E.DT);
+      // a long fall with no safety line: from where it left the surface (a leap starts at the decision, before
+      // this frame) to where it lands. A line out at any point in the flight makes it safe
+      if (sp.state === 'air') {
+        if (!inAir) { inAir = true; fallFrom = y0; }
+        if (sp.line) fallFrom = null;
+      } else if (inAir) {
+        inAir = false;
+        if (fallFrom !== null && fallFrom - sp.p[1] > E.FALL_CM) { cur.reward += E.FALL; info.falls++; }
+        fallFrom = null;
       }
+      d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
+      if (d.charge >= 0) did.leap = true;
+      cur.frames++;
+    };
+    env.settle = () => {
+      const M = env.match, d = env.d, info = env.info;
+      let reward = cur.reward;
       if (d.charge >= 0) did.leap = true;
       const n = did.n || 1;
       info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
-      did = null;
+      did = null; cur = null;
       env.t += E.DT * E.REPEAT; env.steps++; info.steps = env.steps;
       for (const gold of meals) {
         reward += gold ? E.GOLD : E.CATCH; info.caught++; if (gold) info.gold++;
@@ -142,6 +151,10 @@
     };
     return env;
   };
+
+  // a brain's level as one number (its curve keeps it; the brains page shows it): the practice level it is at, and
+  // how far on to the next, as its flies a minute there against what moving up needs. 2.5: halfway through level 2
+  YS.ClimbEnv.skill = (level, perMin) => level + Math.max(0, Math.min(0.99, (perMin || 0) / (E.CURRICULUM[level] || 1)));
 
   // the scripted robot (bots.js) playing the env, for baselines next to a learned brain: after reset, call this, then
   // env.step(null) (it plays through the driver itself, as in the live game). steady: it plays under a brain's (and a

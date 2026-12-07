@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot brains</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* ROBOT BRAINS (games/brains): the Fly hunt's robot brains, each with how it's doing, and two of its hunts to pick from */
+/*BASE_CSS*/
+html,body{overflow:auto;height:auto}
+main{max-width:980px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) 16px 60px}
+h1{font-size:28px}
+p.lead{color:var(--dim);margin:4px 0 18px}
+#ys-wardrobe{display:inline-block;margin:2px 0 6px;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 12px}
+#ys-wardrobe:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.brain{background:var(--panel);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:14px 16px;display:grid;gap:10px}
+.brain.inuse{border-color:var(--acc)}
+.brain h2{margin:0;font-size:24px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.brain h2 small{font-size:12px;font-weight:700;color:#1a0d02;background:var(--acc);border-radius:6px;padding:2px 7px}
+.level{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;align-items:center}
+.level .big{grid-row:span 2;font-size:15px;color:var(--dim);text-align:center;line-height:1}
+.level .big strong{display:block;font-size:40px;color:var(--glow)}
+.level .what{font-size:14px;color:var(--ink)}
+.bar{height:10px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--glow);border-radius:5px}
+.brain canvas{position:static;width:100%;height:120px;touch-action:auto;background:rgba(0,0,0,.18);border-radius:10px}
+.brain dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font-size:14px}
+.brain dt{color:var(--dim)}.brain dd{margin:0}
+.brain .row{flex-wrap:wrap}.brain .row>button{flex:1 1 auto;white-space:normal;padding:4px 10px}
+#note{color:var(--dim)}
+/* picking the better hunt */
+#pick{position:fixed;inset:0;background:var(--bg);display:grid;grid-template-rows:auto 1fr auto;gap:8px;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));z-index:5}
+#pick header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#pick header h2{margin:0;font-size:22px}
+#pick header p{margin:0;color:var(--dim);font-size:14px}
+.clips{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-height:0}
+@media (orientation:portrait){.clips{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+.clip{position:relative;min-height:0;border-radius:14px;overflow:hidden;border:3px solid transparent}
+.clip canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:auto}
+.clip b{position:absolute;left:10px;top:8px;font-size:22px;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.clip span{position:absolute;right:10px;top:8px;font-size:18px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.clip.won{border-color:var(--glow)}
+#pick .row button{font-size:18px;min-height:56px}
+#pickq{text-align:center;font-size:20px;font-weight:700;margin:0 0 6px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Robot <b>brains</b></h1>
+  <a id="ys-wardrobe" href="index.html">Wardrobe</a>
+  <p class="lead">Your robot spiders' brains, the ones taught in the robot gym. See how each one is doing, pick the one that hunts with you in the Fly hunt, and show it which of its hunts was better.</p>
+  <p id="note" role="status">Looking for brains…</p>
+  <div id="cards"></div>
+</main>
+<div id="pick" hidden role="dialog" aria-modal="true" aria-labelledby="pickh">
+  <header><div><h2 id="pickh">Which hunt was better?</h2><p id="picksub">Two tries from the same start. Watch both, then tap the better one.</p></div><button id="pickx">Done</button></header>
+  <div class="clips">
+    <div class="clip" id="clipA"><canvas aria-label="The first hunt"></canvas><b>1</b><span></span></div>
+    <div class="clip" id="clipB"><canvas aria-label="The second hunt"></canvas><b>2</b><span></span></div>
+  </div>
+  <div><p id="pickq" role="status">Watch them hunt…</p>
+  <div class="row"><button id="pickA" disabled>1 was better</button><button id="pickS" disabled>The same</button><button id="pickB" disabled>2 was better</button><button id="again">Watch again</button></div></div>
+</div>
+<div id="toast"></div>
+<script>
+/*SCRIPTS*/
+</script>
+</body>
+</html>

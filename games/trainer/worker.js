@@ -15,6 +15,9 @@
 //                                                   carry on from one rollout to the next), rolling each action
 //        {t: 'learn', policy?, value?, data: [rollouts], bc?: {obs, tgt, n}, bcWeight, clip, epochs, batch, lr,
 //                                                   ent}   one PPO update (the learner keeps its Adam state)
+//        rollout's pref, prefK: a model of what the player likes (below), and how much its say adds to each decision
+//        {t: 'prefs', pairs: [{a, na, b, nb, y}], epochs, hidden, seed}   learn what the player likes from their picks
+//                                                   (the brains page): a, b: each clip's features, row by row
 //   policy: 'scripted' (bots.js) | 'steady' (it, under a brain's limits: env.js) | 'random' | 'brain' (brain: a saved brain, YS.Brain.save)
 //   out: {t: 'stats', decisions, simSecs, episodes, epSecs, caught, gold, falls, flings, flips, starved, leaps, wallMs}
 //        (the per-hunt counts, and epSecs, only from hunts that have finished)
@@ -23,8 +26,9 @@
 //        {t: 'gathered', obs, tgt, n, caught, secs}   (Float32Arrays, handed over; caught, secs: the brain's, coached)
 //        {t: 'epoch', epoch, train, test, heads}   {t: 'brain', brain, heads}
 //        {t: 'rolled', n, X, raw, logp, adv, ret, hunts: [{level, caught, gold, secs, starved, falls, flings, flips,
-//                                                   leaps, reward, shaped}]}
+//                                                   leaps, reward, shaped, liked}]}
 //        {t: 'learned', policy, value, kl, clipped, vloss, entropy, std, bc}
+//        {t: 'prefs', model, acc, testAcc, tested, n}
 (function () {
   const ENV = YS.ENV, H = YS.HUNTER, N_IN = H.INPUTS, N_OUT = H.ACT.length;
   // a random pilot that holds each choice a little while (pure noise would only jitter on the spot)
@@ -204,7 +208,9 @@
     const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), logStd = pol.meta.std || YS.Hunter.std();
     const r = YS.seeded(m.seed), T = m.steps, K = m.envs, n = T * K, g = m.gamma, lam = m.lam, k = m.shape || 0;
     const pick = () => m.level > 0 && r() < m.mix ? Math.floor(r() * m.level) : m.level;
-    const fresh = h => { h.level = pick(); h.x = h.mind.see(h.e.reset(Math.floor(r() * 2 ** 31), h.level)).slice(); h.reward = 0; h.shaped = 0; };
+    const fresh = h => { h.level = pick(); h.x = h.mind.see(h.e.reset(Math.floor(r() * 2 ** 31), h.level)).slice(); h.reward = 0; h.shaped = 0; h.liked = 0; };
+    // what the player likes (their picks): its say on each decision, at most prefK either way
+    const pref = m.pref ? YS.Brain.load(m.pref) : null, prefK = m.prefK || 0, fx = new Float32Array(N_SENSES + N_OUT);
     if (!hunts || hunts.length !== K) hunts = Array.from({ length: K }, () => { const h = { e: YS.ClimbEnv(), mind: YS.Hunter.mind() }; fresh(h); return h; });
     // a hunt left over from before at a level now off the menu starts again
     for (const h of hunts) if (h.level > m.level) { h.mind.reset(); fresh(h); }
@@ -216,13 +222,14 @@
       const o = YS.Brain.forward(pol, h.x), s = YS.Hunter.sample(o, logStd, r), a = YS.Hunter.action(s.raw);
       raw.set(s.raw, i * N_OUT); logp[i] = s.logp; v[i] = YS.Brain.forward(val, h.x)[0];
       const phi = potential(h.x), st = h.e.step(a);
+      const liked = pref ? prefK * Math.tanh(YS.Brain.forward(pref, features(h.x, st.info.act, fx))[0]) : 0;
       h.mind.did(YS.Hunter.meant(o, s.raw));
       const xn = h.mind.see(st.obs).slice(), phiN = st.done ? 0 : potential(xn);
       const shaped = k * (g * phiN - phi);
-      rew[i] = st.reward + shaped; h.reward += st.reward; h.shaped += shaped;
+      rew[i] = st.reward + shaped + liked; h.reward += st.reward; h.shaped += shaped; h.liked += liked;
       if (st.done) {
         const f = st.info;
-        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3) });
+        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3), liked: +h.liked.toFixed(3) });
         // ran out of energy: the end. Out of time: not the spider's doing, so what it would have gone on to get counts
         stop[i] = 1; nextV[i] = f.truncated ? YS.Brain.forward(val, xn)[0] : 0;
         h.mind.reset(); fresh(h);
@@ -316,6 +323,46 @@
     postMessage({ t: 'learned', policy: YS.Brain.save(pol), value: YS.Brain.save(val), kl: +kl.toFixed(4), clipped: +(clipped / Math.max(1, cnt)).toFixed(3), vloss: +(vloss / Math.max(1, cnt)).toFixed(3), entropy: +(ent / ss).toFixed(3), std: Array.from(logStd, v => +Math.exp(v).toFixed(3)), bc: bcN ? +(bcL / bcN).toFixed(3) : null });
   }
 
+  // ---- what the player likes: their picks (the brains page) ----
+  // The features of one decision: what the spider sensed (as a recording keeps it: -1..1 in 255 steps) and what it did
+  // (YS.Hunter.target). The model: a small brain scoring each decision; a clip's score is its decisions' mean, and
+  // the odds the player picks one clip over the other are the logistic of the difference (Bradley-Terry). Taught on
+  // the picks, then shifted and scaled so its scores average 0 with a spread of 1 (practice adds prefK x tanh of it)
+  const N_SENSES = YS.SENSES.size;
+  function features(x, act, out) {
+    for (let q = 0; q < N_SENSES; q++) out[q] = Math.round(Math.max(-1, Math.min(1, x[q])) * 127) / 127;
+    out.set(YS.Hunter.target(act), N_SENSES);
+    return out;
+  }
+  function prefs(m) {
+    const F = N_SENSES + N_OUT, pairs = m.pairs, net = YS.Brain.create({ sizes: [F, ...(m.hidden || [16]), 1], seed: m.seed || 1 });
+    const T = YS.Brain.trainer(net, { lr: m.lr || 1e-3, decay: m.decay ?? 1e-3 }), x = new Float32Array(F), r = YS.seeded(m.seed || 1);
+    // the last fifth are kept back (once there are enough) to see whether it has learned the player's taste, not the picks
+    const tested = pairs.length >= 10 ? Math.round(pairs.length / 5) : 0, learnN = pairs.length - tested;
+    const score = (rows, n) => { let s = 0; for (let i = 0; i < n; i++) { x.set(rows.subarray(i * F, (i + 1) * F)); s += YS.Brain.forward(net, x)[0]; } return s / n; };
+    const odds = p => 1 / (1 + Math.exp(-(score(p.a, p.na) - score(p.b, p.nb))));
+    const acc = (from, to) => { let ok = 0, n = 0; for (let k = from; k < to; k++) { const p = pairs[k]; if (p.y === 0.5) continue; n++; if ((odds(p) > 0.5) === (p.y === 1)) ok++; } return n ? ok / n : null; };
+    const order = Array.from({ length: learnN }, (_, i) => i), g = new Float32Array(1);
+    for (let ep = 0; ep < (m.epochs || 20); ep++) {
+      for (let i = learnN - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      order.forEach((k, i) => {
+        const p = pairs[k], d = odds(p) - p.y; // how the loss changes with the first clip's score (minus, the second's)
+        for (const [rows, n, sign] of [[p.a, p.na, 1], [p.b, p.nb, -1]]) for (let q = 0; q < n; q++) {
+          x.set(rows.subarray(q * F, (q + 1) * F)); g[0] = sign * d; T.add(x, () => g);
+        }
+        if ((i + 1) % 4 === 0) T.step();
+      });
+      T.step();
+    }
+    // its scores, shifted and scaled to mean 0, spread 1 (over every decision in the picks)
+    let s1 = 0, s2 = 0, n = 0;
+    for (const p of pairs) for (const [rows, k] of [[p.a, p.na], [p.b, p.nb]]) for (let q = 0; q < k; q++) { x.set(rows.subarray(q * F, (q + 1) * F)); const v = YS.Brain.forward(net, x)[0]; s1 += v; s2 += v * v; n++; }
+    const mu = s1 / n, sd = Math.sqrt(Math.max(1e-6, s2 / n - mu * mu)), last = net.layers[net.layers.length - 1];
+    for (let q = 0; q < last.W.length; q++) last.W[q] /= sd;
+    last.b[0] = (last.b[0] - mu) / sd;
+    postMessage({ t: 'prefs', model: YS.Brain.save(net, { kind: 'likes' }), acc: acc(0, learnN), testAcc: acc(learnN, pairs.length), tested, n: pairs.length });
+  }
+
   onmessage = ({ data: m }) => {
     if (m.t === 'bench') bench(m);
     else if (m.t === 'run') run(m);
@@ -326,5 +373,6 @@
     else if (m.t === 'rollout') rollout(m);
     else if (m.t === 'learn') learn(m);
     else if (m.t === 'train') train(m);
+    else if (m.t === 'prefs') prefs(m);
   };
 })();

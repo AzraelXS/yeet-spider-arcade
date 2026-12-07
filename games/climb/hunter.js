@@ -125,6 +125,22 @@
     },
   };
 
+  // a brain's curve (meta.curve, flat, whole numbers for the server): for each point, thousands of decisions practised
+  // by then, its level (YS.ClimbEnv.skill) × 100, and how it learned: HOW[i]. At most CURVE points: past that, every
+  // other older one goes (the newest stays)
+  const HOW = ['copied', 'practised', 'lessons', 'picks'], CURVE = 60;
+  YS.Hunter.curve = {
+    HOW,
+    add(meta, steps, skill, how) {
+      let c = (meta.curve || []).slice();
+      c.push(Math.round((steps || 0) / 1000), Math.round(skill * 100), Math.max(0, HOW.indexOf(how)));
+      if (c.length / 3 > CURVE) { const keep = []; const n = c.length / 3; for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1) keep.push(c[3 * i], c[3 * i + 1], c[3 * i + 2]); c = keep; }
+      meta.curve = c;
+      return meta;
+    },
+    points: meta => { const c = meta.curve || [], out = []; for (let i = 0; i + 2 < c.length; i += 3) out.push({ steps: c[i] * 1000, skill: c[i + 1] / 100, how: HOW[c[i + 2]] }); return out; },
+  };
+
   // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
   // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
   YS.BrainPilot = function (d, match, net, opt = {}) {

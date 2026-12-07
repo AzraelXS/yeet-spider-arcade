@@ -26,11 +26,12 @@ Fly hunt recordings (opt-in, to teach the robot spiders; docs/ai-player-plan.md)
 for a player on the account page. The fly hunt then sends what that player's spider senses and which controls they
 use, nothing else, to POST /api/recordings, kept under data/recordings/<player id>/ (at most RECORD_CAP each).
 A robot friend with a learned brain keeps lessons the same way (a take marked bot: its own senses and actions, who
-steered, and treats). GET /api/recordings (how much), /api/recordings/takes and /api/recordings/take?id= (your own, for training), and
+steered, and treats), and so do the brains page's picks (two clips of a brain hunting, and which one the player
+liked better: pick). GET /api/recordings (how much), /api/recordings/takes and /api/recordings/take?id= (your own, for training), and
 POST /api/recordings/forget (delete them all). They never leave this machine. On by default at home; with --public
 only if started with --recordings on.
 
-Robot brains (the robot gym, play/trainer.html): GET /api/brains (yours), /api/brains/get?name=, POST /api/brains
+Robot brains (the robot gym, play/trainer.html; shown on play/brains.html): GET /api/brains (yours), /api/brains/get?name=, POST /api/brains
 {name, brain} (keep one, at most BRAINS_MAX) and /api/brains/forget {name}. Kept in data/brains/<player id>/.
 
 Forgotten password: a player can give a grown-up's email (optional; one email can be on several players).
@@ -291,7 +292,7 @@ class Recordings:
     """Fly hunt recordings: one folder a player, one file a take (a JSON line for each part the page sends), and
     index.json with each take's seconds. Only numbers, the control words and the senses (base64) get in."""
 
-    KEYS = {'v', 'seed', 'layout', 'secs', 'frames', 'samples', 'end', 'part', 'take', 'bot'}
+    KEYS = {'v', 'seed', 'layout', 'secs', 'frames', 'samples', 'end', 'part', 'take', 'bot', 'pick'}
 
     def __init__(self, path):
         self.path = path
@@ -331,6 +332,12 @@ class Recordings:
             if b['bot'] != 1 or isinstance(b['bot'], bool):
                 return None
             out['bot'] = 1
+        if 'pick' in b:  # two clips of a brain hunting and which one the player picked (the brains page): [which, first's n]
+            pk = b['pick']
+            if not (isinstance(pk, list) and len(pk) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in pk)
+                    and pk[0] in (0, 1, 2) and 0 <= pk[1] <= 100000 and b.get('bot') == 1):
+                return None
+            out['pick'] = pk
         if 'end' in b:
             if not (isinstance(b['end'], str) and RECORD_WORD.match(b['end'])):
                 return None
@@ -418,7 +425,9 @@ class Brains:
     its name. Only the brain's shape, its numbers (base64) and a few plain facts about it get in."""
 
     META = {'kind': str, 'act': str, 'senses': int, 'examples': int, 'epochs': int, 'from': str, 'saved': int,
-            'memory': str, 'level': int, 'steps': int, 'std': list, 'lessons': int}
+            'memory': str, 'level': int, 'steps': int, 'std': list, 'lessons': int, 'rounds': int, 'picks': int,
+            'curve': 'curve'}
+    CURVE_MAX = 240  # numbers in a brain's curve: how its level went as it learned (the brains page's chart)
 
     def __init__(self, path):
         self.path = path
@@ -451,6 +460,9 @@ class Brains:
                 return None
             if want is list and not (isinstance(v, list) and len(v) <= 16 and all(
                     isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and -20 <= x <= 20 for x in v)):
+                return None
+            if want == 'curve' and not (isinstance(v, list) and len(v) <= self.CURVE_MAX and all(
+                    isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 10 ** 9 for x in v)):
                 return None
         return {'v': 1, 'sizes': sizes, 'params': params, 'meta': meta}
 
