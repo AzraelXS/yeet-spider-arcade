@@ -1,0 +1,114 @@
+// climb · match: the fly hunt's rules, without a screen. The kitchen (sdf.js, kitchen.js), the fan, the flies, and
+// the spiders played on this page, each a Climber with a ClimbDriver (driver.js) and whoever drives it. game.js draws
+// it and plays the page's own spider; a robot's page or a trainer can run it with no page at all.
+//   const M = YS.ClimbMatch({ rnd });   M.add(driver)   M.step(dt)   M.sdf, M.fan, M.flies, M.drivers, M.t
+// The first driver added is the page's own spider ("me" playing together, through M.crew: together.js).
+(function (YS) {
+  const { add, sub, dot, len } = YS.math;
+  const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
+
+  YS.ClimbMatch = function (opt = {}) {
+    const rnd = opt.rnd || Math.random;
+    const sdf = YS.Sdf(KIT.solids, 4.8 * T.SIZE, T.RIDE);
+    // the ceiling fan, its lamp and their wall switch (fan.js). The lamp draws flies while it is on; the air under the
+    // fan blows down on a falling spider
+    const fan = YS.Fan(sdf, KIT);
+    for (const l of KIT.lures) if (l.lamp) l.on = () => fan.light;
+    const flies = YS.Flies(sdf, rnd, KIT.lures, { busy: fan.busy, knock: fan.knock });
+    const M = { sdf, fan, flies, drivers: [], t: 0, crew: null, rnd };
+    // each spider starts in its own spot along the counter
+    M.startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
+    // a new spider on the kitchen counter: its Climber, ready for a driver
+    M.climber = (at = KIT.start) => { const c = YS.Climber(sdf); c.wind = fan.wind; c.place(at); return c; };
+    // key: what the spider is called on this page (the page's own is 'me', its robots 'bot-1'...): the owner of its
+    // shapes in sdf.bodies, and its name to the flies when it has no other
+    let made = 0;
+    M.add = d => { d.key = d.key || (M.drivers.length ? 'bot-' + ++made : 'me'); M.drivers.push(d); return d; };
+    M.remove = d => { const i = M.drivers.indexOf(d); if (i >= 0) M.drivers.splice(i, 1); };
+    // what the flies need to know about one of this page's spiders
+    M.prey = d => { const sp = d.sp; return { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
+
+    // ---- spiders on spiders: what each of this page's spiders can climb, and riding on what it stands on ----
+    const BODY_K = 0.25 * L, RIDE_REACH = 1.6, byKey = k => M.drivers.find(d => d.key === k);
+    // d's world of bodies: the others playing (for this page's own spider, as together.js picked them), and this
+    // page's other spiders. Like together.js: walking or leaping it climbs any of them; standing still only one
+    // under it (or the one it rides), so a climber doesn't shove it about; and it never stands on its own rider
+    function bodiesFor(d, remote) {
+      const sp = d.sp, going = sp.state === 'air' || len(sp.v) > 0.5 * T.V, out = remote.slice();
+      for (const e of M.drivers) {
+        if (e === d || (e.on && e.on.key === d.key)) continue;
+        if (going || (d.on && d.on.key === e.key) || dot(sub(e.sp.p, sp.p), sp.up) < -0.1 * T.SIZE) out.push(...e.sp.shapes(e.key, BODY_K));
+      }
+      return out;
+    }
+    // where a spider on this page is, this frame and last: to carry what rides on it
+    const framesOf = k => { const e = byKey(k); return e && e.F ? { Fprev: e.Fprev, F: e.F, id: e.netId, name: e.name } : null; };
+    M.framesOf = framesOf;
+
+    // a spider caught a fly
+    function ate(d, fl) {
+      d.caught += fl.gold ? 3 : 1; d.eatT = 0.9; d.sinceAte = 0;
+      d.feel('eat', fl);
+      d.say(fl.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][d.caught % 4], 900);
+    }
+
+    // ---- one frame ----
+    M.step = dt => {
+      const ds = M.drivers, me = ds[0], crew = M.crew;
+      for (const d of ds) d.before(dt);
+      // the fan: standing on it, a spider goes round with it, until it pulls harder than the feet can grip. Its blades
+      // cut the silk they sweep through (this page's strands here; the others' on their own pages)
+      const onFan = ds.map(d => fan.under(d.sp));
+      for (const s of fan.update(dt)) (s.maker || me.sp).unweb(s);
+      ds.forEach((d, i) => {
+        const sp = d.sp, was = d.riding;
+        d.riding = sp.onFan = onFan[i];
+        if (onFan[i]) {
+          sp.carry(fan.F0, fan.F1);
+          if (fan.pull(sp.p) > YS.FAN.GRIP) { sp.cut(); sp.leap(fan.fling(sp.p, sp.n)); d.riding = sp.onFan = false; d.say('Wheeee!', 1000); d.feel('fling'); }
+          else if (!was && fan.w > 0.3) d.say('Riding the fan!', 900);
+        }
+        if (sp.line && fan.cutting()) {
+          const q = [...sp.line.pts, sp.p];
+          if (d.riding || q.some((a, k) => k && fan.crosses(q[k - 1], a))) { sp.cut(); d.say('The fan cut your line!', 1100); d.feel('lineCut'); }
+        }
+        d.wasAir = sp.state === 'air';
+      });
+      for (const d of ds) { d.Fprev = d.F || d.sp.drawFrame(); d.F = d.sp.drawFrame(); }
+      // the others playing, and this page's own spider riding on them (together.js)
+      if (crew && me) crew.tick(dt, { sneak: me.sneaking, squint: me.charge >= 0 || me.sneaking, eatT: me.eatT, caught: me.caught });
+      const solo = ds.length < 2, remote = solo ? null : sdf.bodies.slice(), everyone = solo ? null : crew ? crew.shapesAll() : [];
+      for (const d of ds) {
+        const sp = d.sp;
+        if (!solo) {
+          sdf.bodies = bodiesFor(d, d === me ? remote : everyone);
+          if (d !== me) { // a robot rides what it stands on (this page's own spider rides with together.js)
+            const under = sp.state === 'stick' ? sdf.bodyAt(sp.p, T.RIDE * RIDE_REACH) : null, fr = under && (framesOf(under.owner) || (crew && crew.frameOf(under.owner)));
+            d.on = under ? { key: under.owner, F: fr && fr.F } : null;
+            if (fr && fr.Fprev && fr.F) sp.carry(fr.Fprev, fr.F);
+          }
+        }
+        sp.step(dt, d.inp);
+        // landed on the switch, or walked into a lever
+        const k = d.wasAir && sp.state === 'stick' ? fan.press(sp.contact(), sp) : fan.nudge(sp, dt);
+        if (k) d.flipped(k);
+      }
+      if (!solo) sdf.bodies = bodiesFor(me, remote); // left as this page's own spider sees them, for together.js
+      // the flies: together, the host runs them (crew.hunt); alone, this page does
+      if (me) {
+        const prey = ds.map(M.prey), ev = crew ? crew.hunt(dt, prey, M.t) : flies.update(dt, prey.map(x => ({ ...x, id: x.key })), M.t);
+        for (const e of ev) ate(ds[e.k || 0], e.fly);
+      }
+      for (const d of ds) {
+        const sp = d.sp;
+        d.eatT = Math.max(0, d.eatT - dt); d.sinceAte = (d.sinceAte || 0) + dt;
+        if (sp.caught) { sp.caught = false; d.say('The line caught you', 1000); d.feel('caught'); }
+        if (sp.hit > 140) d.feel('thud', sp.hit);
+        sp.hit = 0;
+      }
+      M.t += dt;
+      for (const d of ds) d.after(dt);
+    };
+    return M;
+  };
+})(globalThis.YS = globalThis.YS || {});

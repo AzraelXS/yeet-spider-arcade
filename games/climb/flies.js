@@ -61,7 +61,8 @@
     const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 0.6 * YS.CLIMB.SPEED ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 * V ? F.SPOOK_SNEAK : F.SPOOK_WALK;
     const eatenBy = (fl, spiders) => { const s = spiders.find(s => s.id === fl.by); if (s) fl.p = s.mouth; };
     // spiders: [{id, p, speed, air (bool), sneak (bool), mouth, remote}], this page's own spider first. Every spider
-    // spooks them; only this page's spider catches here (the others claim theirs). Returns [{type: 'eat', fly}]
+    // spooks them; only this page's spiders (not remote) catch here: the others claim theirs.
+    // Returns [{type: 'eat', fly, k}], k: which of the spiders caught it
     const ev = [];
     function update(dt, spiders, t) {
       ev.length = 0;
@@ -69,7 +70,8 @@
       for (const fl of list) {
         if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
         if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
-        if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl }); continue; }
+        const k = spiders.findIndex(s => !s.remote && len(sub(fl.p, s.p)) < F.CATCH);
+        if (k >= 0) { fl.state = 'eaten'; fl.by = spiders[k].id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl, k }); continue; }
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
@@ -143,15 +145,17 @@
         if (was === 'gone' || len(sub(fl.p, fl.to)) > 40) fl.p = fl.to.slice();
       });
     }
-    // not the host: glide toward what the host said, and catch flies this page's spider reaches (send the claims)
-    function mirror(dt, me) {
+    // not the host: glide toward what the host said, and catch flies this page's spiders reach (send the claims).
+    // mine: [{id, p, mouth}], this page's spiders. Returns [{type: 'eat', fly, i (which fly), k (which spider)}]
+    function mirror(dt, mine) {
       ev.length = 0;
       for (const [i, fl] of list.entries()) {
         fl.hold = Math.max(0, (fl.hold || 0) - dt);
         if (fl.state === 'gone') continue;
-        if (fl.state === 'eaten') { if (fl.by === me.id) fl.p = me.mouth; else if (fl.to) fl.p = lerp(fl.p, fl.to, damp(14, dt)); fl.timer = Math.max(0.2, (fl.timer || 0.9) - dt); continue; }
+        if (fl.state === 'eaten') { const m = mine.find(s => s.id === fl.by); if (m) fl.p = m.mouth; else if (fl.to) fl.p = lerp(fl.p, fl.to, damp(14, dt)); fl.timer = Math.max(0.2, (fl.timer || 0.9) - dt); continue; }
         if (fl.to) { fl.to = add(fl.to, mul(fl.v, dt)); fl.p = lerp(add(fl.p, mul(fl.v, dt)), fl.to, damp(8, dt)); }
-        if (len(sub(fl.p, me.p)) < F.CATCH) { fl.state = 'eaten'; fl.by = me.id; fl.timer = 0.9; fl.hold = 1.5; ev.push({ type: 'eat', fly: fl, i }); }
+        const k = mine.findIndex(s => len(sub(fl.p, s.p)) < F.CATCH);
+        if (k >= 0) { fl.state = 'eaten'; fl.by = mine[k].id; fl.timer = 0.9; fl.hold = 1.5; ev.push({ type: 'eat', fly: fl, i, k }); }
       }
       return ev;
     }

@@ -48,7 +48,7 @@ play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.ht
 | crossing.html | games/crossing | grid hops as physics launches, traffic/train lanes, rivers of floating junk to ride, blocky vehicle + raft models (`vehicles.js`), endless levels |
 | school.html | games/school | you're the teacher: emotes (`emotes.js`: leg poses + launches) the class of little random-outfit spiders copies, synthesized WebAudio voices (`sounds.js`), recess (the class climbs all over the room), tap anywhere to walk or climb there, cut-away kindergarten room |
 | lab.html | games/lab | grab + flick throwing, stun, self-righting, wandering and climbing over the crates and up the rims |
-| climb.html | games/climb | Fly hunt, in centimetres and at real sizes: a 1.3 cm bold jumping spider (`YS.CLIMB.SIZE`; the game's distances, times and speeds follow it through `L`, `TAU` and `V`) in a real-sized kitchen (`kitchen.js`: solids to climb and drawn-only decor; a sugar cube is 1.6 cm, the counter 91): walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); 'uppies' (front legs raised while aiming a leap, reaching ahead as it takes off; Q / the Uppies button / pad Y: tap for a random gesture, hold and move the mouse to work them, shown to the others too); robot flies in shiny paint that land anywhere and spook if you rush them, drawn to the window and (while it is on) the lamp (`flies.js`); a ceiling fan over the table with the lamp under it and a wall switch to walk into or leap onto (`fan.js`: blades that carry a spider round and fling it off when they spin too fast for its grip, cut silk they sweep through, bat flies away and blow down on whatever falls under them; L / F flip the switches); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble); played together on the home server (`together.js`) |
+| climb.html | games/climb | Fly hunt, in centimetres and at real sizes: a 1.3 cm bold jumping spider (`YS.CLIMB.SIZE`; the game's distances, times and speeds follow it through `L`, `TAU` and `V`) in a real-sized kitchen (`kitchen.js`: solids to climb and drawn-only decor; a sugar cube is 1.6 cm, the counter 91): walk on anything (floor to wall to ceiling on distance fields, `sdf.js`), leap, a safety line that catches, wraps edges and can be climbed, web strands to walk on and trap flies with (`climber.js`); 'uppies' (front legs raised while aiming a leap, reaching ahead as it takes off; Q / the Uppies button / pad Y: tap for a random gesture, hold and move the mouse to work them, shown to the others too); robot flies in shiny paint that land anywhere and spook if you rush them, drawn to the window and (while it is on) the lamp (`flies.js`); a ceiling fan over the table with the lamp under it and a wall switch to walk into or leap onto (`fan.js`: blades that carry a spider round and fling it off when they spin too fast for its grip, cut silk they sweep through, bat flies away and blow down on whatever falls under them; L / F flip the switches); synthesized buzz that leads you to the nearest fly; game controller support (Gamepad API, with rumble); played together on the home server (`together.js`); robot spiders to hunt with, which see through spider senses and play through the same controls (`bots.js`, below) |
 | starter.html | games/starter | the smallest complete game, to copy: tap the floor and the spider walks there (not in the Play menu) |
 
 ## Workflow
@@ -133,6 +133,43 @@ passes messages on and keeps the room's web strands for whoever comes in later, 
 Opened from disk, `YS.Net` returns null and the game plays alone. To try it on one machine, open the game in two
 browsers (or `127.0.0.1` in one and `localhost` in the other, so they can be different players); one browser pane only
 runs the page in front, so two tabs of the same window don't both play.
+
+## The fly hunt's insides: match, drivers, senses, robots
+
+`games/climb/` keeps the rules apart from the screen, so a robot (or, later, a trainer with no page at all) plays
+exactly the game a person does:
+
+- **match.js** `YS.ClimbMatch({rnd})`: the kitchen, fan, flies and rules (catching, riding and being flung off the
+  fan, the fan cutting lines, the wall switch, spiders riding spiders). No DOM, no drawing: `M.add(driver)`,
+  `M.step(dt)`. The first driver is the page's own spider (`me`); `M.crew` is together.js when playing together.
+- **driver.js** `YS.ClimbDriver(climber, match)`: one spider's controls, the only way anything plays it. Verbs:
+  `look(dx, dy)` (turn the aim: "ahead", and where a leap goes), `aimDown()` / `aimUp()` (hold to power a leap,
+  let go to leap), `glue()`, `cutLine()`, `flip('light' | 'fan')`, `ups.down/up/move/play` (uppies); and axes
+  `{x, y, slow, sneak}` from its pilot. A pilot is `{poll(dt), axes()}`. Feedback comes out through `say(text)` and
+  `feel(kind)` (toasts, sound and rumble for a person; nothing, or a little dance, for a robot).
+- **pilot.js** `YS.HumanPilot(driver, {...})`: keys, mouse, touch, the on-screen buttons and a game controller,
+  all turned into the verbs above.
+- **senses.js** `YS.SpiderSenses(match, driver, {noise})`: what one spider can tell, the way a jumping spider can:
+  the big front eyes (a narrow cone: what, exactly where, how far, still things too, plus depth straight ahead), the
+  side eyes (motion only: exact bearing, rough distance, never what), the little top eyes (light, left and right),
+  the leg hairs (the nearest fly's buzz) and its own body. Line of sight for everything. `s.vec` is a
+  `Float32Array(YS.SENSES.size)` laid out by `YS.SENSES.layout` (named and grouped, for a brain and its view).
+- **bots.js** `YS.BotPilot(driver, match, {level})`: the scripted hunter (snap round to movement, look, stalk,
+  hold still and fix it, leap, snip the line), seeing only through its senses and acting only through the verbs.
+  `YS.ClimbBot(match)` makes a whole robot friend (spider, driver, pilot, a random outfit and a name). In the game:
+  the Robot button (B) brings one, then a second; once more sends them home. `?bots=2` brings two at the start and
+  `?botlevel=easy` makes them slower and blurrier-eyed.
+- **Playing together** a robot is a spider of its own in the room: the page asks (`{t: 'bot+', name, look}`), the
+  server makes it a peer named `🤖 <name>` (so a robot always shows as one, and nobody can pass for one) and the
+  page speaks for it (`as: id` on its moves and catches). Robots never host, count toward the 8 in a room
+  (2 a page at most), and go home with their page.
+
+**Checking a change to the fly hunt** (`tools/`): `python3 tools/harness.py compare A.html B.html` makes
+`.harness/compare.html`, which plays one scripted session (keys, mouse, a fake game controller, seeded randomness
+and time) through two builds and reports the first frame where they differ. Serve `.harness/` (for example
+`python3 -m http.server 8765 --directory .harness`), open compare.html, run `await compare({frames: 6000, seed: 7})`.
+A refactor should give `{same: true}`. The harness page also has `H.bench({seeds, secs, kind: 'bot' | 'random'})`:
+headless seeded matches with one robot, catches per minute.
 
 ## Make a new minigame
 

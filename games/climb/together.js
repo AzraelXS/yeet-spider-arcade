@@ -10,6 +10,9 @@
 //   - spiders can climb on each other: every other spider is two capsules in the world (sdf.bodies), and one standing
 //     on another is carried along by it. A rider sends where it is on its carrier (in the carrier's own frame), so
 //     on every page it sits on the carrier as shown there, however late the messages are
+//   - robot spiders (bots.js) this page plays: each joins the room as a spider of its own ('bot+'), which the server
+//     names (a robot always shows as one) and this page speaks for ('as': its id). They hunt, ride and are ridden
+//     like anyone; they go home with the page
 // Opened from disk, or with nobody else around, it changes nothing: the game plays alone as before.
 (function (YS) {
   const { add, sub, mul, dot, len, lerp } = YS.math;
@@ -27,6 +30,10 @@
     const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
     const tags = document.getElementById('tags'), toast = (m, ms) => YS.ui.toast(m, ms);
     let sendT = 0, flyT = 0, stamp = 0, on = null, onSince = 0, meF = null;
+    // this page's robots: {key, name, look, ref, id (the room's, once it answers), d (its driver)}.
+    // locals(key) -> {Fprev, F, id} for a spider played on this page (match.js sets it), to ride on
+    const bots = [];
+    let locals = () => null;
     const net = YS.Net('climb', { look: () => YS.look.current, welcome, join, leave, host, lost, full, message });
     const myId = () => net && net.open ? net.id : 'me';
 
@@ -68,8 +75,10 @@
       for (const s of mine) if (!theirs.has(s.id)) net.send({ t: 'web+', s: wire(s) });
       if (others.size) toast(`Hunting with ${names([...others.values()].map(o => o.name))}!`, 1800);
       if (joined && others.size) joined(1 + (m.you - 1) % 4);
+      for (const b of bots) { b.id = b.d.netId = null; enlist(b); } // the robots come along (a new connection, so again)
     }
-    function join(p) { const o = add1(p); toast(`${o.name} joined the hunt!`, 1500); sendT = SEND; }
+    const enlist = b => net && net.open && net.send({ t: 'bot+', ref: b.key, name: b.name, look: b.look });
+    function join(p) { const o = add1(p); toast(p.bot ? `${p.owner || 'Someone'} brought a robot friend: ${o.name}!` : `${o.name} joined the hunt!`, 1500); sendT = SEND; }
     function leave(p) { const o = others.get(p.id); if (o) toast(`${o.name} went home`, 1300); drop(p.id); }
     function host(mine) { if (mine) { flies.adopt(); if (fan) fan.adopt(); } }
     if (fan) fan.onFlip = () => { if (net) net.send({ t: 'fan', light: fan.light, spin: fan.spin }); };
@@ -77,6 +86,7 @@
     function full() { toast('The kitchen is full!', 1800); }
     function message(m) {
       if (m.t === 's') return state(m);
+      if (m.t === 'bot') { const b = bots.find(x => x.key === m.ref); if (b) { b.id = b.d.netId = Number.isInteger(m.id) ? m.id : null; if (!b.id) toast('No room for a robot in this kitchen', 1500); } return; }
       if (m.t === 'flies') { if (!net.isHost() && m.from === net.host) flies.follow(m.f); return; }
       if (m.t === 'eat') { if (net.isHost() && Number.isInteger(m.i) && ok3(m.p)) flies.claim(m.i, m.p, m.from); return; }
       if (m.t === 'fan' && fan) { if (m.from === net.host && !net.isHost()) fan.follow(m); else fan.set(m.light, m.spin); return; } // the host's, or a flip
@@ -129,7 +139,8 @@
       if (s.on !== null && s.on !== undefined) {
         if (s.on === myId()) Fc = meF;
         else if (s.on === 'fan') Fc = fan ? fan.F1 : null;
-        else { const c = others.get(s.on); if (c && depth < 4) Fc = show(c, dt, depth + 1); }
+        else if (others.has(s.on)) { if (depth < 4) Fc = show(others.get(s.on), dt, depth + 1); }
+        else { const b = bots.find(x => x.id === s.on); if (b) Fc = b.d.F; }
       }
       if (Fc) {
         s.p = outF(Fc, s.lp); s.up = dirOut(Fc, s.lu); s.n = dirOut(Fc, s.ln); s.f = dirOut(Fc, s.lf);
@@ -145,11 +156,11 @@
       // what this spider is standing on, from last frame: another spider carries it along
       const under = sp.state === 'stick' ? sdf.bodyAt(sp.p, T.RIDE * RIDE_REACH) : null, was = on;
       on = under ? under.owner : null;
-      if (on !== null && on !== was && now() - onSince > 2) { const o = others.get(on); if (o) toast(`Piggyback on ${o.name}!`, 1200); }
+      if (on !== null && on !== was && now() - onSince > 2) { const o = others.get(on) || locals(on); if (o) toast(`Piggyback on ${o.name}!`, 1200); }
       if (on !== null) onSince = now();
       meF = sp.drawFrame(); stamp++;
       for (const o of others.values()) { o.eat = Math.max(0, o.eat - dt); show(o, dt); }
-      const ride = on !== null && others.get(on);
+      const ride = on !== null && (others.get(on) || locals(on));
       if (ride && ride.Fprev && ride.F) sp.carry(ride.Fprev, ride.F);
       // the others are something to climb: one under this spider holds it up; walking or leaping, it climbs onto any.
       // Standing still it isn't shoved about by spiders climbing it, and it never stands on its own rider
@@ -166,22 +177,35 @@
         const s = sp.snap();
         const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
           li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), et: r2(mine.eatT), c: mine.caught };
-        const RF = ride && ride.F ? ride.F : fan && fan.riding ? fan.F1 : null;
-        if (RF) Object.assign(m, { on: RF === fan?.F1 ? 'fan' : on, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
+        const RF = ride && ride.F ? ride.F : fan && sp.onFan ? fan.F1 : null;
+        const onId = RF === fan?.F1 ? 'fan' : others.has(on) ? on : ride && ride.id;
+        if (RF && onId != null) Object.assign(m, { on: onId, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
         net.send(m);
+        for (const b of bots) if (b.id) net.send(spiderMsg(b));
       }
       if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) { net.send({ t: 'flies', f: flies.snap() }); if (fan) net.send({ t: 'fan', ...fan.snap() }); } }
     }
-    // the flies for this frame. me: {p, speed, air, sneak, mouth}. Host: run them, scared of every spider here.
-    // Otherwise: show the host's, and tell the host what this spider catches. Returns flies.update's events
-    function hunt(dt, me, t) {
-      const mine = { ...me, id: myId() };
+    // a robot of this page, as the others see it (like this page's own spider, speaking 'as' the robot)
+    function spiderMsg(b) {
+      const d = b.d, c = d.sp, s = c.snap(), u = s.u;
+      const m = { t: 's', as: b.id, ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
+        li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: d.sneaking ? 1 : 0, sq: d.charge >= 0 || d.sneaking ? 1 : 0, u: [u.w, u.l, u.r].map(r2), et: r2(d.eatT), c: d.caught };
+      const RF = d.riding ? (fan && fan.F1) : d.on && d.on.F, onId = d.riding ? 'fan' : d.on && (d.on.key === 'me' ? myId() : others.has(d.on.key) ? d.on.key : (bots.find(x => x.key === d.on.key) || {}).id);
+      if (RF && onId != null) Object.assign(m, { on: onId, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
+      return m;
+    }
+    // the flies for this frame. mine: this page's spiders [{p, speed, air, sneak, mouth, key}], its own first. Host: run
+    // them, scared of every spider here. Otherwise: show the host's, and tell the host what these catch.
+    // Returns flies.update's events (k: which of mine caught it)
+    const idOf = x => x.key === 'me' ? myId() : (bots.find(b => b.key === x.key) || {}).id || x.key;
+    function hunt(dt, list, t) {
+      const mine = list.map(x => ({ ...x, id: idOf(x) }));
       if (net && !net.isHost()) {
         const ev = flies.mirror(dt, mine);
-        for (const e of ev) net.send({ t: 'eat', i: e.i, p: v3(me.p), to: net.host });
+        for (const e of ev) net.send({ t: 'eat', i: e.i, p: v3(mine[e.k].p), to: net.host, ...(Number.isInteger(mine[e.k].id) && e.k ? { as: mine[e.k].id } : {}) });
         return ev;
       }
-      const all = [mine];
+      const all = [...mine];
       for (const o of others.values()) if (o.seen) {
         const c = o.c;
         all.push({ id: o.id, p: c.p, speed: c.state === 'stick' ? len(c.v) : 0, air: c.state === 'air', sneak: o.sneak, mouth: c.mouth(), remote: true });
@@ -201,8 +225,14 @@
       }
     }
 
+    // a robot joins (bots.js): b = {name, look, d (its driver, already in the match)}; and goes home
+    function addBot(b) { b.key = b.d.key; b.id = b.d.netId = null; bots.push(b); b.d.sp.onWeb = sp.onWeb; enlist(b); }
+    function removeBot(b) { const i = bots.indexOf(b); if (i < 0) return; bots.splice(i, 1); if (b.id && net) net.send({ t: 'bot-', id: b.id }); }
+    // every other spider as something to climb (a robot of this page uses all of them)
+    const shapesAll = () => [...others.values()].filter(o => o.seen).flatMap(o => o.c.shapes(o.id, BODY_K));
     return {
-      net, tick, hunt, label,
+      net, tick, hunt, label, addBot, removeBot, shapesAll, setLocals: f => { locals = f; },
+      frameOf: id => { const o = others.get(id); return o && o.F ? { Fprev: o.Fprev, F: o.F } : null; },
       others: () => [...others.values()].filter(o => o.seen),
       crew: () => [...others.values()].map(o => o.name),
       slot: () => net && net.open && others.size ? 1 + (net.id - 1) % 4 : 0,

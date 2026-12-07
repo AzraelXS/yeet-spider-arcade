@@ -106,7 +106,7 @@
       const q = [...C.line.pts, at];
       C.line = null;
       for (let i = 1; i < q.length; i++) if (len(sub(q[i], q[i - 1])) > 0.4 * L) {
-        const s = { type: 'cap', a: q[i - 1], b: q[i], r: T.SILK, id: Math.random().toString(36).slice(2, 10), web: YS.look.current.web, mine: true };
+        const s = { type: 'cap', a: q[i - 1], b: q[i], r: T.SILK, id: Math.random().toString(36).slice(2, 10), web: C.web === undefined ? YS.look.current.web : C.web, mine: true, maker: C };
         sdf.strands.push(s); if (C.onWeb) C.onWeb('add', s);
       }
       const mine = sdf.strands.filter(s => s.mine);

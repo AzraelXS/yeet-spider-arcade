@@ -21,7 +21,7 @@
 
   YS.Fan = function (sdf, KIT) {
     const K = KIT.fan, hub = K.hub, ev = sdf.eval, Z = K.face;
-    const F = { light: true, spin: false, w: 0, angle: 0, riding: false };
+    const F = { light: true, spin: false, w: 0, angle: 0 };
     let held = 0; // seconds a flip made here wins over what the host last said (until the host has heard of it)
     const axes = a => ({ x: [Math.cos(a), 0, -Math.sin(a)], z: [Math.sin(a), 0, Math.cos(a)] });
     F.frame = () => { const { x, z } = axes(F.angle); return { o: hub, x, y: [0, 1, 0], z }; };
@@ -116,31 +116,34 @@
       const k = (F.w / FAN.SPIN) ** 2 * (1 - r / (K.reach + 4)) * (0.4 + 0.6 * (y - 76) / (hub[1] - 77));
       return [0, -FAN.DRAFT * k, 0];
     };
+    // what a spider's eyes see moving: each blade's middle, and how fast it goes (nothing while the fan is still)
+    F.movers = () => Math.abs(F.w) < 0.3 ? [] : blades.map(s => { const p = add(s.c, [0, 0, 0]); return { p, v: speedAt(p) }; });
     // flies: no landing on it while it turns; one in a blade's way is batted off
     F.busy = p => Math.abs(F.w) > 0.2 && dist(turning, p) < 3;
     F.knock = p => Math.abs(F.w) > 0.5 && dist(swept, p) < 1.5 ? add(mul(speedAt(p), 1.2), [0, -15, 0]) : null;
 
     // ---- the switch: walk into a lever, or land a leap on it (or on its side of the plate), and it flips ----
-    // after a flip it rests (armed false) until the spider has kept clear of both levers for a moment, so walking on
-    // over the lever where it now stands doesn't flip it straight back
-    let armed = true, calm = 0;
+    // after a flip it rests (not armed) until that spider has kept clear of both levers for a moment, so walking on
+    // over the lever where it now stands doesn't flip it straight back. Each spider has its own (c._switch)
     const PUSH = 1, CLEAR = 1.3, REST = 1.2; // cm from a lever that pushes it, cm that counts as clear, seconds clear
-    // a spider landing at p. Returns 'light' | 'fan' | null
-    F.press = p => {
+    const sw = c => c ? c._switch || (c._switch = { armed: true, calm: 0 }) : { armed: true, calm: 0 };
+    // spider c landing at p. Returns 'light' | 'fan' | null
+    F.press = (p, c) => {
       const b = K.plate;
       if (p.some((v, i) => v < b.min[i] - 1 || v > b.max[i] + 1)) return null;
-      const kind = p[0] < (K.levers.light[0] + K.levers.fan[0]) / 2 ? 'light' : 'fan';
-      F.flip(kind); armed = false; calm = 0;
+      const kind = p[0] < (K.levers.light[0] + K.levers.fan[0]) / 2 ? 'light' : 'fan', S = sw(c);
+      F.flip(kind); S.armed = false; S.calm = 0;
       return kind;
     };
     // every frame, a spider walking about: bumping into a lever flips it. Returns 'light' | 'fan' | null
     F.nudge = (c, dt) => {
       if (c.state !== 'stick') return null;
+      const S = sw(c);
       let kind = null, d = Infinity;
       for (const k of ['light', 'fan']) { const e = ev(levers[k], c.p).d; if (e < d) { d = e; kind = k; } }
-      if (d > CLEAR) { calm += dt; if (calm > REST) armed = true; } else calm = 0;
-      if (!armed || d > PUSH) return null;
-      F.flip(kind); armed = false; calm = 0;
+      if (d > CLEAR) { S.calm += dt; if (S.calm > REST) S.armed = true; } else S.calm = 0;
+      if (!S.armed || d > PUSH) return null;
+      F.flip(kind); S.armed = false; S.calm = 0;
       return kind;
     };
     F.flip = kind => { if (kind === 'light') F.light = !F.light; else F.spin = !F.spin; held = 1.5; setLevers(); if (F.onFlip) F.onFlip(kind); };

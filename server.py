@@ -54,6 +54,7 @@ LIVE_MSG = 64 * 1024        # biggest message a page may send
 LIVE_STRANDS = 240          # web strands a room keeps
 LIVE_IDLE = 75              # seconds of silence before a page counts as gone (pages ping every 10)
 LIVE_RELAY = ('s', 'flies', 'eat', 'fan')  # passed on as they are, marked with who sent them
+LIVE_BOTS = 2               # robot spiders one page can bring (they count toward LIVE_MAX)
 
 
 class DB:
@@ -380,13 +381,13 @@ class Live:
         self.next = 1
 
     def _host(self, room):
-        ps = sorted(room['peers'].values(), key=lambda p: p['id'])
+        ps = sorted((p for p in room['peers'].values() if not p['bot']), key=lambda p: p['id'])  # robots never host
         here = [p for p in ps if not p['away']]
         return (here or ps)[0]['id'] if ps else None
 
     def _tell(self, room, msg, but=None):
         for p in room['peers'].values():
-            if p['id'] != but:
+            if p['id'] != but and p['ws']:
                 p['ws'].send(msg)
 
     def _rehost(self, room):
@@ -410,11 +411,12 @@ class Live:
                 ws.send({'t': 'full'})
                 return
             me = {'id': self.next, 'name': player['name'] if player else 'Guest', 'player': player['id'] if player else None,
-                  'look': hi.get('look') if isinstance(hi.get('look'), dict) else None, 'away': bool(hi.get('away')), 'ws': ws}
+                  'look': hi.get('look') if isinstance(hi.get('look'), dict) else None, 'away': bool(hi.get('away')), 'ws': ws, 'bot': None}
             self.next += 1
             room['peers'][me['id']] = me
             self._rehost(room)
-            pub = lambda p: {'id': p['id'], 'name': p['name'], 'player': p['player'], 'look': p['look']}
+            pub = lambda p: {'id': p['id'], 'name': p['name'], 'player': p['player'], 'look': p['look'], **({'bot': True, 'owner': p['owner']} if p['bot'] else {})}
+            mine = {}  # this page's robot spiders: id -> peer
             ws.send({'t': 'welcome', 'you': me['id'], 'host': room['host'], 'peers': [pub(p) for p in room['peers'].values() if p is not me],
                      'strands': list(room['strands'].values())})
             self._tell(room, {'t': 'join', **pub(me), 'host': room['host']}, but=me['id'])
@@ -432,11 +434,14 @@ class Live:
                 t = m.get('t')
                 with self.lock:
                     if t in LIVE_RELAY:
-                        m['from'] = me['id']
+                        # a page speaks for its own robots ('as'), never for anyone else
+                        a = m.get('as')
+                        m['from'] = a if type(a) is int and a in mine else me['id']
+                        m.pop('as', None)
                         to = m.get('to')
                         if to is not None:
                             p = room['peers'].get(to)
-                            if p:
+                            if p and p['ws']:
                                 p['ws'].send(m)
                         else:
                             self._tell(room, m, but=me['id'])
@@ -455,6 +460,24 @@ class Live:
                             room['strands'].pop(i, None)
                         if ids:
                             self._tell(room, {'t': 'web-', 'ids': ids, 'from': me['id']}, but=me['id'])
+                    elif t == 'bot+':
+                        # a robot spider joins, played by this page; the server names it, so it always shows as one
+                        ref = m.get('ref') if isinstance(m.get('ref'), str) and len(m['ref']) <= 20 else None
+                        if len(mine) >= LIVE_BOTS or len(room['peers']) >= LIVE_MAX:
+                            ws.send({'t': 'bot', 'ref': ref, 'id': None})
+                            continue
+                        bot = {'id': self.next, 'name': '\U0001F916 ' + (clean_name(m.get('name')) or 'Robot'), 'player': None,
+                               'look': m.get('look') if isinstance(m.get('look'), dict) else None, 'away': False, 'ws': None,
+                               'bot': me['id'], 'owner': me['name']}
+                        self.next += 1
+                        room['peers'][bot['id']] = mine[bot['id']] = bot
+                        ws.send({'t': 'bot', 'ref': ref, 'id': bot['id']})
+                        self._tell(room, {'t': 'join', **pub(bot), 'host': room['host']}, but=me['id'])
+                    elif t == 'bot-':
+                        bot = mine.pop(m.get('id'), None) if type(m.get('id')) is int else None
+                        if bot:
+                            room['peers'].pop(bot['id'], None)
+                            self._tell(room, {'t': 'leave', 'id': bot['id'], 'host': room['host']}, but=me['id'])
                     elif t == 'away':
                         me['away'] = bool(m.get('v'))
                         if self._rehost(room):
@@ -463,10 +486,14 @@ class Live:
         finally:
             with self.lock:
                 room['peers'].pop(me['id'], None)
-                if not room['peers']:
+                for b in mine:  # a page's robots go home with it
+                    room['peers'].pop(b, None)
+                if not any(not p['bot'] for p in room['peers'].values()):
                     self.rooms.pop(game, None)  # everyone left: the next game starts with a clean kitchen
                 else:
                     self._rehost(room)
+                    for b in mine:
+                        self._tell(room, {'t': 'leave', 'id': b, 'host': room['host']})
                     self._tell(room, {'t': 'leave', 'id': me['id'], 'host': room['host']})
 
 

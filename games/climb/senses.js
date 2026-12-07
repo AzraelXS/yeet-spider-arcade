@@ -1,0 +1,180 @@
+// climb · senses: what one spider can tell about the kitchen, the way a jumping spider can. This is all a robot
+// spider's brain gets (bots.js, and later a learned brain); a person's play can be put through it too, to learn from.
+//   const s = YS.SpiderSenses(match, driver, { noise })   s.vec: Float32Array(YS.SENSES.size); the rest says the same
+//   in plain parts (front, blips, buzz, light, depth, body), for a scripted robot and for showing what it sees.
+//
+// Eight eyes, as on Phidippus audax, all on the body (which way the body faces, not the camera):
+//   AME (2, the big front pair): a narrow cone straight ahead, sharp. They see still things too: what each one is
+//     (a fly, a golden fly, a spider, a fan blade), exactly where (bearing) and how far, whether it moves or is stuck
+//     in silk. Plus how deep the view is straight ahead (their depth sense: how far the surface is along 5 rays).
+//   ALE (2, the front corners) and PLE (2, the sides, round to behind): wide motion detectors. Only moving things,
+//     an exact bearing (a jumping spider turns to face movement in one go), a rough distance (near / mid / far),
+//     and how much it moves; never what it is. A small blind spot straight behind.
+//   PME (2, tiny, on top): only light: how bright it is to the left and to the right (the lamp, the window).
+// Everything seen needs a clear line of sight (sdf.march): hiding behind the toaster works.
+// Also: the hairs on the legs hear the buzz of the nearest fly in the air (as loud, as near, as the game's own buzz
+// sound is to a person), and the body knows itself: which way is down, how it moves, where it stands, its line, the
+// leap it is holding, where its aim points, how long since it ate, and what each foot touches.
+(function (YS) {
+  const { add, sub, mul, dot, len, norm, clamp } = YS.math;
+  const { outF } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L, DEG = Math.PI / 180;
+  const S = YS.SENSES = {
+    FRONT_CONE: 15 * DEG, FRONT_RANGE: 200, FRONT_N: 3, // the principal eyes: half-angle, cm, things reported
+    MOTION_RANGE: 120, MOVE_MIN: 1.5, BLIPS: 2,          // the motion eyes: cm, cm/s that counts as moving, blips each
+    NEAR: 10, MID: 40,                                   // rough distance: nearer than NEAR is near, then mid, then far
+    PITCH: 80 * DEG,                                     // the motion eyes see this far above and below the body's level
+    BUZZ_RANGE: 110, DEPTH_RANGE: 100,
+    KINDS: ['fly', 'gold', 'spider', 'fan'],
+    // the motion eyes: yaw from..to (degrees; 0 ahead, positive to the right)
+    EYES: [{ name: 'ALE-L', from: -70, to: 10 }, { name: 'ALE-R', from: -10, to: 70 }, { name: 'PLE-L', from: -170, to: -55 }, { name: 'PLE-R', from: 55, to: 170 }],
+    DEPTH: [[0, 0], [-10, 0], [10, 0], [0, -10], [0, 10]], // the front eyes' depth rays: [yaw, pitch] degrees
+  };
+
+  // ---- the layout of s.vec: groups of named numbers (the brain view labels its inputs with these) ----
+  const layout = [], at = {};
+  const group = (g, names) => { at[g] = layout.length; for (const n of names) layout.push({ group: g, name: n }); };
+  for (let i = 0; i < S.FRONT_N; i++) group('front' + (i + 1), ['seen', ...S.KINDS, 'yaw', 'pitch', 'dist', 'moving', 'stuck']);
+  group('depth', S.DEPTH.map(([y, p]) => `depth ${y},${p}`));
+  for (const e of S.EYES) for (let i = 0; i < S.BLIPS; i++) group(`${e.name} ${i + 1}`, ['seen', 'sin', 'cos', 'pitch', 'far', 'speed']);
+  group('buzz', ['loud', 'sin', 'cos', 'pitch']);
+  group('light', ['left', 'right']);
+  group('body', ['down x', 'down y', 'down z', 'vel x', 'vel y', 'vel z', 'stick', 'air', 'hanging', 'on silk', 'on fan', 'on spider',
+    'line', 'taut', 'line len', 'power', 'aiming', 'aim yaw', 'aim pitch', 'hungry', ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => 'foot ' + i)]);
+  S.layout = layout; S.size = layout.length; S.at = at;
+
+  const gauss = rnd => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const bulb = KIT.solids.find(s => s.o && s.o.lamp === 'bulb'), windowLure = KIT.lures.find(l => !l.lamp);
+  const mid = b => b.min.map((v, i) => (v + b.max[i]) / 2);
+  const WINDOW = windowLure && mid(windowLure.land), BULB = bulb && (bulb.c || mid(bulb));
+
+  // a bounding ball for each solid ({c, r}), made afresh each time (the fan's blades and the switch levers move)
+  function boundsOf(solids) {
+    return solids.map(s => {
+      if (s.type === 'box') { const c = s.min.map((v, i) => (v + s.max[i]) / 2); return { c, r: len(sub(s.max, c)) }; }
+      if (s.type === 'cyl') return { c: add(s.c, [0, s.h / 2, 0]), r: Math.hypot(s.r, s.h / 2) };
+      if (s.type === 'cap') return { c: mul(add(s.a, s.b), 0.5), r: len(sub(s.b, s.a)) / 2 + s.r };
+      if (s.type === 'rbox') return { c: s.c, r: len(s.h) };
+      return { c: s.c, r: s.r };
+    });
+  }
+
+  // everything there is to see, besides the spider looking: {kind, p, v, speed, stuck}
+  function things(match, self) {
+    const out = [];
+    for (const fl of match.flies.list) {
+      if (fl.state !== 'fly' && fl.state !== 'land' && fl.state !== 'stuck') continue;
+      const stuck = fl.state === 'stuck', v = fl.state === 'fly' ? fl.v : [0, 0, 0];
+      out.push({ kind: fl.gold ? 'gold' : 'fly', p: fl.p, v, speed: stuck ? 6 : len(v), stuck, fly: fl });
+    }
+    const spider = c => out.push({ kind: 'spider', p: c.p, v: c.v, speed: len(c.v), stuck: false });
+    for (const d of match.drivers) if (d !== self) spider(d.sp);
+    if (match.crew) for (const o of match.crew.others()) spider(o.c);
+    for (const m of match.fan.movers()) out.push({ kind: 'fan', p: m.p, v: m.v, speed: len(m.v), stuck: false });
+    return out;
+  }
+
+  // opt: {noise: radians of wobble in every bearing, rnd}
+  YS.SpiderSenses = function (match, d, opt = {}) {
+    const sp = d.sp, sdf = match.sdf, rnd = opt.rnd || Math.random, noise = opt.noise || 0;
+    const F = sp.drawFrame(), SH = YS.spiderShape, eye = outF(F, mul([0, 0.3, SH.FACE_Z], T.SIZE));
+    const v = new Float32Array(S.size);
+    const local = q => { const r = sub(q, eye); return [dot(r, F.x), dot(r, F.y), dot(r, F.z)]; };
+    const bearing = (q, n = noise) => { const l = local(q); return { yaw: Math.atan2(-l[0], l[2]) + (n && gauss(rnd) * n), pitch: Math.atan2(l[1], Math.hypot(l[0], l[2])) + (n && gauss(rnd) * n), dist: len(l) }; };
+    const dir = (yaw, pitch) => add(add(mul(F.z, Math.cos(pitch) * Math.cos(yaw)), mul(F.x, -Math.cos(pitch) * Math.sin(yaw))), mul(F.y, Math.sin(pitch)));
+    // how far the eye sees from a toward b before something solid is in the way: a march along the line, in steps of
+    // at least 0.35 cm (an eye just above a worktop looks along it, and finer steps there cost far more than they tell),
+    // over only the solids whose bounding balls come near the line. That is exact for what blocks it: a solid whose
+    // ball misses the line can't be in the way, and the march never steps into the ones it keeps
+    const balls = boundsOf(sdf.solids);
+    const march = (a, b) => {
+      const D = len(sub(b, a)), u = mul(sub(b, a), 1 / (D || 1)), near = [];
+      for (let i = 0; i < balls.length; i++) {
+        const B = balls[i], w = sub(B.c, a), t = clamp(dot(w, u), 0, D), off = len(sub(w, mul(u, t)));
+        if (off < B.r + 0.5) near.push(sdf.solids[i]);
+      }
+      if (!near.length) return D;
+      let t = 0;
+      for (let i = 0; i < 240 && t < D; i++) {
+        const p = add(a, mul(u, t)); let e = Infinity;
+        for (const s of near) { const d = sdf.eval(s, p).d; if (d < e) e = d; }
+        if (e < 0) return t; t += Math.max(0.35, e);
+      }
+      return D;
+    };
+    const clear = (q, dist) => march(eye, q) >= dist - 0.4 * L;
+    const out = { vec: v, front: [], blips: [], buzz: null, light: { left: 0, right: 0 }, depth: [], eye, frame: F };
+
+    // ---- the front eyes ----
+    const all = things(match, d), front = [];
+    for (const t of all) {
+      const b = bearing(t.p);
+      if (b.dist > S.FRONT_RANGE || Math.hypot(b.yaw, b.pitch) > S.FRONT_CONE || !clear(t.p, b.dist)) continue;
+      const dist = b.dist * (1 + (noise && 0.1 * gauss(rnd) * noise));
+      front.push({ kind: t.kind, yaw: b.yaw, pitch: b.pitch, dist, moving: t.speed > S.MOVE_MIN, stuck: t.stuck, at: add(eye, mul(dir(b.yaw, b.pitch), dist)) });
+    }
+    front.sort((a, b) => a.dist - b.dist);
+    out.front = front.slice(0, S.FRONT_N);
+    out.front.forEach((f, i) => {
+      const o = at['front' + (i + 1)];
+      v[o] = 1; v[o + 1 + S.KINDS.indexOf(f.kind)] = 1;
+      v[o + 5] = f.yaw / S.FRONT_CONE; v[o + 6] = f.pitch / S.FRONT_CONE; v[o + 7] = Math.min(f.dist, S.FRONT_RANGE) / 100; v[o + 8] = f.moving ? 1 : 0; v[o + 9] = f.stuck ? 1 : 0;
+    });
+    S.DEPTH.forEach(([y, p], i) => { const r = march(eye, add(eye, mul(dir(y * DEG, p * DEG), S.DEPTH_RANGE))) / S.DEPTH_RANGE; out.depth.push(r); v[at.depth + i] = r; });
+
+    // ---- the motion eyes: each keeps its most striking moving things (fast and near) ----
+    const per = S.EYES.map(() => []);
+    for (const t of all) {
+      if (t.speed <= S.MOVE_MIN) continue;
+      const b = bearing(t.p);
+      if (b.dist > S.MOTION_RANGE || Math.abs(b.pitch) > S.PITCH) continue;
+      const yd = b.yaw / DEG, eyes = S.EYES.map((e, i) => yd >= e.from && yd <= e.to ? i : -1).filter(i => i >= 0);
+      if (!eyes.length || !clear(t.p, b.dist)) continue;
+      const far = b.dist < S.NEAR ? 0 : b.dist < S.MID ? 0.5 : 1, strike = t.speed / Math.max(b.dist, 1);
+      for (const i of eyes) per[i].push({ eye: S.EYES[i].name, yaw: b.yaw, pitch: b.pitch, far, speed: Math.min(1, t.speed / 40), strike });
+    }
+    per.forEach((list, e) => {
+      list.sort((a, b) => b.strike - a.strike);
+      list.slice(0, S.BLIPS).forEach((bl, i) => {
+        const o = at[`${S.EYES[e].name} ${i + 1}`];
+        v[o] = 1; v[o + 1] = Math.sin(bl.yaw); v[o + 2] = Math.cos(bl.yaw); v[o + 3] = bl.pitch / (Math.PI / 2); v[o + 4] = bl.far; v[o + 5] = bl.speed;
+        out.blips.push(bl);
+      });
+    });
+
+    // ---- the leg hairs: the nearest fly's buzz (as the game's buzz sound: quieter when it has landed) ----
+    let best = null, bd = Infinity;
+    for (const t of all) if (t.kind === 'fly' || t.kind === 'gold') { const dd = len(sub(t.p, eye)); if (dd < bd) { bd = dd; best = t; } }
+    if (best && bd < S.BUZZ_RANGE) {
+      const near = 1 - bd / S.BUZZ_RANGE, loud = near * near * (best.fly.state === 'land' ? 0.15 : 1), b = bearing(best.p);
+      if (loud > 0.01) {
+        out.buzz = { loud, yaw: b.yaw, pitch: b.pitch };
+        v[at.buzz] = loud; v[at.buzz + 1] = Math.sin(b.yaw); v[at.buzz + 2] = Math.cos(b.yaw); v[at.buzz + 3] = b.pitch / (Math.PI / 2);
+      }
+    }
+
+    // ---- the little eyes on top: light, left and right ----
+    for (const [q, on] of [[BULB, match.fan.light], [WINDOW, true]]) {
+      if (!q || !on) continue;
+      const b = bearing(q), k = 1 / (1 + (b.dist / 100) ** 2);
+      if (!clear(q, b.dist - 6)) continue; // (to the lamp or window itself, not into it)
+      out.light.left += k * (0.5 - 0.5 * Math.sin(b.yaw)); out.light.right += k * (0.5 + 0.5 * Math.sin(b.yaw));
+    }
+    v[at.light] = out.light.left; v[at.light + 1] = out.light.right;
+
+    // ---- the body ----
+    const inB = w => [dot(w, F.x), dot(w, F.y), dot(w, F.z)], down = inB([0, -1, 0]), vel = inB(sp.v), o = at.body;
+    const hanging = sp.hanging(), state = hanging ? 'hanging' : sp.state;
+    const nearSilk = sp.state === 'stick' && sdf.strands.some(s => sdf.eval(s, sp.p).d < T.RIDE * 1.6);
+    const onSpider = sp.state === 'stick' && !!sdf.bodyAt(sp.p, T.RIDE * 1.6);
+    const ab = bearing(add(eye, d.fwd()), 0), aimYaw = ab.yaw, aimPitch = ab.pitch; // where the aim points, from the body
+    const feet = sp.feet.map(ft => clamp(1 - sdf.exact(ft.p).d / (0.3 * T.SIZE), 0, 1));
+    const body = [...down, ...vel.map(x => clamp(x / 30, -3, 3)), state === 'stick' ? 1 : 0, state === 'air' ? 1 : 0, hanging ? 1 : 0,
+      nearSilk ? 1 : 0, d.riding ? 1 : 0, onSpider ? 1 : 0,
+      sp.line ? 1 : 0, sp.line && sp.line.taut ? 1 : 0, sp.lineLen() / T.LINE, d.charge >= 0 ? d.power() : 0, d.charge >= 0 ? 1 : 0,
+      aimYaw / Math.PI, aimPitch / (Math.PI / 2), Math.min(1, (d.sinceAte || 0) / 60), ...feet];
+    body.forEach((x, i) => { v[o + i] = x; });
+    out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet };
+    return out;
+  };
+  YS.SpiderSenses.things = things;
+})(globalThis.YS = globalThis.YS || {});

@@ -1,0 +1,121 @@
+# AI spider for the Fly hunt: what's there now, and a phased plan
+
+Status: **phase 1 built** (approved 2026-12-06 with the recommendations in section 4). Phases 2–6 not started.
+
+### Phase 1 as built
+- `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
+- Robots join with the Robot button (B), at most 2 per page, or with `?bots=N` (`&botlevel=easy` for a slower, blurrier one). The server names them "🤖 …", lets only their own page speak for them, never makes one host, and sends them home with their page. **The home server needs a restart for this part.**
+- Replay check (`tools/replay-harness.js`, `tools/harness.py`): with no robots, the game is bit-identical to the old build, every frame for 6000 frames (seeds 3, 7, 11: hash `cec846eb` for seed 7). It notices a 0.1% change in leap speed in the first frame.
+- Cost: with no robots, nothing changes. Each robot looks 10 times a second: its senses take 0.75 ms on average (2.4 ms at most). The sight test now checks only the solids whose bounding balls come near the line, and it agrees with the full test on 2640 random lines out of 2640. With two robots, a whole game step averages 2.1 ms (p95 3.6 ms), against 1.1 ms alone.
+- **Baseline (scripted robot, normal level, 12 seeds × 3 min, headless at 10–20× real time): 0.14 catches a minute (5 catches), 5 hits from 7 leaps.** Its leaps are accurate. Most of its time goes on wandering and following buzzes: finding a fly that sits still long enough to stalk is the hard part, and that is where a learned brain can beat it. A random pilot catches 0.
+- Not done from the plan: an energy meter (it belongs with phase 2's rewards), and a two-browser host handover test with a robot in the room (the server rules were tested directly instead).
+
+## 1. How the Fly hunt works today
+
+### Pieces
+| file | what it does |
+|---|---|
+| `games/climb/game.js` | One big closure that does everything: makes the world, reads input (keys, mouse, touch, gamepad), runs the rules, moves the camera, draws, plays sound, updates the HUD. Exposes `YS.climbGame` for debugging. |
+| `games/climb/climber.js` | `YS.Climber(sdf)`: the fly hunt's spider. It is **kinematic**, not Verlet physics: `state` is `'stick'` (held at riding height above the nearest surface, `up` = surface normal) or `'air'` (ballistic flight, or swinging on a taut safety line). It has its own **fixed 120 Hz substep** (`T.DT`), with an accumulator capped at 0.1 s. |
+| `games/climb/sdf.js` | The world as signed distance fields: `solids` (142 kitchen shapes), `strands` (web silk) and `bodies` (other spiders, as capsules). `smooth`, `exact`, `onSurface`, `march` (a ray march: **line-of-sight is already here**), `cut`. |
+| `games/climb/flies.js` | 10 robot flies: fly → land → spook → flee, drawn to the window and the lamp, stick in strands. Takes an `rnd` function, so **it can already be seeded**. |
+| `games/climb/fan.js` | Fan, lamp and wall switch. The blades are moving solids that carry and fling spiders, cut silk and bat flies. |
+| `games/climb/together.js` + `engine/net.js` + `server.py` | Multiplayer (see below). |
+
+### What the brief assumes that isn't quite true
+- **The Fly hunt spider's legs are only for show.** In `climber.js` the body sticks and moves as a whole. The feet are placed on the distance field and bent with IK so they look right, but they don't hold the spider up. (The Verlet `YS.Spider`, whose legs do matter, is used by the other minigames, not this one.) This makes the AI easier: it really does only make high-level choices.
+- **There is no separate hop.** Movement is walking (10.5 cm/s; Shift, a gentle stick or LT sneaks) and leaping: hold to charge 0–0.9 s, release to leap at 9–26 V, aimed where the camera looks. A leap does cover ground fastest.
+- **There is no glow jelly, hunger or energy in the Fly hunt.** Web colour comes from the outfit (`YS.look`). Feed the Spider is a separate page with no shared state. Section 2 below suggests an energy meter for the AI.
+- **Moving and leaping are relative to the camera.** WASD goes along `view.h` carried onto the surface, and the leap goes along `viewFwd()`. So the camera's heading and pitch are part of the controls. For the AI, "turn" means turning its own view.
+
+### Game loop
+`YS.loop` (requestAnimationFrame, dt clamped to 0.05 s) runs one closure that does all of this in order: gamepad poll → uppies → `input()` → `fan.update(dt)` → `crew.tick` → `sp.step(dt, inp)` (120 Hz substeps inside) → `crew.hunt` (flies) → camera → draw → HUD. Flies and the fan step **once per frame with a variable dt**, so the sim as a whole isn't fixed-step. Only the spider is. Simulation and rendering are tangled together in `game.js`, and the page stops (`throw 0`) when WebGL is missing.
+
+### Input
+Hard-wired, but it already narrows down to a few verbs. Keyboard, mouse, touch, pad and on-screen buttons all call these, so they're what an input layer would wrap:
+`aimDown()` / `aimUp()` (charge and leap; while hanging, `aimDown` lets go), `glue()`, `cutLine()`, `flip('light'|'fan')`, `reset()`, `ups.down/up/move` (uppies), `lookBy(dx, dy)` (turn), and `input()` → `{move, sneak, reel, swing}`.
+
+### Multiplayer
+`server.py` is a relay: one room per game, up to 8 peers, and it keeps the room's strands. The host is the lowest-id peer still looking at its page. Each page is **authoritative for its own spider** and sends `Climber.snap()` 20 times a second. Other spiders are shown as `Climber.puppet`s 0.12 s late. The **host runs the flies** and sends `flies.snap()` 10 times a second. Other pages mirror them and `claim` what they catch. Fan switches are broadcast. One WebSocket = one spider, and the server puts the logged-in player's name on it.
+
+### Measured headless speed
+Run in the browser pane: the spider + 10 flies + the fan, no drawing, one core: **≈1,600 sim frames/s ≈ 27× real time**. Most of the cost is every distance query looping over all 142 solids. A coarse spatial grid (a broadphase) should give several times more, and would also make the game a little cheaper for human players.
+
+## 2. Key decisions (recommendations)
+
+1. **Where to train: in the browser, in plain JS. No TF.js and no Python bridge to start with.**
+   - The sim only exists in JS. Python (with no numpy or torch installed yet) would have to drive a browser over a WebSocket every step, and that round trip costs more than the tiny network does. Porting the sim to Python would mean two physics engines that slowly drift apart.
+   - The brain is a small MLP (~10–40k weights). Forward, backward and Adam in plain JS fit in ~300 readable lines (`engine/brain.js`), like a grown-up version of a Snake agent. The same code runs training and the live game. No ONNX, and no 1 MB+ library in pages that are built to be single self-contained files.
+   - Throughput: about 7 Web Workers on this 8-core machine, each running ~8 matches at once, gives roughly 150–200× real time even before the broadphase. At 10 decisions per sim-second, 1M decisions ≈ 28 sim-hours ≈ **10–15 minutes of wall time**. The RTX 3080 Ti isn't needed at this network size.
+   - Escape hatch: if the brain later needs to be big (e.g. a pixel-based eye view), add a Python + PyTorch learner that receives batches from the same workers. That's an optimisation for later, not phase 1.
+   - Everything stays on this machine. The trainer is a page the home server serves, and checkpoints go into `data/` through a new local endpoint. `YS.store` won't do: its 128 KB per-value cap is too small for checkpoints and recordings.
+2. **The AI controls a spider through exactly the verbs a human does.** A `Pilot` interface. A leap is "hold charge, then release", taking the same real time as a human's, with no instant max-power leap.
+3. **Brain types:** **"Hunter"** = PPO on an MLP that **really grows**: when learning plateaus, its layers are widened Net2Net-style. The new neurons start as copies, so behaviour doesn't change, and then they specialise. That gives a brain that visibly grows new neurons and connections while still using PPO and the human-play recordings. **NEAT ("Sprout")** comes later as an optional second brain type. It grows more dramatically from nothing, but it can't learn from recordings and is much less sample-efficient. Good for the brain view, weak as the main hunter.
+4. **How the AI joins a match:** inside a page, as a "companion" spider with **its own WebSocket**, so to everyone else it's an ordinary peer. The server labels it (`🤖 <name>, <owner>'s spider`) from the `hi` message, and caps it at 2 bots per player, since you plan to go public. This works solo from disk too (no network), on the iPad, and from a dedicated "bot tab" on the server PC.
+5. **Energy (new, AI-only at first):** a hunger meter that drains slowly and refills with catches. It gives the brain a sense to act on and a natural end to an episode. It stays off for humans unless you want it.
+
+## 3. Phases
+
+Each phase ends with something playable, and none of them change how the game feels for humans. Phases 1 and 2 carry the risk, because they refactor `game.js`. Everything after that is additive.
+
+### Phase 1: Input layer, senses, scripted bot in a live match
+**What changes**
+- `games/climb/pilot.js` (new): `Controls` = `{move:[x,y], look:[dyaw, dpitch], sneak, leapHeld, glue, snip, light, fan, uppies:{held, l, r}, gesture}` per frame (edges as one-shot flags). `HumanPilot` gathers today's keyboard, mouse, touch, pad and button code into this. `game.js` then reads only Controls. Each spider gets its own `aim` (heading + pitch). The human's camera follows its aim, and a bot's aim is just turned by its brain.
+- `games/climb/match.js` (new): pulled out of `game.js` with no DOM. It owns `sdf`, `fan`, `flies` and the rules (catching, fan riding and flinging, line cutting, switches), and steps any number of `{climber, pilot, aim}` spiders. `game.js` keeps drawing, camera, HUD and sound.
+- `games/climb/senses.js` (new, documented): `YS.SpiderSenses.encode(match, spider) → Float32Array`, with a named layout (`SENSES.layout`) so the brain view can label it:
+  - **Principal eyes (AME):** ±15° cone, `sdf.march` line of sight. The 3 nearest targets: identity one-hot (fly, gold fly, spider, fan blade, strand-stuck fly), accurate yaw and pitch in the body frame, accurate distance.
+  - **Secondary eyes:** ALE (forward 120°), PLE left and right, PME left and right (side to rear) = 5 motion eyes. Each reports its 2 strongest moving blips: present, accurate bearing (sin/cos yaw, pitch), **coarse distance** (near/mid/far), speed. No identity, and things that are still are invisible. Line of sight applies to every blip. Movement is judged on world velocity (the spider's own motion is ignored), which is close to how real spiders hold still while they watch.
+  - **Proprioception:** gravity and velocity in the body frame, stick / air / hanging, on strand / fan / spider, line state and length, leap charge, energy, 8 leg-touch values (each foot's gap to its surface, like slit sensilla), and a time-since-catch.
+  - Optional noise and reaction delay, as **difficulty knobs**, so the bot can be made kind to a 7-year-old.
+- `games/climb/bots.js` (new): the scripted behaviour tree. Motion blip → snap-turn (aim yaw += bearing) → wait for the front eyes to identify it → stalk (sneak while < 6 L) → judge distance → charge for the power that `sp.predict` (the existing leap preview) says lands on it → leap. Plus lay a line before leaping off edges.
+- `together.js` / `net.js` / `server.py`: a companion spider = a second `YS.Net` connection with `hi.bot = {name}`. The server keeps the "is a bot" flag (a client can't fake it), shows a 🤖 name tag, and limits bots per player. A page ignores echoes of its own bot.
+- UI: a "Bring a robot friend" button in the Fly hunt (and `?bots=N` for testing).
+
+**Testing**
+- **A replay check for the refactor**: before refactoring, record 60 s of my play as Controls (seeded flies). Replay it through the old and the new code; spider and fly positions must match to within float noise. This harness is also the start of section 5's recording.
+- Senses unit checks in the page console: a fly behind the toaster doesn't show; a still fly shows only in the front eyes; a moving fly behind shows in the right PME with the right bearing.
+- Scripted-bot benchmark: catches per minute over 20 seeded 5-minute matches, headless. That number becomes the baseline.
+- Play two browsers with a bot in the room; check the tag, that its catches count, and how host handover goes.
+
+**Effect on human players:** none at runtime unless a bot is added. The input refactor is the risk, and the replay check is how we catch problems. The page grows by ~20 KB. Each bot costs ~0.1 ms of sim plus sensing per frame (measured in this phase).
+
+### Phase 2: Headless fast sim, gym environment, opt-in recording
+- Fixed timestep for everything: decisions at 10 Hz (action repeat 6 frames, like a spider's glance-and-hold), match frames at 60 Hz, climber substeps at 120 Hz as now. Flies and the fan move to a fixed dt in the live game too, a small improvement for humans. A seeded RNG goes through `match.js` (fly spawns, strand ids, gestures). Determinism is checked: same seed + same controls → identical run.
+- An sdf broadphase (a uniform grid of solid indices; strands and bodies stay as linear lists). Benchmarked before and after.
+- `games/trainer/` → `play/trainer.html` (a new built page, not in the Play menu): a Worker pool, with each worker running N `ClimbEnv`s: `reset(seed, curriculumLevel) → obs`, `step(action) → {obs, reward, done, info}`. Workers get the engine and climb scripts through the build (a worker blob from the page's own source; no extra files).
+- Recording (**opt-in toggle, off by default**, a grown-up switch on the account page): on the human's spider, `senses.encode` + Controls at 10 Hz, plus a seed and fly snapshots for replay. Stored in the player's own folder through a new `/api/recordings` endpoint, `data/recordings/<player-id>/…` with a size cap. Never sent anywhere else, and turned off entirely under `--public` unless you deliberately allow it.
+- **Test:** fixed-seed determinism; that a recorded human match replays exactly as it was played (it's seeded); steps/s per worker.
+- **Humans:** unchanged, apart from the fixed-dt flies and a faster sdf.
+
+### Phase 3: Behaviour cloning
+- `engine/brain.js`: MLP (tanh), Adam, save/load as JSON with float32 base64. Actions: a Gaussian for `move` + `look`, and Bernoulli/categorical heads for leapHeld, sneak, glue, snip, light, fan, uppies.
+- BC on the recordings in the trainer page, with a held-out set for loss, accuracy and a "does it move like us" check.
+- The scripted bot's own play can be cloned too, as a starting point before there are many human recordings.
+- **Test:** BC agent vs scripted bot vs random, catches per minute, headless; then watch it in the live game.
+
+### Phase 4: RL fine-tuning with a curriculum
+- PPO (GAE, clipped objective, value head) in the trainer, with a BC-regularisation term early on so it doesn't forget how we move.
+- Curriculum, automatic on success rate: still fly on the counter → slow fly → normal flies → lamp toggling counts → fan on → webs and safety-line tricks (leaping between counters).
+- Reward: +1 per catch (+3 gold); shaping for the target's front-eye bearing getting smaller and the distance closing (potential-based, so it can't be farmed); −0.5 for falls of more than 30 cm with no line; −0.001 per step. **Hack watch:** fan flings give no reward and their count is logged; switch flips are rate-limited and logged; strand-spam caps already exist (34); and an "idle-farming" monitor (reward without catches).
+- Net2Net growth, by plateau detection, for the Hunter brain.
+- **Test:** curves per level, a seeded eval suite, and a weekly "league" against the scripted bot.
+
+### Phase 5: Humans in the loop, and the eight-eye view
+- **Take the wheel:** a 🎮 button possesses the bot (the HumanPilot drives its spider), then hand it back. Those frames are labelled corrections (DAgger) in the recordings.
+- **Treats:** toss a glow-jelly treat (a little arc projectile) or "Good spider!". Reward +0.3, credited to the last ~2 s of the bot's actions, limited to 1 per 10 s, and capped at a share of each episode's reward.
+- **Pick the better hunt:** after a round, two 10 s replays side by side (driven by seed + actions, so tiny to store). Tap the better one. A small preference model (Bradley–Terry over senses+action features) becomes an extra reward term with a capped weight.
+- **Brain stats page:** a name, a level from catches per minute, training rounds, a catches-over-time chart, the brain's size.
+- **Eye view:** first the **sense view** (cheap, and true to what the brain gets): a picture-in-picture showing the crisp front-eye tunnel with labelled targets, and five blurry side-eye fields where only moving things show as smudges. Later, if wanted, a **rendered** 8-eye view: one extra low-res framebuffer pass for the side eyes, blurred, with a frame-difference shader for motion. That needs framebuffer support in `gfx.js` (it has none yet), and only runs while the view is open.
+
+### Phase 6: Brain view
+- A canvas-2D side panel (no WebGL cost) with inputs grouped and labelled by `SENSES.layout`, and outputs by action. Neurons glow with their activations; connections are drawn warm for positive weights and cool for negative, thicker the stronger. Only the strongest ~2,000 connections are drawn, and it redraws at 15 fps.
+- Slow-mo thinking (game time ×0.25 while it's open in solo), tap a neuron to see the moments it fired hardest (its top stimuli, kept as a buffer).
+- A checkpoint timeline: the trainer saves one every N updates (small, in `data/brains/`). A scrubber and a time-lapse play from random static to organised pathways, with new neurons appearing as it grows.
+- **Cost when off:** zero, because the panel isn't created. When on, a forward pass with recorded activations is microseconds.
+- Later, optionally: a NEAT "Sprout" brain type, using the same view.
+
+## 4. Questions for you before phase 1
+1. Is in-browser training (plain JS, Web Workers, no new dependencies) OK, with a Python + PyTorch learner kept only as a later option?
+2. Should the bot join as a companion spider in someone's page, with its own connection (it works solo, on the iPad and from a bot tab)?
+3. An energy meter for the AI only, or for everyone?
+4. Phase 1 refactors `game.js` into pilot + match + drawing, checked by a recorded replay. Is a refactor of that size fine?

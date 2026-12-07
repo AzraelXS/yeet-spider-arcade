@@ -81,6 +81,11 @@
         "flies.js",
         "fan.js",
         "together.js",
+        "match.js",
+        "senses.js",
+        "driver.js",
+        "bots.js",
+        "pilot.js",
         "game.js"
       ]
     }
