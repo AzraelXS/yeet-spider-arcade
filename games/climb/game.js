@@ -73,7 +73,9 @@ me.feel = (kind, x) => {
 const flip = me.flip;
 
 // ---- robot friends (bots.js): spiders this page plays with a robot's senses and brain. The Robot button (B) brings
-// one, then a second; once more and they go home. ?bots=1 (or 2) brings them at the start, ?botlevel=easy slows them ----
+// one, then a second; once more and they go home. ?bots=1 (or 2) brings them at the start, ?botlevel=easy slows them.
+// A brain the player taught and picked in the robot gym (trainer.html) hunts in place of the scripted one, unless this
+// hunt is being recorded (a recording must replay with the robots it had) or ?brain=off ----
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
 function robot() {
@@ -82,14 +84,14 @@ function robot() {
     for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); }
     YS.ui.toast('The robots went home', 1200); return;
   }
-  const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd });
+  const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd, brain: robotBrain });
   const tag = document.createElement('div'); tag.className = 'tag robot'; tag.hidden = true;
   const nm = document.createElement('b'); nm.textContent = '\u{1F916} ' + d.name; const n = document.createElement('span'); tag.append(nm, n);
   $('tags').append(tag);
   // o: drawn like the others playing (crewSp below)
   const b = { d, name: d.name, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
   robots.push(b); crew.addBot(b);
-  YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!`, 1500);
+  YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
 }
 // name tags over this page's robots (like together.js's for the others)
 function labelRobots() {
@@ -103,7 +105,14 @@ function labelRobots() {
     const n = b.d.caught ? ` \u00b7 ${b.d.caught}` : ''; if (b.count._v !== n) { b.count._v = n; b.count.textContent = n; }
   }
 }
-for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot();
+let robotBrain = null;
+const brainPick = !rec && YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
+const startBots = () => { for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
+if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
+  const m = j && j.meta || {};
+  if (m.kind === 'hunter' && m.senses === YS.SENSES.size && m.act === YS.HUNTER.ACT.join(' ')) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
+}).catch(() => {}).then(startBots);
+else startBots();
 
 function hud() {
   const hang = sp.hanging(), li = sp.line, u = sp.up[1];

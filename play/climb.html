@@ -3680,7 +3680,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
   YS.BotPilot.LEVELS = LEVELS;
 
-  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name
+  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name. opt.brain: a learned
+  // brain (hunter.js) to hunt with, in place of the scripted one
   const NAMES = ['Bitey', 'Zippy', 'Boing', 'Sprocket', 'Fuzzbot', 'Pixel', 'Noodle', 'Widget', 'Gizmo', 'Bolt'];
   YS.ClimbBot = function (match, opt = {}) {
     const rnd = opt.rnd || Math.random, n = match.drivers.length;
@@ -3691,8 +3692,205 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const free = NAMES.filter(x => !match.drivers.some(e => e.name === x)); // two robots never share a name
     d.name = opt.name || free[Math.floor(rnd() * free.length)] || 'Robot';
     d.outfit = look; d.bot = true;
-    d.pilot = YS.BotPilot(d, match, { ...opt, turn: n });
+    d.pilot = opt.brain ? YS.BrainPilot(d, match, opt.brain, { turn: n }) : YS.BotPilot(d, match, { ...opt, turn: n });
     return d;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · brain: a small neural network (a multilayer perceptron) in plain JS, for robots that learn. No libraries:
+// the same few loops train it (in the robot gym's workers) and run it (in the game, ten times a second).
+//   const net = YS.Brain.create({ sizes: [117, 128, 128, 10], seed })   tanh between layers, plain sums at the end
+//   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
+//   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
+//   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
+// forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
+(function (YS) {
+  const B = {};
+  const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+
+  // weights start small and random (Glorot): the last layer smaller still, so a new brain starts out undecided
+  B.create = ({ sizes, seed = 1 }) => {
+    const r = rng(seed), layers = [];
+    for (let i = 1; i < sizes.length; i++) {
+      const nin = sizes[i - 1], n = sizes[i], W = new Float32Array(n * nin), b = new Float32Array(n);
+      const a = Math.sqrt(6 / (nin + n)) * (i === sizes.length - 1 ? 0.1 : 1);
+      for (let k = 0; k < W.length; k++) W[k] = (r() * 2 - 1) * a;
+      layers.push({ nin, n, W, b });
+    }
+    return { sizes: sizes.slice(), layers, meta: {} };
+  };
+  B.count = net => net.layers.reduce((s, l) => s + l.W.length + l.b.length, 0);
+
+  B.forward = (net, x, keep) => {
+    let h = x; if (keep) keep[0] = x;
+    const last = net.layers.length - 1;
+    for (let i = 0; i <= last; i++) {
+      const { nin, n, W, b } = net.layers[i], out = new Float32Array(n);
+      for (let j = 0; j < n; j++) {
+        let s = b[j]; const o = j * nin;
+        for (let k = 0; k < nin; k++) s += W[o + k] * h[k];
+        out[j] = i === last ? s : Math.tanh(s);
+      }
+      h = out; if (keep) keep[i + 1] = out;
+    }
+    return h;
+  };
+
+  // learning: add examples one by one (each with how the loss changes with the outputs), then step once per batch.
+  // Adam: each weight moves by its own smoothed gradient over its own smoothed size, so one learning rate suits all
+  B.trainer = (net, opt = {}) => {
+    const lr = opt.lr || 1e-3, b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
+    const z = () => net.layers.map(l => ({ W: new Float32Array(l.W.length), b: new Float32Array(l.b.length) }));
+    let g = z(), m = z(), v = z(), t = 0, n = 0;
+    const keep = [];
+    const T = {
+      // x: the input; grad(out): dLoss/dOut (Float32Array) for this example. Returns what grad returned as .loss
+      add(x, grad) {
+        const out = B.forward(net, x, keep), d0 = grad(out);
+        let d = d0;
+        for (let i = net.layers.length - 1; i >= 0; i--) {
+          const l = net.layers[i], gi = g[i], hin = keep[i], { nin, W } = l;
+          for (let j = 0; j < l.n; j++) {
+            const dj = d[j]; if (dj === 0) continue;
+            gi.b[j] += dj; const o = j * nin;
+            for (let k = 0; k < nin; k++) gi.W[o + k] += dj * hin[k];
+          }
+          if (i > 0) { // back through the tanh of the layer below
+            const dh = new Float32Array(nin);
+            for (let j = 0; j < l.n; j++) { const dj = d[j]; if (dj === 0) continue; const o = j * nin; for (let k = 0; k < nin; k++) dh[k] += W[o + k] * dj; }
+            for (let k = 0; k < nin; k++) dh[k] *= 1 - hin[k] * hin[k];
+            d = dh;
+          }
+        }
+        n++;
+        return d0.loss;
+      },
+      step() {
+        if (!n) return;
+        t++;
+        // the batch's mean gradient, its overall size capped (a strange batch can't throw the brain off)
+        let sq = 0;
+        for (const gi of g) { for (const x of gi.W) sq += x * x; for (const x of gi.b) sq += x * x; }
+        const norm = Math.sqrt(sq) / n, k = (norm > clip ? clip / norm : 1) / n;
+        const c1 = 1 - Math.pow(b1, t), c2 = 1 - Math.pow(b2, t);
+        net.layers.forEach((l, i) => {
+          for (const key of ['W', 'b']) {
+            const P = l[key], G = g[i][key], M1 = m[i][key], V = v[i][key];
+            for (let q = 0; q < P.length; q++) {
+              const gq = G[q] * k + (key === 'W' ? decay * P[q] : 0);
+              M1[q] = b1 * M1[q] + (1 - b1) * gq; V[q] = b2 * V[q] + (1 - b2) * gq * gq;
+              P[q] -= lr * (M1[q] / c1) / (Math.sqrt(V[q] / c2) + eps);
+              G[q] = 0;
+            }
+          }
+        });
+        n = 0;
+      },
+      get steps() { return t; },
+      get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
+    };
+    return T;
+  };
+
+  // ---- keeping a brain: its numbers as float32, in base64 ----
+  const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
+  B.save = (net, meta = net.meta) => {
+    const all = new Float32Array(B.count(net)); let o = 0;
+    for (const l of net.layers) { all.set(l.W, o); o += l.W.length; all.set(l.b, o); o += l.b.length; }
+    return { v: 1, sizes: net.sizes.slice(), params: b64(new Uint8Array(all.buffer)), meta: meta || {} };
+  };
+  B.load = json => {
+    if (!json || json.v !== 1 || !Array.isArray(json.sizes) || json.sizes.length < 2) throw new Error('not a brain');
+    const net = B.create({ sizes: json.sizes }), s = atob(json.params), bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    if (bytes.length !== 4 * B.count(net)) throw new Error('brain is the wrong size');
+    const all = new Float32Array(bytes.buffer); let o = 0;
+    for (const l of net.layers) { l.W.set(all.subarray(o, o + l.W.length)); o += l.W.length; l.b.set(all.subarray(o, o + l.b.length)); o += l.b.length; }
+    net.meta = json.meta || {};
+    return net;
+  };
+  B.copy = net => B.load(B.save(net));
+  YS.Brain = B;
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · hunter: a robot spider with a learned brain (engine/brain.js). The brain sees the spider senses (senses.js)
+// and gives an action ten times a second, in the env's terms (env.js): the same controls a person has.
+//   const net = YS.Hunter.create(seed)               a new, untrained brain
+//   YS.Hunter.decide(net, senses) -> action          { move, look, sneak, leap, glue, snip, light, fan }
+//   YS.Hunter.target(action or recorded act) -> what the brain should have said (for learning by copying)
+//   YS.Hunter.loss(weights)(out, target) -> dLoss/dOut (with .loss)
+//   d.pilot = YS.BrainPilot(d, match, net)          plays a spider in the live game, as a person would
+// The brain's outputs: walk x, y and look yaw, pitch (as numbers; look as a share of the most a tenth of a second
+// can turn), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
+(function (YS) {
+  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128] };
+  const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
+  const sig = x => 1 / (1 + Math.exp(-x));
+
+  YS.Hunter = {
+    create(seed = 1, hidden = H.HIDDEN) {
+      const net = YS.Brain.create({ sizes: [YS.SENSES.size, ...hidden, ACT.length], seed });
+      net.meta = { kind: 'hunter', act: ACT.join(' '), senses: YS.SENSES.size };
+      return net;
+    },
+    // an action (env.js's object) or a recorded act (recorder.js: [x, y, yaw, pitch, sneak, leap, glue, snip, light,
+    // fan, ...]) as the outputs the brain should have given
+    target(a) {
+      const t = new Float32Array(ACT.length);
+      if (Array.isArray(a)) { for (let i = 0; i < ACT.length; i++) t[i] = +a[i] || 0; t[2] /= LOOK; t[3] /= LOOK; }
+      else {
+        t[0] = a.move[0]; t[1] = a.move[1]; t[2] = a.look[0] / LOOK; t[3] = a.look[1] / LOOK;
+        ACT.slice(CONT).forEach((k, i) => { t[CONT + i] = a[k] ? 1 : 0; });
+      }
+      for (let i = 0; i < CONT; i++) t[i] = clamp1(t[i]);
+      return t;
+    },
+    // how wrong the brain was: squared error for the numbers, cross-entropy for the yes/no ones. w: {cont[], pos[]}:
+    // cont[i] weighs each number (one that rarely changes, like the aim's pitch before a pounce, still matters);
+    // pos[i] weighs the rare "yes" of each (a web, a snip) so the brain doesn't learn to just never do them
+    loss(w = {}) {
+      const pos = w.pos || [], cont = w.cont || [];
+      return (out, t) => {
+        const d = new Float32Array(ACT.length); let L = 0;
+        for (let i = 0; i < CONT; i++) { const e = out[i] - t[i], c = cont[i] || 1; d[i] = c * e; L += 0.5 * c * e * e; }
+        for (let i = CONT; i < ACT.length; i++) {
+          const p = sig(out[i]), y = t[i], pw = pos[i - CONT] || 1;
+          d[i] = -pw * y * (1 - p) + (1 - y) * p;
+          L -= pw * y * Math.log(p + 1e-7) + (1 - y) * Math.log(1 - p + 1e-7);
+        }
+        d.loss = L;
+        return d;
+      };
+    },
+    // the brain's say, as an action. sample: roll for each yes/no instead of going with the likelier
+    decide(net, senses, opt = {}) {
+      const o = YS.Brain.forward(net, senses), r = opt.rnd || Math.random, yes = i => opt.sample ? r() < sig(o[i]) : o[i] > 0;
+      const a = { move: [clamp1(o[0]), clamp1(o[1])], look: [clamp1(o[2]) * LOOK, clamp1(o[3]) * LOOK] };
+      ACT.slice(CONT).forEach((k, i) => { a[k] = yes(CONT + i); });
+      a.out = o;
+      return a;
+    },
+  };
+
+  // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
+  // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
+  YS.BrainPilot = function (d, match, net, opt = {}) {
+    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null };
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
+    P.poll = dt => {
+      t += dt;
+      if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
+      if (t < next) return;
+      next = t + 1 / HZ;
+      const a = P.action = YS.Hunter.decide(net, YS.SpiderSenses(match, d, {}).vec, opt);
+      A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
+      if (a.glue) d.glue();
+      if (a.snip) d.cutLine();
+      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
+      if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+    };
+    return P;
   };
 })(globalThis.YS = globalThis.YS || {});
 
@@ -3711,8 +3909,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
 (function (YS) {
   const SAMPLE = 0.1, PART_SECS = 8, VERSION = 1;
-  // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap held,
-  // and presses: web, snip, light, fan, uppies, reset
+  // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap (held at
+  // any moment), and presses: web, snip, light, fan, uppies, reset
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan', 'uppies', 'reset'];
   const r3 = x => Math.round(x * 1000) / 1000;
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
@@ -3720,7 +3918,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   YS.ClimbRecorder = function (match, d, opt) {
     const R = { on: true, take: Array.from({ length: 16 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''), part: 0, seed: opt.seed };
     let frames = [], senses = [], acts = [], secs = 0, cur = null, pre = [], poll = null, t = 0, nextS = 0;
-    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, glue: 0, snip: 0, light: 0, fan: 0, uppies: 0, reset: 0 };
+    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, leap: 0, glue: 0, snip: 0, light: 0, fan: 0, uppies: 0, reset: 0 };
     const note = ev => { if (!R.on) return; (poll || pre).push(ev); };
 
     // every control the player has goes through these verbs: note each, then do it
@@ -3760,7 +3958,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const f = [cur.q, a.x, a.y, (a.slow ? 1 : 0) | (a.sneak ? 2 : 0)];
       if (ev.length) f.push(cur.pre, cur.poll);
       frames.push(f); cur = null; axes = null;
-      ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0;
+      ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0; if (d.charge >= 0) acc.leap = 1;
       const dt = f[0] / 1e5; t += dt; secs += dt;
       if (t >= nextS) { nextS += SAMPLE; sample(); }
       if (secs >= PART_SECS) flush(false);
@@ -3771,7 +3969,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
       senses.push(q);
       const n = acc.n || 1;
-      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, d.charge >= 0 ? 1 : 0, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
+      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
       for (const k in acc) acc[k] = 0;
     }
     function flush(last, end) {
@@ -4022,7 +4220,9 @@ me.feel = (kind, x) => {
 const flip = me.flip;
 
 // ---- robot friends (bots.js): spiders this page plays with a robot's senses and brain. The Robot button (B) brings
-// one, then a second; once more and they go home. ?bots=1 (or 2) brings them at the start, ?botlevel=easy slows them ----
+// one, then a second; once more and they go home. ?bots=1 (or 2) brings them at the start, ?botlevel=easy slows them.
+// A brain the player taught and picked in the robot gym (trainer.html) hunts in place of the scripted one, unless this
+// hunt is being recorded (a recording must replay with the robots it had) or ?brain=off ----
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
 function robot() {
@@ -4031,14 +4231,14 @@ function robot() {
     for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); }
     YS.ui.toast('The robots went home', 1200); return;
   }
-  const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd });
+  const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd, brain: robotBrain });
   const tag = document.createElement('div'); tag.className = 'tag robot'; tag.hidden = true;
   const nm = document.createElement('b'); nm.textContent = '\u{1F916} ' + d.name; const n = document.createElement('span'); tag.append(nm, n);
   $('tags').append(tag);
   // o: drawn like the others playing (crewSp below)
   const b = { d, name: d.name, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
   robots.push(b); crew.addBot(b);
-  YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!`, 1500);
+  YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
 }
 // name tags over this page's robots (like together.js's for the others)
 function labelRobots() {
@@ -4052,7 +4252,14 @@ function labelRobots() {
     const n = b.d.caught ? ` \u00b7 ${b.d.caught}` : ''; if (b.count._v !== n) { b.count._v = n; b.count.textContent = n; }
   }
 }
-for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot();
+let robotBrain = null;
+const brainPick = !rec && YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
+const startBots = () => { for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
+if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
+  const m = j && j.meta || {};
+  if (m.kind === 'hunter' && m.senses === YS.SENSES.size && m.act === YS.HUNTER.ACT.join(' ')) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
+}).catch(() => {}).then(startBots);
+else startBots();
 
 function hud() {
   const hang = sp.hanging(), li = sp.line, u = sp.up[1];

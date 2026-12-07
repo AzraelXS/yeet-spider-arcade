@@ -13,8 +13,8 @@
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
 (function (YS) {
   const SAMPLE = 0.1, PART_SECS = 8, VERSION = 1;
-  // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap held,
-  // and presses: web, snip, light, fan, uppies, reset
+  // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap (held at
+  // any moment), and presses: web, snip, light, fan, uppies, reset
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan', 'uppies', 'reset'];
   const r3 = x => Math.round(x * 1000) / 1000;
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
@@ -22,7 +22,7 @@
   YS.ClimbRecorder = function (match, d, opt) {
     const R = { on: true, take: Array.from({ length: 16 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''), part: 0, seed: opt.seed };
     let frames = [], senses = [], acts = [], secs = 0, cur = null, pre = [], poll = null, t = 0, nextS = 0;
-    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, glue: 0, snip: 0, light: 0, fan: 0, uppies: 0, reset: 0 };
+    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, leap: 0, glue: 0, snip: 0, light: 0, fan: 0, uppies: 0, reset: 0 };
     const note = ev => { if (!R.on) return; (poll || pre).push(ev); };
 
     // every control the player has goes through these verbs: note each, then do it
@@ -62,7 +62,7 @@
       const f = [cur.q, a.x, a.y, (a.slow ? 1 : 0) | (a.sneak ? 2 : 0)];
       if (ev.length) f.push(cur.pre, cur.poll);
       frames.push(f); cur = null; axes = null;
-      ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0;
+      ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0; if (d.charge >= 0) acc.leap = 1;
       const dt = f[0] / 1e5; t += dt; secs += dt;
       if (t >= nextS) { nextS += SAMPLE; sample(); }
       if (secs >= PART_SECS) flush(false);
@@ -73,7 +73,7 @@
       for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
       senses.push(q);
       const n = acc.n || 1;
-      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, d.charge >= 0 ? 1 : 0, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
+      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
       for (const k in acc) acc[k] = 0;
     }
     function flush(last, end) {

@@ -142,7 +142,8 @@
   };
   YS.BotPilot.LEVELS = LEVELS;
 
-  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name
+  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name. opt.brain: a learned
+  // brain (hunter.js) to hunt with, in place of the scripted one
   const NAMES = ['Bitey', 'Zippy', 'Boing', 'Sprocket', 'Fuzzbot', 'Pixel', 'Noodle', 'Widget', 'Gizmo', 'Bolt'];
   YS.ClimbBot = function (match, opt = {}) {
     const rnd = opt.rnd || Math.random, n = match.drivers.length;
@@ -153,7 +154,7 @@
     const free = NAMES.filter(x => !match.drivers.some(e => e.name === x)); // two robots never share a name
     d.name = opt.name || free[Math.floor(rnd() * free.length)] || 'Robot';
     d.outfit = look; d.bot = true;
-    d.pilot = YS.BotPilot(d, match, { ...opt, turn: n });
+    d.pilot = opt.brain ? YS.BrainPilot(d, match, opt.brain, { turn: n }) : YS.BotPilot(d, match, { ...opt, turn: n });
     return d;
   };
 })(globalThis.YS = globalThis.YS || {});

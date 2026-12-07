@@ -64,11 +64,25 @@
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm); });
       d.energy = 1; d.sinceAte = 0;
-      env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
+      env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
       env.info = { caught: 0, gold: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') env.info.leaps++; else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push(!!x.gold); };
+      watch(d);
       return env.observe();
     };
+
+    // what the spider was made to do over each decision, whoever drove it (the scripted robot too: a brain can
+    // learn by copying it). info.act after a step: { move: [x, y] (mean), look: [yaw, pitch] (total), sneak, leap
+    // (held at any moment), glue, snip, light, fan } in the same terms as an action
+    let did = null;
+    const fresh = () => ({ x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: false, leap: false, glue: false, snip: false, light: false, fan: false });
+    function watch(d) {
+      const spy = (k, f) => { const g = d[k]; d[k] = (...a) => { if (did) f(...a); return g(...a); }; };
+      spy('look', (x, y) => { did.yaw += x; did.pitch += y; });
+      spy('glue', () => { did.glue = true; }); spy('cutLine', () => { did.snip = true; });
+      spy('flip', k => { did[k === 'light' ? 'light' : 'fan'] = true; });
+      spy('input', a => { if (a) { did.x += a.x; did.y += a.y; did.n++; if (a.sneak) did.sneak = true; } });
+    }
 
     env.observe = () => YS.SpiderSenses(env.match, env.d, { noise: opt.noise || 0, rnd: env.rnd }).vec;
 
@@ -76,6 +90,7 @@
     env.step = (a = {}) => {
       const M = env.match, d = env.d, sp = d.sp, info = env.info, clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, +x || 0));
       let lk = [0, 0];
+      did = fresh();
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak };
@@ -91,6 +106,7 @@
       for (let i = 0; i < E.REPEAT; i++) {
         if (lk[0] || lk[1]) d.look(clampL(lk[0]) / E.REPEAT, clampL(lk[1]) / E.REPEAT);
         const y0 = sp.p[1];
+        if (env.coach) env.coach.poll(E.DT); // it thinks on what the spider senses as the decision starts, like the brain
         M.step(E.DT);
         // a long fall with no safety line: from where it left the surface (a leap starts at the decision, before
         // this frame) to where it lands. A line out at any point in the flight makes it safe
@@ -103,7 +119,12 @@
           fallFrom = null;
         }
         d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
+        if (d.charge >= 0) did.leap = true;
       }
+      if (d.charge >= 0) did.leap = true;
+      const n = did.n || 1;
+      info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
+      did = null;
       env.t += E.DT * E.REPEAT; env.steps++; info.steps = env.steps;
       for (const gold of meals) {
         reward += gold ? E.GOLD : E.CATCH; info.caught++; if (gold) info.gold++;
@@ -119,10 +140,72 @@
   };
 
   // the scripted robot (bots.js) playing the env, for baselines next to a learned brain: after reset, call this, then
-  // env.step(null) (it plays through the driver itself, as in the live game)
-  YS.ClimbEnv.scripted = (env, level) => {
-    const d = env.d, mine = d.feel, p = d.pilot = YS.BotPilot(d, env.match, { level, rnd: env.rnd }), its = d.feel;
-    d.feel = (k, x) => { mine(k, x); its(k, x); };
-    return p;
+  // env.step(null) (it plays through the driver itself, as in the live game). steady: it plays under a brain's (and a
+  // person's) limits, so a brain can copy it: its aim turns at most LOOK in a decision (spread over it, as the env
+  // does; what it hasn't reached when it next thinks, it decides again), and it lets go of a leap only as a decision
+  // starts, when its planned power is nearest
+  YS.ClimbEnv.scripted = (env, level, opt = {}) => {
+    const d = env.d, mine = d.feel;
+    if (!opt.steady) {
+      const p = d.pilot = YS.BotPilot(d, env.match, { level, rnd: env.rnd }), its = d.feel;
+      d.feel = (k, x) => { mine(k, x); its(k, x); };
+      return p;
+    }
+    const px = Object.create(d), want = [0, 0], step = E.LOOK / E.REPEAT, half = E.DT * E.REPEAT / 2 / T.CHARGE;
+    let t = 0, next = 0, letGo = false;
+    px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.aimUp = () => { letGo = true; };
+    const p = YS.BotPilot(px, env.match, { level, rnd: env.rnd }), its = px.feel;
+    d.feel = (k, x) => { mine(k, x); if (its) its(k, x); };
+    d.pilot = {
+      axes: p.axes, bot: p,
+      poll(dt) {
+        t += dt;
+        if (t >= next) { // a decision starts: let go if the plan says (now or within half a decision); the old turn is dropped
+          next = t + E.DT * E.REPEAT - 1e-9;
+          if (d.charge >= 0 && (letGo || (p.plan && d.power() + half >= p.plan.power))) { d.aimUp(); p.plan = null; }
+          letGo = false; want[0] = want[1] = 0;
+        }
+        p.poll(dt);
+        const k = [Math.max(-step, Math.min(step, want[0])), Math.max(-step, Math.min(step, want[1]))];
+        if (k[0] || k[1]) { d.look(k[0], k[1]); want[0] -= k[0]; want[1] -= k[1]; }
+      },
+    };
+    return d.pilot;
+  };
+
+  // the scripted robot as a coach (DAgger): while something else plays (a brain), it watches through a pretend driver
+  // that moves nothing, and says what it would do in each decision, as the steady robot would (an action, in the
+  // env's terms). A brain that learns from these learns what to do in the places its own mistakes take it. After
+  // reset: const c = YS.ClimbEnv.coach(env); then after each env.step: c.said()
+  YS.ClimbEnv.coach = (env, level) => {
+    const d = env.d, px = Object.create(d), want = [0, 0], half = E.DT * E.REPEAT / 2 / T.CHARGE;
+    let t = 0, next = 0, rec = null, letGo = false;
+    const fresh = () => ({ hold: false, charging: false, release: false, glue: false, snip: false, light: false, fan: false });
+    px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.glue = () => { rec.glue = true; }; px.cutLine = () => { rec.snip = true; };
+    px.flip = k => { rec[k === 'light' ? 'light' : 'fan'] = true; };
+    px.aimDown = () => { rec.hold = true; }; px.aimUp = () => { letGo = true; };
+    px.ups = { play() {} }; px.feel = () => {};
+    rec = fresh();
+    const p = YS.BotPilot(px, env.match, { level, rnd: YS.seeded(env.seed ^ 0xc0ac4) });
+    const c = env.coach = {
+      bot: p,
+      poll(dt) {
+        t += dt;
+        if (t >= next) { // a decision starts: holding a leap, would it let go now (as the steady robot does)?
+          next = t + E.DT * E.REPEAT - 1e-9; rec = fresh(); want[0] = want[1] = 0;
+          rec.charging = d.charge >= 0; rec.release = rec.charging && (letGo || !!(p.plan && d.power() + half >= p.plan.power)); letGo = false;
+        }
+        p.poll(dt);
+      },
+      // what it would have done this decision
+      said() {
+        const A = p.axes(), clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, x));
+        const holding = rec.charging ? !rec.release : rec.hold;
+        return { move: [A.x, A.y], look: [clampL(want[0]), clampL(want[1])], sneak: !!A.sneak, leap: holding, glue: rec.glue, snip: rec.snip, light: rec.light, fan: rec.fan };
+      },
+    };
+    return c;
   };
 })(globalThis.YS = globalThis.YS || {});

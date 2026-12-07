@@ -21,6 +21,18 @@ input[type=number]{width:90px}
 .stat strong{font-size:20px;font-variant-numeric:tabular-nums}
 #checked{font-variant-numeric:tabular-nums;color:var(--dim);margin:8px 0 0;white-space:pre-wrap}
 .ok{color:var(--glow)}.bad{color:#ff6b6b}
+.wide{flex-basis:100%}
+#teachout,#bnote{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
+canvas.wide{width:100%;height:150px;background:var(--panel);border-radius:10px}
+table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+th{color:var(--dim);font-weight:500}
+label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6px}
+#blist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#blist li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--panel);border-radius:10px;padding:6px 10px}
+#blist li b{min-width:110px}#blist li span{color:var(--dim);font-size:13px;flex:1}
+#blist li.inuse{outline:1px solid var(--acc)}
+#blist button{min-height:36px;font-size:14px}
 </style>
 </head>
 <body>
@@ -30,12 +42,39 @@ input[type=number]{width:90px}
   <fieldset>
     <legend>Practice</legend>
     <label>Level <select id="level"></select></label>
-    <label>Who plays <select id="policy"><option value="scripted">Scripted robot</option><option value="random">Random buttons</option></select></label>
+    <label>Who plays <select id="policy"><option value="scripted">Scripted robot</option><option value="random">Random buttons</option><option value="brain" disabled>The brain (teach one first)</option></select></label>
     <label>Workers <input id="workers" type="number" min="1" max="32"></label>
     <label>Spiders each <input id="envs" type="number" min="1" max="64" value="8"></label>
     <button id="go" class="primary">Start</button>
   </fieldset>
   <div class="stats" id="stats"></div>
+  <fieldset id="teach">
+    <legend>Teach a brain by copying</legend>
+    <label>Copy <select id="from"><option value="scripted">the scripted robot</option><option value="mine" disabled>my recorded hunts</option><option value="both" disabled>both</option></select></label>
+    <label>Examples <input id="examples" type="number" min="1000" max="400000" step="1000" value="60000"></label>
+    <label>Brain size <select id="hidden"><option value="64">2 × 64</option><option value="128" selected>2 × 128</option></select></label>
+    <label>Rounds <input id="epochs" type="number" min="1" max="50" value="6"></label>
+    <label title="Then the brain hunts, the robot says what it would have done, and the brain learns from that too">Coached hunts <input id="coached" type="number" min="0" max="10" value="3"></label>
+    <button id="teachgo" class="primary">Teach it</button>
+    <div class="wide" id="teachout" role="status"></div>
+    <canvas class="wide" id="curve" width="800" height="150" hidden></canvas>
+    <table class="wide" id="heads" hidden></table>
+  </fieldset>
+  <fieldset id="tryit">
+    <legend>How does it hunt?</legend>
+    <label>Hunts each <input id="hunts" type="number" min="1" max="200" value="28"></label>
+    <button id="trygo" disabled>Brain, scripted robot and random buttons, at the level above</button>
+    <table class="wide" id="tried" hidden></table>
+  </fieldset>
+  <fieldset id="keep">
+    <legend>Brains</legend>
+    <label>Name <input id="bname" maxlength="20" placeholder="Bitey" autocomplete="off"></label>
+    <button id="bsave" disabled>Keep it</button>
+    <button id="bdown" disabled>Download</button>
+    <label class="file">Open a brain file<input id="bfile" type="file" accept=".json,application/json"></label>
+    <div class="wide" id="bnote" role="status"></div>
+    <ul class="wide" id="blist"></ul>
+  </fieldset>
   <fieldset>
     <legend>Same seed, same hunt?</legend>
     <label>Seed <input id="seed" type="number" value="7"></label>

@@ -29,6 +29,9 @@ GET /api/recordings (how much), /api/recordings/takes and /api/recordings/take?i
 POST /api/recordings/forget (delete them all). They never leave this machine. On by default at home; with --public
 only if started with --recordings on.
 
+Robot brains (the robot gym, play/trainer.html): GET /api/brains (yours), /api/brains/get?name=, POST /api/brains
+{name, brain} (keep one, at most BRAINS_MAX) and /api/brains/forget {name}. Kept in data/brains/<player id>/.
+
 Forgotten password: a player can give a grown-up's email (optional; one email can be on several players).
 "Forgot your password?" then emails a link that works once, for an hour. How it sends mail is in data/mail.json
 (see deploy/mail.example.json); with no mail set up, or no email on the player, the link goes in the server log.
@@ -66,6 +69,8 @@ RECORD_CAP = 50 * 1024 * 1024  # fly hunt recordings one player can keep (bytes)
 RECORD_TAKE = re.compile(r'^[a-z0-9]{8,32}$')
 RECORD_WORD = re.compile(r'^[A-Za-z]{1,8}$')     # the only words a recording may hold: control names ('light', 'fan'...)
 RECORD_B64 = re.compile(r'^[A-Za-z0-9+/=]*$')
+BRAINS_MAX = 20             # learned robot brains one player can keep (each at most MAX_BODY)
+BRAIN_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 _-]{0,19}$')
 
 
 class DB:
@@ -403,6 +408,92 @@ class Recordings:
                 os.rmdir(d)
 
 
+class Brains:
+    """Robot brains taught in the robot gym (engine/brain.js): one JSON file each, per player, named by the hex of
+    its name. Only the brain's shape, its numbers (base64) and a few plain facts about it get in."""
+
+    META = {'kind': str, 'act': str, 'senses': int, 'examples': int, 'epochs': int, 'from': str, 'saved': int}
+
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+
+    def _dir(self, pid):
+        return os.path.join(self.path, str(int(pid)))
+
+    @staticmethod
+    def _file(d, name):
+        return os.path.join(d, name.encode().hex() + '.json')
+
+    def clean(self, b):
+        """the brain if it is one, else None"""
+        if not isinstance(b, dict) or set(b) - {'v', 'sizes', 'params', 'meta'} or b.get('v') != 1:
+            return None
+        sizes, params, meta = b.get('sizes'), b.get('params'), b.get('meta', {})
+        if not (isinstance(sizes, list) and 2 <= len(sizes) <= 6 and all(isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 1024 for n in sizes)):
+            return None
+        count = sum(sizes[i] * sizes[i + 1] + sizes[i + 1] for i in range(len(sizes) - 1))
+        if not (isinstance(params, str) and RECORD_B64.match(params) and len(params) == 4 * math.ceil(4 * count / 3)):
+            return None
+        if not isinstance(meta, dict) or set(meta) - set(self.META):
+            return None
+        for k, v in meta.items():
+            want = self.META[k]
+            if want is int and not (isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 53):
+                return None
+            if want is str and not (isinstance(v, str) and re.match(r'^[a-z ]{0,120}$', v)):
+                return None
+        return {'v': 1, 'sizes': sizes, 'params': params, 'meta': meta}
+
+    def put(self, pid, name, brain):
+        """False when the player already keeps BRAINS_MAX (a brain of the same name is replaced)"""
+        d = self._dir(pid)
+        with self.lock:
+            os.makedirs(d, exist_ok=True)
+            f = self._file(d, name)
+            if not os.path.exists(f) and len([e for e in os.scandir(d) if e.name.endswith('.json')]) >= BRAINS_MAX:
+                return False
+            brain = dict(brain, name=name)
+            brain['meta'] = dict(brain['meta'], saved=int(time.time()))
+            with open(f + '.tmp', 'w', encoding='utf-8') as out:
+                json.dump(brain, out, separators=(',', ':'))
+            os.replace(f + '.tmp', f)
+        return True
+
+    def get(self, pid, name):
+        if not (isinstance(name, str) and BRAIN_NAME.match(name)):
+            return None
+        try:
+            with open(self._file(self._dir(pid), name), 'rb') as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def list(self, pid):
+        out = []
+        with self.lock:
+            try:
+                files = [e.path for e in os.scandir(self._dir(pid)) if e.name.endswith('.json')]
+            except OSError:
+                return out
+            for path in files:
+                try:
+                    with open(path, encoding='utf-8') as f:
+                        b = json.load(f)
+                    out.append({'name': b['name'], 'sizes': b['sizes'], 'meta': b.get('meta', {})})
+                except (OSError, ValueError, KeyError):
+                    pass
+        return sorted(out, key=lambda b: -b['meta'].get('saved', 0))
+
+    def forget(self, pid, name):
+        if isinstance(name, str) and BRAIN_NAME.match(name):
+            with self.lock:
+                try:
+                    os.remove(self._file(self._dir(pid), name))
+                except OSError:
+                    pass
+
+
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 
@@ -716,6 +807,7 @@ class Handler(SimpleHTTPRequestHandler):
     most = 1000  # --max-players
     mail = None  # Mail, set in main
     recordings = None  # Recordings, or None when they are off
+    brains = None  # Brains
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=PLAY, **kw)
@@ -789,6 +881,14 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         if path == '/api/live':
             return self.live()
+        if path in ('/api/brains', '/api/brains/get'):  # your own robot brains: the list, or one
+            pid = self.player_id()
+            if pid is None:
+                return self.fail(401, 'Nobody is logged in.')
+            if path.endswith('/get'):
+                body = self.brains.get(pid, (parse_qs(urlsplit(self.path).query).get('name') or [''])[0])
+                return self.send(200, body) if body is not None else self.fail(404, 'no such brain')
+            return self.send(200, {'brains': self.brains.list(pid), 'max': BRAINS_MAX})
         if path in ('/api/recordings', '/api/recordings/takes', '/api/recordings/take'):  # your own, only
             pid = self.player_id()
             if pid is None:
@@ -955,6 +1055,24 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.fail(401, 'The password isn’t right.')
             self.db.set_email(pid, email or None)
             return self.send(200, {'ok': True, 'email': email or None})
+        if path in ('/api/brains', '/api/brains/forget'):  # keep a robot brain (replacing one of the same name), or delete one
+            pid = self.player_id()
+            if pid is None:
+                return self.fail(401, 'Nobody is logged in.')
+            name = b.get('name')
+            if not (isinstance(name, str) and BRAIN_NAME.match(name)):
+                return self.fail(400, 'A brain needs a name: up to 20 letters, numbers, spaces, - or _.')
+            if path.endswith('/forget'):
+                self.brains.forget(pid, name)
+                return self.send(200, {'ok': True})
+            if b.get('player') != pid:
+                return self.fail(409, 'Someone else is logged in now.')
+            brain = self.brains.clean(b.get('brain'))
+            if brain is None:
+                return self.fail(400, 'That isn’t a brain.')
+            if not self.brains.put(pid, name, brain):
+                return self.fail(507, f'You keep {BRAINS_MAX} brains already: delete one first.')
+            return self.send(200, {'ok': True})
         if path in ('/api/recordings', '/api/recordings/forget'):  # fly hunt recordings: add a part, or delete them all
             pid = self.player_id()
             if pid is None:
@@ -1030,6 +1148,7 @@ def main():
         Handler.db.set_pw(row[0], pw)
         return print(f'{row[1]} has a new password (and is logged out everywhere).')
     Handler.public, Handler.most = a.public, a.max_players
+    Handler.brains = Brains(os.path.join(os.path.dirname(os.path.abspath(a.db)), 'brains'))
     if a.recordings == 'on' or (a.recordings == 'auto' and not a.public):
         Handler.recordings = Recordings(os.path.join(os.path.dirname(os.path.abspath(a.db)), 'recordings'))
     httpd = ThreadingHTTPServer((a.host, a.port), Handler)

@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1 and 2 built** (approved 2026-12-06 with the recommendations in section 4; phase 2 started 2026-12-07). Phases 3–6 not started.
+Status: **phases 1, 2 and 3 built** (approved 2026-12-06 with the recommendations in section 4; phases 2 and 3 started 2026-12-07). Phases 4–6 not started.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -37,6 +37,42 @@ Status: **phases 1 and 2 built** (approved 2026-12-06 with the recommendations i
 | 5 the whole kitchen | random buttons | 0 | 1.50 | 100% | −1.35 | 1378 | 25 |
 
 On the easy levels, when the scripted robot starves it is usually stuck: on seed 8 it circles the end of the counter 18 cm from a fly it can hear but not see. With moving flies it hardly ever gets close enough, and its leaps are the good part. A learned brain has plenty of room to beat it, and the easy levels give it something to learn from first. Gold, flings and switch flips were 0 or near 0 for both pilots.
+
+### Phase 3 as built
+- **`engine/brain.js`**: a small neural network in plain JS (tanh hidden layers, plain outputs), Adam with gradient clipping, and save/load as JSON (float32 numbers in base64). Its gradients match finite differences on 165 weights (worst relative error 0.25%, float32).
+- **`games/climb/hunter.js`**: a brain as a hunter. It takes the 117 senses and gives 10 outputs: walk x and y, look yaw and pitch (as a share of 0.6 rad, the most a tenth of a second can turn), and yes/no for sneak, leap held, web, snip, light and fan. `YS.BrainPilot` plays it in the live game at 10 Hz, as the env does. Uppies are left out (they do nothing to the hunt).
+- **The gym teaches by copying** ("Teach a brain by copying"):
+  1. The scripted robot hunts in every worker (60,000 decisions over levels 0, 1, 0, 1, 2, 3, 4, 5), or the player's recorded hunts are read back.
+  2. A worker teaches a 117-128-128-10 brain (32,906 numbers) on these, with the last eighth of each source kept back to test on. You see a loss curve, and a table for each control: R² for the numbers; for the yes/no ones, how often it's right and how many of the real yeses it catches. That table is the "moves like it" check.
+  3. Then 3 coached hunts (DAgger): the brain hunts, the scripted robot watches through a pretend driver and says what it would have done, and the brain learns from that too. The brain that hunted best (on the same seeds each time) is kept.
+  - About 5 minutes in all with 7 workers.
+- **Two fixes that made copying work**:
+  - *A steady robot to copy*: the scripted robot snaps its aim (up to half a turn, and an exact pitch) in one frame and lets go of a leap on the exact frame. A brain (or a person) can turn only 0.6 rad a decision and lets go only when a decision starts. The env's `scripted(env, level, {steady: true})` makes the robot live under the same limits, and it hunts about as well (8.25 flies a minute against 8.65 at level 0).
+  - *Weights*: rare yeses first counted up to 20 times, which taught the brain to hold the leap button nearly always. Held buttons (leap, sneak) now count once, presses at most 5 times. Each number output's error is also scaled by its spread, so the aim's pitch (which changes only just before a pounce) is learned (R² 0.40, up from about 0).
+- **Brains are kept** on the home server, for the player logged in (`/api/brains`; `data/brains/<player id>/`, at most 20; the server accepts only the network's numbers and a few fixed words), or downloaded and opened from a file. "Use in the Fly hunt" gives one to that player's robots from their next visit. When the hunt is being recorded the robots stay scripted, because a recording has to replay with the robots it had. `?brain=off` turns it off for a visit. **The home server needs a restart** for the brains API.
+- **Checks**:
+  - Human play is still bit-identical (harness seed 7: `cec846eb`, same: true).
+  - A live take with a robot still replays exactly (75 of 75 sense snapshots, to int8 rounding).
+  - The brains API refuses bad names, extra keys, free text in meta, the wrong size, bad base64, the wrong player, no login and another origin.
+  - In the live game, two robots with a kept brain load it ("…wants to hunt too! (with the brain Copycat)"), walk about as much as scripted ones, and cost less per frame.
+  - The recorder now marks a leap held at any moment in each tenth of a second, so short pounces aren't missed in the data.
+
+**Results** (`YS.gym.bench`, the same 28 seeded hunts a row as the phase 2 baseline):
+
+| level | who plays | flies a minute | minutes a hunt | ran out of energy | leaps | long falls |
+|---|---|---|---|---|---|---|
+| 0 one still fly | scripted | 8.65 | 3.95 | 46% | 549 | 0 |
+| 0 | steady scripted (what's copied) | 8.25 | 4.36 | 32% | 427 | 0 |
+| 0 | brain, first copy (snapping robot) | 0.78 | 2.46 | 96% | 120 | 1 |
+| 0 | brain, copying the steady robot | 2.64 | 2.62 | 82% | 201 | 1 |
+| 0 | **brain, final (weights fixed, 2 coached hunts)** | **6.34** | 3.78 | 57% | 480 | 1 |
+| 0 | random buttons | 0.02 | 1.51 | 100% | 1387 | 25 |
+| 1 flies sitting about | scripted | 4.12 | 2.65 | 96% | 318 | 0 |
+| 1 | brain, final | 0.05 | 1.51 | 100% | 68 | 0 |
+| 5 the whole kitchen | scripted | 0.11 | 1.56 | 100% | 6 | 0 |
+| 5 | brain, final | 0.02 | 1.52 | 100% | 6 | 0 |
+
+So the copied brain is far better than random and gets to 73% of the scripted robot when the fly sits still. With flies that can notice it (level 1 and up) it hardly catches anything. It is not scaring them off more than the robot does (12 flies spooked near each, on 4 seeds), and it spends more time near flies than the robot. It just doesn't land the catch. The likely reason is memory: the robot holds still for three looks to fix a fly's place, then pounces, and remembers where a fly went for 2 s. A brain that sees only this moment's senses can't count looks or remember. The next steps, for phase 4: give the brain a short memory (its last action, or a recurrent layer), then let it improve by reward (RL) from this copied start, up the practice levels.
 
 ## 1. How the Fly hunt works today
 

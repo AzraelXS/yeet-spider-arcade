@@ -85,6 +85,8 @@
         "senses.js",
         "driver.js",
         "bots.js",
+        "@brain",
+        "hunter.js",
         "recorder.js",
         "pilot.js",
         "game.js"
@@ -103,6 +105,8 @@
         "../climb/driver.js",
         "../climb/bots.js",
         "../climb/env.js",
+        "@brain",
+        "../climb/hunter.js",
         "@net",
         "../climb/together.js",
         "../climb/recorder.js",
@@ -123,6 +127,8 @@
         "../climb/driver.js",
         "../climb/bots.js",
         "../climb/env.js",
+        "@brain",
+        "../climb/hunter.js",
         "worker.js"
       ]
     }

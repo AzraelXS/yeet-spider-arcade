@@ -173,8 +173,19 @@ exactly the game a person does:
   brain sees (the senses), `env.step(action)` holds an action for a tenth of a second (6 frames) and gives
   `{obs, reward, done, info}`. Actions are a person's controls (`move`, `look`, `sneak`, `leap` held, presses
   `glue`, `snip`, `light`, `fan`). An energy meter (robots only) drains and refills with catches; rewards and the
-  practice levels (one still fly ... the whole kitchen) are in `YS.ENV`. `YS.ClimbEnv.scripted(env)` lets the
-  scripted robot play it, for baselines.
+  practice levels (one still fly ... the whole kitchen) are in `YS.ENV`. `YS.ClimbEnv.scripted(env, level,
+  {steady})` lets the scripted robot play it, for baselines (steady: under a brain's limits, turning at most
+  `LOOK` a decision and letting go of a leap only as a decision starts, so a brain can copy it).
+  `YS.ClimbEnv.coach(env)` has it watch while something else plays and say what it would have done
+  (`coach.said()` after each step: an action), for DAgger. `info.act` is what the spider was made to do in the
+  decision, whoever drove it.
+- **engine/brain.js** `YS.Brain`: a small neural network (tanh layers, a plain last layer) in plain JS, with Adam
+  (`trainer(net).add(x, grad)` ... `step()`), and `save` / `load` as JSON (the numbers as float32 in base64).
+- **hunter.js** `YS.Hunter` / `YS.BrainPilot`: a brain as a fly hunter. 117 senses in, 10 outputs: walk x and y,
+  look yaw and pitch (a share of `YS.HUNTER.LOOK`, the most a tenth of a second can turn), and a yes/no for sneak,
+  leap held, web, snip, light and fan. `decide(net, senses)` gives an env action; `target(action or recorded act)`
+  what it should have said; `loss` the error. `YS.BrainPilot(driver, match, net)` plays a spider with it in the
+  live game, ten times a second, like the env. `YS.ClimbBot(match, {brain})` makes a robot friend that uses one.
 - **recorder.js** `YS.ClimbRecorder` / `YS.ClimbReplay`: recording a person's hunt to teach the robots. Opt-in: a
   grown-up ticks "Teach the robot spiders" on the player's account box (the `ys-climb-record` setting), and only
   where server.py allows it (on at home, off with `--public` unless `--recordings on`). The page's match is then
@@ -185,7 +196,17 @@ exactly the game a person does:
 - **The robot gym** (`play/trainer.html`, from `games/trainer/`; not in the Play menu): runs envs in Web Workers
   (made from the page's own `/*WORKER*/` text, see `build.py`), with a level, the scripted robot or random buttons,
   and counts (flies a minute, falls, flings, switch flips...). "Run it twice" plays one seed in two workers and
-  compares a hash of every observation and reward.
+  compares a hash of every observation and reward. **Teach a brain by copying** (behaviour cloning): the steady
+  scripted robot hunts in every worker (or the player's own recordings are read back from the server), and a
+  worker teaches a brain to do what it did; the last part of each source is kept back to test on (loss curve, and
+  for each control how well it copies). Then a few coached hunts (DAgger): the brain hunts, the robot says what it
+  would have done in each place the brain got to, and the brain learns from that too; the one that hunted best
+  is kept. **How does it hunt?** benches the brain, the scripted robot and random buttons on the same seeds.
+  **Brains**: kept on the home server for the player logged in (`/api/brains`: list, `get?name=`, POST
+  `{player, name, brain}`, `forget`; `data/brains/<player id>/`, at most 20, numbers and a few fixed words only),
+  downloaded, or opened from a file. "Use in the Fly hunt" (the `ys-climb-brain` setting) gives it to the Fly
+  hunt's robots from the next visit, except when the hunt is being recorded (a recording must replay with the
+  robots it had); `?brain=off` turns it off for a visit.
 
 **Checking a change to the fly hunt** (`tools/`): `python3 tools/harness.py compare A.html B.html` makes
 `.harness/compare.html`, which plays one scripted session (keys, mouse, a fake game controller, seeded randomness

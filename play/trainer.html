@@ -57,6 +57,18 @@ input[type=number]{width:90px}
 .stat strong{font-size:20px;font-variant-numeric:tabular-nums}
 #checked{font-variant-numeric:tabular-nums;color:var(--dim);margin:8px 0 0;white-space:pre-wrap}
 .ok{color:var(--glow)}.bad{color:#ff6b6b}
+.wide{flex-basis:100%}
+#teachout,#bnote{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
+canvas.wide{width:100%;height:150px;background:var(--panel);border-radius:10px}
+table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+th{color:var(--dim);font-weight:500}
+label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6px}
+#blist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#blist li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--panel);border-radius:10px;padding:6px 10px}
+#blist li b{min-width:110px}#blist li span{color:var(--dim);font-size:13px;flex:1}
+#blist li.inuse{outline:1px solid var(--acc)}
+#blist button{min-height:36px;font-size:14px}
 </style>
 </head>
 <body>
@@ -66,12 +78,39 @@ input[type=number]{width:90px}
   <fieldset>
     <legend>Practice</legend>
     <label>Level <select id="level"></select></label>
-    <label>Who plays <select id="policy"><option value="scripted">Scripted robot</option><option value="random">Random buttons</option></select></label>
+    <label>Who plays <select id="policy"><option value="scripted">Scripted robot</option><option value="random">Random buttons</option><option value="brain" disabled>The brain (teach one first)</option></select></label>
     <label>Workers <input id="workers" type="number" min="1" max="32"></label>
     <label>Spiders each <input id="envs" type="number" min="1" max="64" value="8"></label>
     <button id="go" class="primary">Start</button>
   </fieldset>
   <div class="stats" id="stats"></div>
+  <fieldset id="teach">
+    <legend>Teach a brain by copying</legend>
+    <label>Copy <select id="from"><option value="scripted">the scripted robot</option><option value="mine" disabled>my recorded hunts</option><option value="both" disabled>both</option></select></label>
+    <label>Examples <input id="examples" type="number" min="1000" max="400000" step="1000" value="60000"></label>
+    <label>Brain size <select id="hidden"><option value="64">2 × 64</option><option value="128" selected>2 × 128</option></select></label>
+    <label>Rounds <input id="epochs" type="number" min="1" max="50" value="6"></label>
+    <label title="Then the brain hunts, the robot says what it would have done, and the brain learns from that too">Coached hunts <input id="coached" type="number" min="0" max="10" value="3"></label>
+    <button id="teachgo" class="primary">Teach it</button>
+    <div class="wide" id="teachout" role="status"></div>
+    <canvas class="wide" id="curve" width="800" height="150" hidden></canvas>
+    <table class="wide" id="heads" hidden></table>
+  </fieldset>
+  <fieldset id="tryit">
+    <legend>How does it hunt?</legend>
+    <label>Hunts each <input id="hunts" type="number" min="1" max="200" value="28"></label>
+    <button id="trygo" disabled>Brain, scripted robot and random buttons, at the level above</button>
+    <table class="wide" id="tried" hidden></table>
+  </fieldset>
+  <fieldset id="keep">
+    <legend>Brains</legend>
+    <label>Name <input id="bname" maxlength="20" placeholder="Bitey" autocomplete="off"></label>
+    <button id="bsave" disabled>Keep it</button>
+    <button id="bdown" disabled>Download</button>
+    <label class="file">Open a brain file<input id="bfile" type="file" accept=".json,application/json"></label>
+    <div class="wide" id="bnote" role="status"></div>
+    <ul class="wide" id="blist"></ul>
+  </fieldset>
   <fieldset>
     <legend>Same seed, same hunt?</legend>
     <label>Seed <input id="seed" type="number" value="7"></label>
@@ -2393,7 +2432,8 @@ input[type=number]{width:90px}
   };
   YS.BotPilot.LEVELS = LEVELS;
 
-  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name
+  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name. opt.brain: a learned
+  // brain (hunter.js) to hunt with, in place of the scripted one
   const NAMES = ['Bitey', 'Zippy', 'Boing', 'Sprocket', 'Fuzzbot', 'Pixel', 'Noodle', 'Widget', 'Gizmo', 'Bolt'];
   YS.ClimbBot = function (match, opt = {}) {
     const rnd = opt.rnd || Math.random, n = match.drivers.length;
@@ -2404,7 +2444,7 @@ input[type=number]{width:90px}
     const free = NAMES.filter(x => !match.drivers.some(e => e.name === x)); // two robots never share a name
     d.name = opt.name || free[Math.floor(rnd() * free.length)] || 'Robot';
     d.outfit = look; d.bot = true;
-    d.pilot = YS.BotPilot(d, match, { ...opt, turn: n });
+    d.pilot = opt.brain ? YS.BrainPilot(d, match, opt.brain, { turn: n }) : YS.BotPilot(d, match, { ...opt, turn: n });
     return d;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -2475,11 +2515,25 @@ input[type=number]{width:90px}
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm); });
       d.energy = 1; d.sinceAte = 0;
-      env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
+      env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
       env.info = { caught: 0, gold: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') env.info.leaps++; else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push(!!x.gold); };
+      watch(d);
       return env.observe();
     };
+
+    // what the spider was made to do over each decision, whoever drove it (the scripted robot too: a brain can
+    // learn by copying it). info.act after a step: { move: [x, y] (mean), look: [yaw, pitch] (total), sneak, leap
+    // (held at any moment), glue, snip, light, fan } in the same terms as an action
+    let did = null;
+    const fresh = () => ({ x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: false, leap: false, glue: false, snip: false, light: false, fan: false });
+    function watch(d) {
+      const spy = (k, f) => { const g = d[k]; d[k] = (...a) => { if (did) f(...a); return g(...a); }; };
+      spy('look', (x, y) => { did.yaw += x; did.pitch += y; });
+      spy('glue', () => { did.glue = true; }); spy('cutLine', () => { did.snip = true; });
+      spy('flip', k => { did[k === 'light' ? 'light' : 'fan'] = true; });
+      spy('input', a => { if (a) { did.x += a.x; did.y += a.y; did.n++; if (a.sneak) did.sneak = true; } });
+    }
 
     env.observe = () => YS.SpiderSenses(env.match, env.d, { noise: opt.noise || 0, rnd: env.rnd }).vec;
 
@@ -2487,6 +2541,7 @@ input[type=number]{width:90px}
     env.step = (a = {}) => {
       const M = env.match, d = env.d, sp = d.sp, info = env.info, clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, +x || 0));
       let lk = [0, 0];
+      did = fresh();
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak };
@@ -2502,6 +2557,7 @@ input[type=number]{width:90px}
       for (let i = 0; i < E.REPEAT; i++) {
         if (lk[0] || lk[1]) d.look(clampL(lk[0]) / E.REPEAT, clampL(lk[1]) / E.REPEAT);
         const y0 = sp.p[1];
+        if (env.coach) env.coach.poll(E.DT); // it thinks on what the spider senses as the decision starts, like the brain
         M.step(E.DT);
         // a long fall with no safety line: from where it left the surface (a leap starts at the decision, before
         // this frame) to where it lands. A line out at any point in the flight makes it safe
@@ -2514,7 +2570,12 @@ input[type=number]{width:90px}
           fallFrom = null;
         }
         d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
+        if (d.charge >= 0) did.leap = true;
       }
+      if (d.charge >= 0) did.leap = true;
+      const n = did.n || 1;
+      info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
+      did = null;
       env.t += E.DT * E.REPEAT; env.steps++; info.steps = env.steps;
       for (const gold of meals) {
         reward += gold ? E.GOLD : E.CATCH; info.caught++; if (gold) info.gold++;
@@ -2530,27 +2591,294 @@ input[type=number]{width:90px}
   };
 
   // the scripted robot (bots.js) playing the env, for baselines next to a learned brain: after reset, call this, then
-  // env.step(null) (it plays through the driver itself, as in the live game)
-  YS.ClimbEnv.scripted = (env, level) => {
-    const d = env.d, mine = d.feel, p = d.pilot = YS.BotPilot(d, env.match, { level, rnd: env.rnd }), its = d.feel;
-    d.feel = (k, x) => { mine(k, x); its(k, x); };
-    return p;
+  // env.step(null) (it plays through the driver itself, as in the live game). steady: it plays under a brain's (and a
+  // person's) limits, so a brain can copy it: its aim turns at most LOOK in a decision (spread over it, as the env
+  // does; what it hasn't reached when it next thinks, it decides again), and it lets go of a leap only as a decision
+  // starts, when its planned power is nearest
+  YS.ClimbEnv.scripted = (env, level, opt = {}) => {
+    const d = env.d, mine = d.feel;
+    if (!opt.steady) {
+      const p = d.pilot = YS.BotPilot(d, env.match, { level, rnd: env.rnd }), its = d.feel;
+      d.feel = (k, x) => { mine(k, x); its(k, x); };
+      return p;
+    }
+    const px = Object.create(d), want = [0, 0], step = E.LOOK / E.REPEAT, half = E.DT * E.REPEAT / 2 / T.CHARGE;
+    let t = 0, next = 0, letGo = false;
+    px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.aimUp = () => { letGo = true; };
+    const p = YS.BotPilot(px, env.match, { level, rnd: env.rnd }), its = px.feel;
+    d.feel = (k, x) => { mine(k, x); if (its) its(k, x); };
+    d.pilot = {
+      axes: p.axes, bot: p,
+      poll(dt) {
+        t += dt;
+        if (t >= next) { // a decision starts: let go if the plan says (now or within half a decision); the old turn is dropped
+          next = t + E.DT * E.REPEAT - 1e-9;
+          if (d.charge >= 0 && (letGo || (p.plan && d.power() + half >= p.plan.power))) { d.aimUp(); p.plan = null; }
+          letGo = false; want[0] = want[1] = 0;
+        }
+        p.poll(dt);
+        const k = [Math.max(-step, Math.min(step, want[0])), Math.max(-step, Math.min(step, want[1]))];
+        if (k[0] || k[1]) { d.look(k[0], k[1]); want[0] -= k[0]; want[1] -= k[1]; }
+      },
+    };
+    return d.pilot;
+  };
+
+  // the scripted robot as a coach (DAgger): while something else plays (a brain), it watches through a pretend driver
+  // that moves nothing, and says what it would do in each decision, as the steady robot would (an action, in the
+  // env's terms). A brain that learns from these learns what to do in the places its own mistakes take it. After
+  // reset: const c = YS.ClimbEnv.coach(env); then after each env.step: c.said()
+  YS.ClimbEnv.coach = (env, level) => {
+    const d = env.d, px = Object.create(d), want = [0, 0], half = E.DT * E.REPEAT / 2 / T.CHARGE;
+    let t = 0, next = 0, rec = null, letGo = false;
+    const fresh = () => ({ hold: false, charging: false, release: false, glue: false, snip: false, light: false, fan: false });
+    px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.glue = () => { rec.glue = true; }; px.cutLine = () => { rec.snip = true; };
+    px.flip = k => { rec[k === 'light' ? 'light' : 'fan'] = true; };
+    px.aimDown = () => { rec.hold = true; }; px.aimUp = () => { letGo = true; };
+    px.ups = { play() {} }; px.feel = () => {};
+    rec = fresh();
+    const p = YS.BotPilot(px, env.match, { level, rnd: YS.seeded(env.seed ^ 0xc0ac4) });
+    const c = env.coach = {
+      bot: p,
+      poll(dt) {
+        t += dt;
+        if (t >= next) { // a decision starts: holding a leap, would it let go now (as the steady robot does)?
+          next = t + E.DT * E.REPEAT - 1e-9; rec = fresh(); want[0] = want[1] = 0;
+          rec.charging = d.charge >= 0; rec.release = rec.charging && (letGo || !!(p.plan && d.power() + half >= p.plan.power)); letGo = false;
+        }
+        p.poll(dt);
+      },
+      // what it would have done this decision
+      said() {
+        const A = p.axes(), clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, x));
+        const holding = rec.charging ? !rec.release : rec.hold;
+        return { move: [A.x, A.y], look: [clampL(want[0]), clampL(want[1])], sneak: !!A.sneak, leap: holding, glue: rec.glue, snip: rec.snip, light: rec.light, fan: rec.fan };
+      },
+    };
+    return c;
   };
 })(globalThis.YS = globalThis.YS || {});
 
-// trainer · worker: runs fly hunt envs (games/climb/env.js) as fast as it can, in a Web Worker. The page (game.js)
-// starts several and adds up what they say. Messages:
-//   in:  {t: 'run', envs, level, policy: 'random' | 'scripted', seed}   keep playing episodes until told to stop
+// YS engine · brain: a small neural network (a multilayer perceptron) in plain JS, for robots that learn. No libraries:
+// the same few loops train it (in the robot gym's workers) and run it (in the game, ten times a second).
+//   const net = YS.Brain.create({ sizes: [117, 128, 128, 10], seed })   tanh between layers, plain sums at the end
+//   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
+//   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
+//   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
+// forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
+(function (YS) {
+  const B = {};
+  const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+
+  // weights start small and random (Glorot): the last layer smaller still, so a new brain starts out undecided
+  B.create = ({ sizes, seed = 1 }) => {
+    const r = rng(seed), layers = [];
+    for (let i = 1; i < sizes.length; i++) {
+      const nin = sizes[i - 1], n = sizes[i], W = new Float32Array(n * nin), b = new Float32Array(n);
+      const a = Math.sqrt(6 / (nin + n)) * (i === sizes.length - 1 ? 0.1 : 1);
+      for (let k = 0; k < W.length; k++) W[k] = (r() * 2 - 1) * a;
+      layers.push({ nin, n, W, b });
+    }
+    return { sizes: sizes.slice(), layers, meta: {} };
+  };
+  B.count = net => net.layers.reduce((s, l) => s + l.W.length + l.b.length, 0);
+
+  B.forward = (net, x, keep) => {
+    let h = x; if (keep) keep[0] = x;
+    const last = net.layers.length - 1;
+    for (let i = 0; i <= last; i++) {
+      const { nin, n, W, b } = net.layers[i], out = new Float32Array(n);
+      for (let j = 0; j < n; j++) {
+        let s = b[j]; const o = j * nin;
+        for (let k = 0; k < nin; k++) s += W[o + k] * h[k];
+        out[j] = i === last ? s : Math.tanh(s);
+      }
+      h = out; if (keep) keep[i + 1] = out;
+    }
+    return h;
+  };
+
+  // learning: add examples one by one (each with how the loss changes with the outputs), then step once per batch.
+  // Adam: each weight moves by its own smoothed gradient over its own smoothed size, so one learning rate suits all
+  B.trainer = (net, opt = {}) => {
+    const lr = opt.lr || 1e-3, b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
+    const z = () => net.layers.map(l => ({ W: new Float32Array(l.W.length), b: new Float32Array(l.b.length) }));
+    let g = z(), m = z(), v = z(), t = 0, n = 0;
+    const keep = [];
+    const T = {
+      // x: the input; grad(out): dLoss/dOut (Float32Array) for this example. Returns what grad returned as .loss
+      add(x, grad) {
+        const out = B.forward(net, x, keep), d0 = grad(out);
+        let d = d0;
+        for (let i = net.layers.length - 1; i >= 0; i--) {
+          const l = net.layers[i], gi = g[i], hin = keep[i], { nin, W } = l;
+          for (let j = 0; j < l.n; j++) {
+            const dj = d[j]; if (dj === 0) continue;
+            gi.b[j] += dj; const o = j * nin;
+            for (let k = 0; k < nin; k++) gi.W[o + k] += dj * hin[k];
+          }
+          if (i > 0) { // back through the tanh of the layer below
+            const dh = new Float32Array(nin);
+            for (let j = 0; j < l.n; j++) { const dj = d[j]; if (dj === 0) continue; const o = j * nin; for (let k = 0; k < nin; k++) dh[k] += W[o + k] * dj; }
+            for (let k = 0; k < nin; k++) dh[k] *= 1 - hin[k] * hin[k];
+            d = dh;
+          }
+        }
+        n++;
+        return d0.loss;
+      },
+      step() {
+        if (!n) return;
+        t++;
+        // the batch's mean gradient, its overall size capped (a strange batch can't throw the brain off)
+        let sq = 0;
+        for (const gi of g) { for (const x of gi.W) sq += x * x; for (const x of gi.b) sq += x * x; }
+        const norm = Math.sqrt(sq) / n, k = (norm > clip ? clip / norm : 1) / n;
+        const c1 = 1 - Math.pow(b1, t), c2 = 1 - Math.pow(b2, t);
+        net.layers.forEach((l, i) => {
+          for (const key of ['W', 'b']) {
+            const P = l[key], G = g[i][key], M1 = m[i][key], V = v[i][key];
+            for (let q = 0; q < P.length; q++) {
+              const gq = G[q] * k + (key === 'W' ? decay * P[q] : 0);
+              M1[q] = b1 * M1[q] + (1 - b1) * gq; V[q] = b2 * V[q] + (1 - b2) * gq * gq;
+              P[q] -= lr * (M1[q] / c1) / (Math.sqrt(V[q] / c2) + eps);
+              G[q] = 0;
+            }
+          }
+        });
+        n = 0;
+      },
+      get steps() { return t; },
+      get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
+    };
+    return T;
+  };
+
+  // ---- keeping a brain: its numbers as float32, in base64 ----
+  const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
+  B.save = (net, meta = net.meta) => {
+    const all = new Float32Array(B.count(net)); let o = 0;
+    for (const l of net.layers) { all.set(l.W, o); o += l.W.length; all.set(l.b, o); o += l.b.length; }
+    return { v: 1, sizes: net.sizes.slice(), params: b64(new Uint8Array(all.buffer)), meta: meta || {} };
+  };
+  B.load = json => {
+    if (!json || json.v !== 1 || !Array.isArray(json.sizes) || json.sizes.length < 2) throw new Error('not a brain');
+    const net = B.create({ sizes: json.sizes }), s = atob(json.params), bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    if (bytes.length !== 4 * B.count(net)) throw new Error('brain is the wrong size');
+    const all = new Float32Array(bytes.buffer); let o = 0;
+    for (const l of net.layers) { l.W.set(all.subarray(o, o + l.W.length)); o += l.W.length; l.b.set(all.subarray(o, o + l.b.length)); o += l.b.length; }
+    net.meta = json.meta || {};
+    return net;
+  };
+  B.copy = net => B.load(B.save(net));
+  YS.Brain = B;
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · hunter: a robot spider with a learned brain (engine/brain.js). The brain sees the spider senses (senses.js)
+// and gives an action ten times a second, in the env's terms (env.js): the same controls a person has.
+//   const net = YS.Hunter.create(seed)               a new, untrained brain
+//   YS.Hunter.decide(net, senses) -> action          { move, look, sneak, leap, glue, snip, light, fan }
+//   YS.Hunter.target(action or recorded act) -> what the brain should have said (for learning by copying)
+//   YS.Hunter.loss(weights)(out, target) -> dLoss/dOut (with .loss)
+//   d.pilot = YS.BrainPilot(d, match, net)          plays a spider in the live game, as a person would
+// The brain's outputs: walk x, y and look yaw, pitch (as numbers; look as a share of the most a tenth of a second
+// can turn), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
+(function (YS) {
+  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128] };
+  const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
+  const sig = x => 1 / (1 + Math.exp(-x));
+
+  YS.Hunter = {
+    create(seed = 1, hidden = H.HIDDEN) {
+      const net = YS.Brain.create({ sizes: [YS.SENSES.size, ...hidden, ACT.length], seed });
+      net.meta = { kind: 'hunter', act: ACT.join(' '), senses: YS.SENSES.size };
+      return net;
+    },
+    // an action (env.js's object) or a recorded act (recorder.js: [x, y, yaw, pitch, sneak, leap, glue, snip, light,
+    // fan, ...]) as the outputs the brain should have given
+    target(a) {
+      const t = new Float32Array(ACT.length);
+      if (Array.isArray(a)) { for (let i = 0; i < ACT.length; i++) t[i] = +a[i] || 0; t[2] /= LOOK; t[3] /= LOOK; }
+      else {
+        t[0] = a.move[0]; t[1] = a.move[1]; t[2] = a.look[0] / LOOK; t[3] = a.look[1] / LOOK;
+        ACT.slice(CONT).forEach((k, i) => { t[CONT + i] = a[k] ? 1 : 0; });
+      }
+      for (let i = 0; i < CONT; i++) t[i] = clamp1(t[i]);
+      return t;
+    },
+    // how wrong the brain was: squared error for the numbers, cross-entropy for the yes/no ones. w: {cont[], pos[]}:
+    // cont[i] weighs each number (one that rarely changes, like the aim's pitch before a pounce, still matters);
+    // pos[i] weighs the rare "yes" of each (a web, a snip) so the brain doesn't learn to just never do them
+    loss(w = {}) {
+      const pos = w.pos || [], cont = w.cont || [];
+      return (out, t) => {
+        const d = new Float32Array(ACT.length); let L = 0;
+        for (let i = 0; i < CONT; i++) { const e = out[i] - t[i], c = cont[i] || 1; d[i] = c * e; L += 0.5 * c * e * e; }
+        for (let i = CONT; i < ACT.length; i++) {
+          const p = sig(out[i]), y = t[i], pw = pos[i - CONT] || 1;
+          d[i] = -pw * y * (1 - p) + (1 - y) * p;
+          L -= pw * y * Math.log(p + 1e-7) + (1 - y) * Math.log(1 - p + 1e-7);
+        }
+        d.loss = L;
+        return d;
+      };
+    },
+    // the brain's say, as an action. sample: roll for each yes/no instead of going with the likelier
+    decide(net, senses, opt = {}) {
+      const o = YS.Brain.forward(net, senses), r = opt.rnd || Math.random, yes = i => opt.sample ? r() < sig(o[i]) : o[i] > 0;
+      const a = { move: [clamp1(o[0]), clamp1(o[1])], look: [clamp1(o[2]) * LOOK, clamp1(o[3]) * LOOK] };
+      ACT.slice(CONT).forEach((k, i) => { a[k] = yes(CONT + i); });
+      a.out = o;
+      return a;
+    },
+  };
+
+  // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
+  // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
+  YS.BrainPilot = function (d, match, net, opt = {}) {
+    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null };
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
+    P.poll = dt => {
+      t += dt;
+      if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
+      if (t < next) return;
+      next = t + 1 / HZ;
+      const a = P.action = YS.Hunter.decide(net, YS.SpiderSenses(match, d, {}).vec, opt);
+      A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
+      if (a.glue) d.glue();
+      if (a.snip) d.cutLine();
+      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
+      if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+    };
+    return P;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// trainer · worker: runs fly hunt envs (games/climb/env.js) as fast as it can, in a Web Worker, and teaches brains
+// (engine/brain.js, games/climb/hunter.js). The page (game.js) starts several and adds up what they say. Messages:
+//   in:  {t: 'run', envs, level, policy, brain?, seed}   keep playing hunts until told to stop
 //        {t: 'stop'}
-//        {t: 'check', seed, level, policy, steps}   one episode's worth from a seed; answers with a hash of every
+//        {t: 'check', seed, level, policy, brain?, steps}   one hunt's worth from a seed; answers with a hash of every
 //                                                   observation and reward, to show the same seed plays the same
-//        {t: 'bench', seeds, level, policy}   whole hunts from these seeds, one after another
+//        {t: 'bench', seeds, level, policy, brain?}   whole hunts from these seeds, one after another
+//        {t: 'gather', seeds, levels, decisions}    the scripted robot hunting: what it sensed and what it did
+//        {t: 'coach', brain, seeds, levels, decisions}   the brain hunting, the scripted robot saying what it would
+//                                                   have done (env.js coach): learning from these is DAgger
+//        {t: 'train', obs, tgt, n, test, epochs, lr, hidden, seed, batch, init?}   teach a brain to copy those
+//                                                   (init: a saved brain to carry on from)
+//   policy: 'scripted' (bots.js) | 'steady' (it, under a brain's limits: env.js) | 'random' | 'brain' (brain: a saved brain, YS.Brain.save)
 //   out: {t: 'stats', decisions, simSecs, episodes, epSecs, caught, gold, falls, flings, flips, starved, leaps, wallMs}
 //        (the per-hunt counts, and epSecs, only from hunts that have finished)
 //        {t: 'checked', hash, steps, caught, reward}
 //        {t: 'hunt', seed, caught, gold, secs, starved, reward, falls, flings, flips, leaps}   one per bench seed
+//        {t: 'gathered', obs, tgt, n, caught, secs}   (Float32Arrays, handed over; caught, secs: the brain's, coached)
+//        {t: 'epoch', epoch, train, test, heads}   {t: 'brain', brain, heads}
 (function () {
-  const ENV = YS.ENV;
+  const ENV = YS.ENV, H = YS.HUNTER, N_IN = YS.SENSES.size, N_OUT = H.ACT.length;
   // a random pilot that holds each choice a little while (pure noise would only jitter on the spot)
   function randomPolicy(seed) {
     const r = YS.seeded(seed ^ 0x5eed), a = { move: [0, 0], look: [0, 0], sneak: false, leap: false };
@@ -2561,10 +2889,16 @@ input[type=number]{width:90px}
       return { ...a, glue: r() < 0.01, snip: r() < 0.01 };
     };
   }
-  function start(env, seed, level, policy) {
-    env.reset(seed, level);
-    return policy === 'scripted' ? (YS.ClimbEnv.scripted(env), () => null) : randomPolicy(seed);
+  let net = null, netJson = null; // the brain being tried (kept between messages that bring the same one)
+  const brainOf = j => { if (j !== netJson) { net = YS.Brain.load(j); netJson = j; } return net; };
+  // a hunt from a seed, and who plays it: -> {obs, act(obs) -> action or null (the scripted robot drives itself)}
+  function start(env, seed, level, m) {
+    const obs = env.reset(seed, level);
+    if (m.policy === 'scripted' || m.policy === 'steady') { YS.ClimbEnv.scripted(env, undefined, { steady: m.policy === 'steady' }); return { obs, act: () => null }; }
+    if (m.policy === 'brain') { const b = brainOf(m.brain), r = YS.seeded(seed ^ 0xb7a1); return { obs, act: o => YS.Hunter.decide(b, o, { sample: !!m.sample, rnd: r }) }; }
+    const f = randomPolicy(seed); return { obs, act: () => f() };
   }
+  const play = (e, p) => { const r = e.step(p.act(p.obs)); p.obs = r.obs; return r; };
   // FNV-1a over the bits of the numbers
   const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
   const mix = (h, x) => { f32[0] = x; return Math.imul(h ^ u32[0], 16777619) >>> 0; };
@@ -2572,9 +2906,9 @@ input[type=number]{width:90px}
   let running = false;
   function run(m) {
     running = true;
-    const envs = [], acts = [];
+    const envs = [], ps = [];
     let seed = m.seed >>> 0;
-    for (let i = 0; i < m.envs; i++) { const e = YS.ClimbEnv(); acts.push(start(e, seed++, m.level, m.policy)); envs.push(e); }
+    for (let i = 0; i < m.envs; i++) { const e = YS.ClimbEnv(); ps.push(start(e, seed++, m.level, m)); envs.push(e); }
     const s = { t: 'stats', decisions: 0, simSecs: 0, episodes: 0, epSecs: 0, caught: 0, gold: 0, falls: 0, flings: 0, flips: 0, starved: 0, leaps: 0, wallMs: 0 };
     const zero = () => { for (const k in s) if (k !== 't') s[k] = 0; };
     // in slices of about 200 ms, so a 'stop' gets heard
@@ -2583,12 +2917,12 @@ input[type=number]{width:90px}
       const t0 = performance.now();
       while (performance.now() - t0 < 200) {
         for (let i = 0; i < envs.length; i++) {
-          const e = envs[i], r = e.step(acts[i]());
+          const e = envs[i], r = play(e, ps[i]);
           s.decisions++; s.simSecs += ENV.DT * ENV.REPEAT;
           if (r.done) {
             const f = r.info; s.episodes++; s.epSecs += f.steps * ENV.DT * ENV.REPEAT; s.caught += f.caught; s.gold += f.gold; s.falls += f.falls; s.flings += f.flings; s.flips += f.flips; s.leaps += f.leaps;
             if (!f.truncated) s.starved++;
-            acts[i] = start(e, seed++, m.level, m.policy);
+            ps[i] = start(e, seed++, m.level, m);
           }
         }
       }
@@ -2599,31 +2933,116 @@ input[type=number]{width:90px}
     slice();
   }
   function check(m) {
-    const e = YS.ClimbEnv(), act = start(e, m.seed, m.level, m.policy);
+    const e = YS.ClimbEnv(), p = start(e, m.seed, m.level, m);
     let h = 2166136261, total = 0, steps = 0, r;
     for (; steps < m.steps; steps++) {
-      r = e.step(act());
+      r = play(e, p);
       for (const x of r.obs) h = mix(h, x);
       h = mix(h, r.reward); total += r.reward;
       if (r.done) break;
     }
-    const p = e.d.sp.p; for (const x of p) h = mix(h, x);
+    const q = e.d.sp.p; for (const x of q) h = mix(h, x);
     postMessage({ t: 'checked', hash: h.toString(16).padStart(8, '0'), steps, caught: e.info.caught, reward: +total.toFixed(3) });
   }
   function bench(m) {
     for (const seed of m.seeds) {
-      const e = YS.ClimbEnv(), act = start(e, seed, m.level, m.policy);
+      const e = YS.ClimbEnv(), p = start(e, seed, m.level, m);
       let r, reward = 0;
-      do { r = e.step(act()); reward += r.reward; } while (!r.done);
+      do { r = play(e, p); reward += r.reward; } while (!r.done);
       const f = r.info;
       postMessage({ t: 'hunt', seed, caught: f.caught, gold: f.gold, secs: e.t, starved: !f.truncated, reward: +reward.toFixed(3), falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps });
     }
   }
+
+  // ---- learning by copying ----
+  // the scripted robot hunting at each level in turn: what it sensed before each decision, and what it then did
+  function gather(m) {
+    const obs = new Float32Array(m.decisions * N_IN), tgt = new Float32Array(m.decisions * N_OUT);
+    let n = 0, k = 0;
+    while (n < m.decisions) {
+      const e = YS.ClimbEnv(), level = m.levels[k % m.levels.length], seed = m.seeds[k % m.seeds.length] + 1000 * Math.floor(k / m.seeds.length); k++;
+      let o = e.reset(seed, level), r; YS.ClimbEnv.scripted(e, undefined, { steady: m.steady !== false });
+      do {
+        r = e.step(null);
+        obs.set(o, n * N_IN); tgt.set(YS.Hunter.target(r.info.act), n * N_OUT); n++;
+        o = r.obs;
+      } while (!r.done && n < m.decisions);
+    }
+    postMessage({ t: 'gathered', obs, tgt, n }, [obs.buffer, tgt.buffer]);
+  }
+  function coach(m) {
+    const b = brainOf(m.brain), obs = new Float32Array(m.decisions * N_IN), tgt = new Float32Array(m.decisions * N_OUT);
+    let n = 0, k = 0, caught = 0, secs = 0;
+    while (n < m.decisions) {
+      const e = YS.ClimbEnv(), level = m.levels[k % m.levels.length], seed = m.seeds[k % m.seeds.length] + 1000 * Math.floor(k / m.seeds.length); k++;
+      let o = e.reset(seed, level), r; const c = YS.ClimbEnv.coach(e);
+      do {
+        r = e.step(YS.Hunter.decide(b, o));
+        obs.set(o, n * N_IN); tgt.set(YS.Hunter.target(c.said()), n * N_OUT); n++;
+        o = r.obs;
+      } while (!r.done && n < m.decisions);
+      caught += r.info.caught; secs += e.t;
+    }
+    postMessage({ t: 'gathered', obs, tgt, n, caught, secs }, [obs.buffer, tgt.buffer]);
+  }
+  // how well a brain copies, on examples it never learned from: for the numbers, how far off (and how much of their
+  // spread it gets: R²); for the yes/no ones, how often it says yes against how often it should, and how many of
+  // the real yeses it catches
+  function heads(b, obs, tgt, from, to) {
+    const C = H.CONT, n = to - from, sum = new Float64Array(N_OUT * 6);
+    const x = new Float32Array(N_IN);
+    for (let i = from; i < to; i++) {
+      for (let j = 0; j < N_IN; j++) x[j] = obs[i * N_IN + j];
+      const o = YS.Brain.forward(b, x);
+      for (let j = 0; j < N_OUT; j++) {
+        const t = tgt[i * N_OUT + j], S = j * 6;
+        if (j < C) { const y = Math.max(-1, Math.min(1, o[j])); sum[S] += (y - t) ** 2; sum[S + 1] += t; sum[S + 2] += t * t; sum[S + 3] += Math.abs(y); sum[S + 4] += Math.abs(t); }
+        else { const yes = o[j] > 0; sum[S] += yes === (t > 0.5) ? 1 : 0; sum[S + 1] += t; sum[S + 2] += yes ? 1 : 0; sum[S + 3] += yes && t > 0.5 ? 1 : 0; }
+      }
+    }
+    return H.ACT.map((k, j) => {
+      const S = j * 6;
+      if (j < C) { const mean = sum[S + 1] / n, varT = sum[S + 2] / n - mean * mean; return { k, err: Math.sqrt(sum[S] / n), r2: varT > 1e-9 ? 1 - sum[S] / n / varT : 0, brain: sum[S + 3] / n, real: sum[S + 4] / n }; }
+      return { k, acc: sum[S] / n, real: sum[S + 1] / n, brain: sum[S + 2] / n, caught: sum[S + 1] ? sum[S + 3] / sum[S + 1] : null };
+    });
+  }
+  function train(m) {
+    const obs = m.obs, tgt = m.tgt, N = m.n, test = Math.max(1, Math.floor(N * (m.test || 0.1)));
+    // the last `test` examples are kept out of learning, to see how it does on what it hasn't seen
+    const learnN = N - test, b = m.init ? YS.Brain.load(m.init) : YS.Hunter.create(m.seed || 1, m.hidden || H.HIDDEN);
+    // rare presses count for more (up to 5 times), so "never web" isn't the easy answer. Not the held ones (leap,
+    // sneak): there what matters is when to let go, and weighing the yeses up teaches it to hold on too long
+    const pos = H.ACT.slice(H.CONT).map((k, i) => { if (k === 'leap' || k === 'sneak') return 1; let y = 0; for (let q = 0; q < learnN; q++) y += tgt[q * N_OUT + H.CONT + i] > 0.5; return y ? Math.max(1, Math.min(5, (learnN - y) / y)) : 1; });
+    // each number counts by how much it varies (its error as a share of its spread), up to 20 times
+    const cont = Array.from({ length: H.CONT }, (_, i) => { let s = 0, s2 = 0; for (let q = 0; q < learnN; q++) { const v = tgt[q * N_OUT + i]; s += v; s2 += v * v; } const varT = s2 / learnN - (s / learnN) ** 2; return varT > 1e-6 ? Math.min(20, 0.1 / varT) : 1; });
+    const loss = YS.Hunter.loss({ pos, cont }), T = YS.Brain.trainer(b, { lr: m.lr || 1e-3, decay: 1e-5 });
+    const r = YS.seeded(m.seed || 1), order = Uint32Array.from({ length: learnN }, (_, i) => i), batch = m.batch || 64;
+    const x = new Float32Array(N_IN), y = new Float32Array(N_OUT);
+    const lossOn = (from, to) => { let L = 0; const xx = new Float32Array(N_IN), yy = new Float32Array(N_OUT); for (let i = from; i < to; i++) { xx.set(obs.subarray(i * N_IN, (i + 1) * N_IN)); yy.set(tgt.subarray(i * N_OUT, (i + 1) * N_OUT)); L += loss(YS.Brain.forward(b, xx), yy).loss; } return L / (to - from); };
+    for (let ep = 1; ep <= m.epochs; ep++) {
+      for (let i = learnN - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
+      let L = 0;
+      for (let i = 0; i < learnN; i++) {
+        const k = order[i];
+        x.set(obs.subarray(k * N_IN, (k + 1) * N_IN)); y.set(tgt.subarray(k * N_OUT, (k + 1) * N_OUT));
+        L += T.add(x, out => loss(out, y));
+        if ((i + 1) % batch === 0) T.step();
+      }
+      T.step();
+      postMessage({ t: 'epoch', epoch: ep, train: L / learnN, test: lossOn(learnN, N), heads: heads(b, obs, tgt, learnN, N) });
+    }
+    b.meta = { ...b.meta, examples: learnN, epochs: (m.init && b.meta.epochs || 0) + m.epochs, from: m.from || 'scripted' };
+    postMessage({ t: 'brain', brain: YS.Brain.save(b), heads: heads(b, obs, tgt, learnN, N) });
+  }
+
   onmessage = ({ data: m }) => {
     if (m.t === 'bench') bench(m);
     else if (m.t === 'run') run(m);
     else if (m.t === 'stop') running = false;
     else if (m.t === 'check') check(m);
+    else if (m.t === 'gather') gather(m);
+    else if (m.t === 'coach') coach(m);
+    else if (m.t === 'train') train(m);
   };
 })();
 
@@ -5898,7 +6317,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
   YS.BotPilot.LEVELS = LEVELS;
 
-  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name
+  // a robot friend for this page: a spider, a driver, a robot pilot, a goofy outfit and a name. opt.brain: a learned
+  // brain (hunter.js) to hunt with, in place of the scripted one
   const NAMES = ['Bitey', 'Zippy', 'Boing', 'Sprocket', 'Fuzzbot', 'Pixel', 'Noodle', 'Widget', 'Gizmo', 'Bolt'];
   YS.ClimbBot = function (match, opt = {}) {
     const rnd = opt.rnd || Math.random, n = match.drivers.length;
@@ -5909,7 +6329,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const free = NAMES.filter(x => !match.drivers.some(e => e.name === x)); // two robots never share a name
     d.name = opt.name || free[Math.floor(rnd() * free.length)] || 'Robot';
     d.outfit = look; d.bot = true;
-    d.pilot = YS.BotPilot(d, match, { ...opt, turn: n });
+    d.pilot = opt.brain ? YS.BrainPilot(d, match, opt.brain, { turn: n }) : YS.BotPilot(d, match, { ...opt, turn: n });
     return d;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -5980,11 +6400,25 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm); });
       d.energy = 1; d.sinceAte = 0;
-      env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
+      env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
       env.info = { caught: 0, gold: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') env.info.leaps++; else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push(!!x.gold); };
+      watch(d);
       return env.observe();
     };
+
+    // what the spider was made to do over each decision, whoever drove it (the scripted robot too: a brain can
+    // learn by copying it). info.act after a step: { move: [x, y] (mean), look: [yaw, pitch] (total), sneak, leap
+    // (held at any moment), glue, snip, light, fan } in the same terms as an action
+    let did = null;
+    const fresh = () => ({ x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: false, leap: false, glue: false, snip: false, light: false, fan: false });
+    function watch(d) {
+      const spy = (k, f) => { const g = d[k]; d[k] = (...a) => { if (did) f(...a); return g(...a); }; };
+      spy('look', (x, y) => { did.yaw += x; did.pitch += y; });
+      spy('glue', () => { did.glue = true; }); spy('cutLine', () => { did.snip = true; });
+      spy('flip', k => { did[k === 'light' ? 'light' : 'fan'] = true; });
+      spy('input', a => { if (a) { did.x += a.x; did.y += a.y; did.n++; if (a.sneak) did.sneak = true; } });
+    }
 
     env.observe = () => YS.SpiderSenses(env.match, env.d, { noise: opt.noise || 0, rnd: env.rnd }).vec;
 
@@ -5992,6 +6426,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     env.step = (a = {}) => {
       const M = env.match, d = env.d, sp = d.sp, info = env.info, clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, +x || 0));
       let lk = [0, 0];
+      did = fresh();
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak };
@@ -6007,6 +6442,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (let i = 0; i < E.REPEAT; i++) {
         if (lk[0] || lk[1]) d.look(clampL(lk[0]) / E.REPEAT, clampL(lk[1]) / E.REPEAT);
         const y0 = sp.p[1];
+        if (env.coach) env.coach.poll(E.DT); // it thinks on what the spider senses as the decision starts, like the brain
         M.step(E.DT);
         // a long fall with no safety line: from where it left the surface (a leap starts at the decision, before
         // this frame) to where it lands. A line out at any point in the flight makes it safe
@@ -6019,7 +6455,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
           fallFrom = null;
         }
         d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
+        if (d.charge >= 0) did.leap = true;
       }
+      if (d.charge >= 0) did.leap = true;
+      const n = did.n || 1;
+      info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
+      did = null;
       env.t += E.DT * E.REPEAT; env.steps++; info.steps = env.steps;
       for (const gold of meals) {
         reward += gold ? E.GOLD : E.CATCH; info.caught++; if (gold) info.gold++;
@@ -6035,11 +6476,270 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 
   // the scripted robot (bots.js) playing the env, for baselines next to a learned brain: after reset, call this, then
-  // env.step(null) (it plays through the driver itself, as in the live game)
-  YS.ClimbEnv.scripted = (env, level) => {
-    const d = env.d, mine = d.feel, p = d.pilot = YS.BotPilot(d, env.match, { level, rnd: env.rnd }), its = d.feel;
-    d.feel = (k, x) => { mine(k, x); its(k, x); };
-    return p;
+  // env.step(null) (it plays through the driver itself, as in the live game). steady: it plays under a brain's (and a
+  // person's) limits, so a brain can copy it: its aim turns at most LOOK in a decision (spread over it, as the env
+  // does; what it hasn't reached when it next thinks, it decides again), and it lets go of a leap only as a decision
+  // starts, when its planned power is nearest
+  YS.ClimbEnv.scripted = (env, level, opt = {}) => {
+    const d = env.d, mine = d.feel;
+    if (!opt.steady) {
+      const p = d.pilot = YS.BotPilot(d, env.match, { level, rnd: env.rnd }), its = d.feel;
+      d.feel = (k, x) => { mine(k, x); its(k, x); };
+      return p;
+    }
+    const px = Object.create(d), want = [0, 0], step = E.LOOK / E.REPEAT, half = E.DT * E.REPEAT / 2 / T.CHARGE;
+    let t = 0, next = 0, letGo = false;
+    px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.aimUp = () => { letGo = true; };
+    const p = YS.BotPilot(px, env.match, { level, rnd: env.rnd }), its = px.feel;
+    d.feel = (k, x) => { mine(k, x); if (its) its(k, x); };
+    d.pilot = {
+      axes: p.axes, bot: p,
+      poll(dt) {
+        t += dt;
+        if (t >= next) { // a decision starts: let go if the plan says (now or within half a decision); the old turn is dropped
+          next = t + E.DT * E.REPEAT - 1e-9;
+          if (d.charge >= 0 && (letGo || (p.plan && d.power() + half >= p.plan.power))) { d.aimUp(); p.plan = null; }
+          letGo = false; want[0] = want[1] = 0;
+        }
+        p.poll(dt);
+        const k = [Math.max(-step, Math.min(step, want[0])), Math.max(-step, Math.min(step, want[1]))];
+        if (k[0] || k[1]) { d.look(k[0], k[1]); want[0] -= k[0]; want[1] -= k[1]; }
+      },
+    };
+    return d.pilot;
+  };
+
+  // the scripted robot as a coach (DAgger): while something else plays (a brain), it watches through a pretend driver
+  // that moves nothing, and says what it would do in each decision, as the steady robot would (an action, in the
+  // env's terms). A brain that learns from these learns what to do in the places its own mistakes take it. After
+  // reset: const c = YS.ClimbEnv.coach(env); then after each env.step: c.said()
+  YS.ClimbEnv.coach = (env, level) => {
+    const d = env.d, px = Object.create(d), want = [0, 0], half = E.DT * E.REPEAT / 2 / T.CHARGE;
+    let t = 0, next = 0, rec = null, letGo = false;
+    const fresh = () => ({ hold: false, charging: false, release: false, glue: false, snip: false, light: false, fan: false });
+    px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.glue = () => { rec.glue = true; }; px.cutLine = () => { rec.snip = true; };
+    px.flip = k => { rec[k === 'light' ? 'light' : 'fan'] = true; };
+    px.aimDown = () => { rec.hold = true; }; px.aimUp = () => { letGo = true; };
+    px.ups = { play() {} }; px.feel = () => {};
+    rec = fresh();
+    const p = YS.BotPilot(px, env.match, { level, rnd: YS.seeded(env.seed ^ 0xc0ac4) });
+    const c = env.coach = {
+      bot: p,
+      poll(dt) {
+        t += dt;
+        if (t >= next) { // a decision starts: holding a leap, would it let go now (as the steady robot does)?
+          next = t + E.DT * E.REPEAT - 1e-9; rec = fresh(); want[0] = want[1] = 0;
+          rec.charging = d.charge >= 0; rec.release = rec.charging && (letGo || !!(p.plan && d.power() + half >= p.plan.power)); letGo = false;
+        }
+        p.poll(dt);
+      },
+      // what it would have done this decision
+      said() {
+        const A = p.axes(), clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, x));
+        const holding = rec.charging ? !rec.release : rec.hold;
+        return { move: [A.x, A.y], look: [clampL(want[0]), clampL(want[1])], sneak: !!A.sneak, leap: holding, glue: rec.glue, snip: rec.snip, light: rec.light, fan: rec.fan };
+      },
+    };
+    return c;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// YS engine · brain: a small neural network (a multilayer perceptron) in plain JS, for robots that learn. No libraries:
+// the same few loops train it (in the robot gym's workers) and run it (in the game, ten times a second).
+//   const net = YS.Brain.create({ sizes: [117, 128, 128, 10], seed })   tanh between layers, plain sums at the end
+//   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
+//   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
+//   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
+// forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
+(function (YS) {
+  const B = {};
+  const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+
+  // weights start small and random (Glorot): the last layer smaller still, so a new brain starts out undecided
+  B.create = ({ sizes, seed = 1 }) => {
+    const r = rng(seed), layers = [];
+    for (let i = 1; i < sizes.length; i++) {
+      const nin = sizes[i - 1], n = sizes[i], W = new Float32Array(n * nin), b = new Float32Array(n);
+      const a = Math.sqrt(6 / (nin + n)) * (i === sizes.length - 1 ? 0.1 : 1);
+      for (let k = 0; k < W.length; k++) W[k] = (r() * 2 - 1) * a;
+      layers.push({ nin, n, W, b });
+    }
+    return { sizes: sizes.slice(), layers, meta: {} };
+  };
+  B.count = net => net.layers.reduce((s, l) => s + l.W.length + l.b.length, 0);
+
+  B.forward = (net, x, keep) => {
+    let h = x; if (keep) keep[0] = x;
+    const last = net.layers.length - 1;
+    for (let i = 0; i <= last; i++) {
+      const { nin, n, W, b } = net.layers[i], out = new Float32Array(n);
+      for (let j = 0; j < n; j++) {
+        let s = b[j]; const o = j * nin;
+        for (let k = 0; k < nin; k++) s += W[o + k] * h[k];
+        out[j] = i === last ? s : Math.tanh(s);
+      }
+      h = out; if (keep) keep[i + 1] = out;
+    }
+    return h;
+  };
+
+  // learning: add examples one by one (each with how the loss changes with the outputs), then step once per batch.
+  // Adam: each weight moves by its own smoothed gradient over its own smoothed size, so one learning rate suits all
+  B.trainer = (net, opt = {}) => {
+    const lr = opt.lr || 1e-3, b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
+    const z = () => net.layers.map(l => ({ W: new Float32Array(l.W.length), b: new Float32Array(l.b.length) }));
+    let g = z(), m = z(), v = z(), t = 0, n = 0;
+    const keep = [];
+    const T = {
+      // x: the input; grad(out): dLoss/dOut (Float32Array) for this example. Returns what grad returned as .loss
+      add(x, grad) {
+        const out = B.forward(net, x, keep), d0 = grad(out);
+        let d = d0;
+        for (let i = net.layers.length - 1; i >= 0; i--) {
+          const l = net.layers[i], gi = g[i], hin = keep[i], { nin, W } = l;
+          for (let j = 0; j < l.n; j++) {
+            const dj = d[j]; if (dj === 0) continue;
+            gi.b[j] += dj; const o = j * nin;
+            for (let k = 0; k < nin; k++) gi.W[o + k] += dj * hin[k];
+          }
+          if (i > 0) { // back through the tanh of the layer below
+            const dh = new Float32Array(nin);
+            for (let j = 0; j < l.n; j++) { const dj = d[j]; if (dj === 0) continue; const o = j * nin; for (let k = 0; k < nin; k++) dh[k] += W[o + k] * dj; }
+            for (let k = 0; k < nin; k++) dh[k] *= 1 - hin[k] * hin[k];
+            d = dh;
+          }
+        }
+        n++;
+        return d0.loss;
+      },
+      step() {
+        if (!n) return;
+        t++;
+        // the batch's mean gradient, its overall size capped (a strange batch can't throw the brain off)
+        let sq = 0;
+        for (const gi of g) { for (const x of gi.W) sq += x * x; for (const x of gi.b) sq += x * x; }
+        const norm = Math.sqrt(sq) / n, k = (norm > clip ? clip / norm : 1) / n;
+        const c1 = 1 - Math.pow(b1, t), c2 = 1 - Math.pow(b2, t);
+        net.layers.forEach((l, i) => {
+          for (const key of ['W', 'b']) {
+            const P = l[key], G = g[i][key], M1 = m[i][key], V = v[i][key];
+            for (let q = 0; q < P.length; q++) {
+              const gq = G[q] * k + (key === 'W' ? decay * P[q] : 0);
+              M1[q] = b1 * M1[q] + (1 - b1) * gq; V[q] = b2 * V[q] + (1 - b2) * gq * gq;
+              P[q] -= lr * (M1[q] / c1) / (Math.sqrt(V[q] / c2) + eps);
+              G[q] = 0;
+            }
+          }
+        });
+        n = 0;
+      },
+      get steps() { return t; },
+      get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
+    };
+    return T;
+  };
+
+  // ---- keeping a brain: its numbers as float32, in base64 ----
+  const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
+  B.save = (net, meta = net.meta) => {
+    const all = new Float32Array(B.count(net)); let o = 0;
+    for (const l of net.layers) { all.set(l.W, o); o += l.W.length; all.set(l.b, o); o += l.b.length; }
+    return { v: 1, sizes: net.sizes.slice(), params: b64(new Uint8Array(all.buffer)), meta: meta || {} };
+  };
+  B.load = json => {
+    if (!json || json.v !== 1 || !Array.isArray(json.sizes) || json.sizes.length < 2) throw new Error('not a brain');
+    const net = B.create({ sizes: json.sizes }), s = atob(json.params), bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    if (bytes.length !== 4 * B.count(net)) throw new Error('brain is the wrong size');
+    const all = new Float32Array(bytes.buffer); let o = 0;
+    for (const l of net.layers) { l.W.set(all.subarray(o, o + l.W.length)); o += l.W.length; l.b.set(all.subarray(o, o + l.b.length)); o += l.b.length; }
+    net.meta = json.meta || {};
+    return net;
+  };
+  B.copy = net => B.load(B.save(net));
+  YS.Brain = B;
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · hunter: a robot spider with a learned brain (engine/brain.js). The brain sees the spider senses (senses.js)
+// and gives an action ten times a second, in the env's terms (env.js): the same controls a person has.
+//   const net = YS.Hunter.create(seed)               a new, untrained brain
+//   YS.Hunter.decide(net, senses) -> action          { move, look, sneak, leap, glue, snip, light, fan }
+//   YS.Hunter.target(action or recorded act) -> what the brain should have said (for learning by copying)
+//   YS.Hunter.loss(weights)(out, target) -> dLoss/dOut (with .loss)
+//   d.pilot = YS.BrainPilot(d, match, net)          plays a spider in the live game, as a person would
+// The brain's outputs: walk x, y and look yaw, pitch (as numbers; look as a share of the most a tenth of a second
+// can turn), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
+(function (YS) {
+  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
+  const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128] };
+  const clamp1 = x => Math.max(-1, Math.min(1, +x || 0));
+  const sig = x => 1 / (1 + Math.exp(-x));
+
+  YS.Hunter = {
+    create(seed = 1, hidden = H.HIDDEN) {
+      const net = YS.Brain.create({ sizes: [YS.SENSES.size, ...hidden, ACT.length], seed });
+      net.meta = { kind: 'hunter', act: ACT.join(' '), senses: YS.SENSES.size };
+      return net;
+    },
+    // an action (env.js's object) or a recorded act (recorder.js: [x, y, yaw, pitch, sneak, leap, glue, snip, light,
+    // fan, ...]) as the outputs the brain should have given
+    target(a) {
+      const t = new Float32Array(ACT.length);
+      if (Array.isArray(a)) { for (let i = 0; i < ACT.length; i++) t[i] = +a[i] || 0; t[2] /= LOOK; t[3] /= LOOK; }
+      else {
+        t[0] = a.move[0]; t[1] = a.move[1]; t[2] = a.look[0] / LOOK; t[3] = a.look[1] / LOOK;
+        ACT.slice(CONT).forEach((k, i) => { t[CONT + i] = a[k] ? 1 : 0; });
+      }
+      for (let i = 0; i < CONT; i++) t[i] = clamp1(t[i]);
+      return t;
+    },
+    // how wrong the brain was: squared error for the numbers, cross-entropy for the yes/no ones. w: {cont[], pos[]}:
+    // cont[i] weighs each number (one that rarely changes, like the aim's pitch before a pounce, still matters);
+    // pos[i] weighs the rare "yes" of each (a web, a snip) so the brain doesn't learn to just never do them
+    loss(w = {}) {
+      const pos = w.pos || [], cont = w.cont || [];
+      return (out, t) => {
+        const d = new Float32Array(ACT.length); let L = 0;
+        for (let i = 0; i < CONT; i++) { const e = out[i] - t[i], c = cont[i] || 1; d[i] = c * e; L += 0.5 * c * e * e; }
+        for (let i = CONT; i < ACT.length; i++) {
+          const p = sig(out[i]), y = t[i], pw = pos[i - CONT] || 1;
+          d[i] = -pw * y * (1 - p) + (1 - y) * p;
+          L -= pw * y * Math.log(p + 1e-7) + (1 - y) * Math.log(1 - p + 1e-7);
+        }
+        d.loss = L;
+        return d;
+      };
+    },
+    // the brain's say, as an action. sample: roll for each yes/no instead of going with the likelier
+    decide(net, senses, opt = {}) {
+      const o = YS.Brain.forward(net, senses), r = opt.rnd || Math.random, yes = i => opt.sample ? r() < sig(o[i]) : o[i] > 0;
+      const a = { move: [clamp1(o[0]), clamp1(o[1])], look: [clamp1(o[2]) * LOOK, clamp1(o[3]) * LOOK] };
+      ACT.slice(CONT).forEach((k, i) => { a[k] = yes(CONT + i); });
+      a.out = o;
+      return a;
+    },
+  };
+
+  // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
+  // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
+  YS.BrainPilot = function (d, match, net, opt = {}) {
+    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null };
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
+    P.poll = dt => {
+      t += dt;
+      if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
+      if (t < next) return;
+      next = t + 1 / HZ;
+      const a = P.action = YS.Hunter.decide(net, YS.SpiderSenses(match, d, {}).vec, opt);
+      A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
+      if (a.glue) d.glue();
+      if (a.snip) d.cutLine();
+      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
+      if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+    };
+    return P;
   };
 })(globalThis.YS = globalThis.YS || {});
 
@@ -6353,8 +7053,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
 (function (YS) {
   const SAMPLE = 0.1, PART_SECS = 8, VERSION = 1;
-  // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap held,
-  // and presses: web, snip, light, fan, uppies, reset
+  // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap (held at
+  // any moment), and presses: web, snip, light, fan, uppies, reset
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan', 'uppies', 'reset'];
   const r3 = x => Math.round(x * 1000) / 1000;
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
@@ -6362,7 +7062,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   YS.ClimbRecorder = function (match, d, opt) {
     const R = { on: true, take: Array.from({ length: 16 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''), part: 0, seed: opt.seed };
     let frames = [], senses = [], acts = [], secs = 0, cur = null, pre = [], poll = null, t = 0, nextS = 0;
-    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, glue: 0, snip: 0, light: 0, fan: 0, uppies: 0, reset: 0 };
+    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, leap: 0, glue: 0, snip: 0, light: 0, fan: 0, uppies: 0, reset: 0 };
     const note = ev => { if (!R.on) return; (poll || pre).push(ev); };
 
     // every control the player has goes through these verbs: note each, then do it
@@ -6402,7 +7102,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const f = [cur.q, a.x, a.y, (a.slow ? 1 : 0) | (a.sneak ? 2 : 0)];
       if (ev.length) f.push(cur.pre, cur.poll);
       frames.push(f); cur = null; axes = null;
-      ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0;
+      ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0; if (d.charge >= 0) acc.leap = 1;
       const dt = f[0] / 1e5; t += dt; secs += dt;
       if (t >= nextS) { nextS += SAMPLE; sample(); }
       if (secs >= PART_SECS) flush(false);
@@ -6413,7 +7113,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
       senses.push(q);
       const n = acc.n || 1;
-      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, d.charge >= 0 ? 1 : 0, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
+      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
       for (const k in acc) acc[k] = 0;
     }
     function flush(last, end) {
@@ -6499,9 +7199,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // Robot gym (trainer.html): runs the fly hunt's training envs (games/climb/env.js) in Web Workers and shows how it
 // goes. The workers start from the page's own text (the /*WORKER*/ block build.py fills), so the page stays one file.
-// Phase 2: the envs, their speed, and a check that a seed always plays the same. Learning comes in phase 3.
+// Here a brain (engine/brain.js, games/climb/hunter.js) learns to hunt by copying: the scripted robot, or the
+// player's own recorded hunts (recorder.js). It is then tried on the same seeded hunts as the scripted robot, kept
+// on the home server (server.py /api/brains), and can be given to the Fly hunt's robots.
 {
-const $ = id => document.getElementById(id), ENV = YS.ENV;
+const $ = id => document.getElementById(id), ENV = YS.ENV, H = YS.HUNTER, N_IN = YS.SENSES.size, N_OUT = H.ACT.length;
+let brain = null; // the brain being taught or tried (YS.Brain.save form), and its name once kept
+const withBrain = m => m.policy === 'brain' ? { ...m, brain } : m;
 const blob = URL.createObjectURL(new Blob([$('worker').textContent], { type: 'text/javascript' }));
 ENV.LEVELS.forEach((l, i) => $('level').append(new Option(`${i}: ${l.name}`, i)));
 $('level').value = String(ENV.LEVELS.length - 1);
@@ -6536,7 +7240,7 @@ function start() {
     const w = new Worker(blob);
     w.onmessage = ({ data: m }) => { if (m.t !== 'stats') return; for (const k in tot) tot[k] += m[k]; recent.push({ at: performance.now(), decisions: m.decisions }); };
     w.onerror = e => { console.error(e.message); stop(); $('go').textContent = 'Start'; };
-    w.postMessage({ t: 'run', envs, level: +$('level').value, policy: $('policy').value, seed: 1000 * i + 1 });
+    w.postMessage(withBrain({ t: 'run', envs, level: +$('level').value, policy: $('policy').value, seed: 1000 * i + 1 }));
     pool.push(w);
   }
   timer = setInterval(show, 500);
@@ -6547,7 +7251,7 @@ $('go').onclick = () => { if (pool.length) { stop(); $('go').textContent = 'Star
 
 // the same seed, in two workers of their own: every observation and reward must come out the same
 function checkOnce(m) {
-  return new Promise((ok, no) => { const w = new Worker(blob); w.onmessage = ({ data }) => { w.terminate(); ok(data); }; w.onerror = e => { w.terminate(); no(e.message); }; w.postMessage({ t: 'check', ...m }); });
+  return new Promise((ok, no) => { const w = new Worker(blob); w.onmessage = ({ data }) => { w.terminate(); ok(data); }; w.onerror = e => { w.terminate(); no(e.message); }; w.postMessage(withBrain({ t: 'check', ...m })); });
 }
 async function check(m) {
   const [a, b] = await Promise.all([checkOnce(m), checkOnce(m)]);
@@ -6583,11 +7287,185 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
           gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), each: out });
       };
       w.onerror = e => { ws.forEach(x => x.terminate()); no(e.message); };
-      w.postMessage({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy });
+      w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy }));
     }
   });
 }
-YS.gym = { start, stop, check, checkOnce, bench, total: () => tot, blob };
+
+// ---- teaching a brain by copying ----
+const workerCount = () => Math.max(1, Math.min(32, +$('workers').value || 1));
+const LEVELS = [0, 1, 0, 1, 2, 3, 4, 5]; // the scripted robot is at its best on the easy ones: more of those
+// the scripted robot hunting, in every worker at once: -> [{obs, tgt, n}], one per worker (each covers every level)
+function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
+  const W = workerCount(), each = Math.ceil(total / W);
+  return Promise.all(Array.from({ length: W }, (_, i) => new Promise((ok, no) => {
+    const w = new Worker(blob);
+    w.onmessage = ({ data: m }) => { if (m.t === 'gathered') { w.terminate(); ok(m); } };
+    w.onerror = e => { w.terminate(); no(e.message); };
+    w.postMessage({ ...how, decisions: each, levels: LEVELS, seeds: Array.from({ length: 8 }, (_, k) => 100000 + salt * 10000 + i * 100 + k) });
+  })));
+}
+// the player's own recorded hunts (recorder.js): what the spider sensed, then what the player did over the next tenth
+async function gatherMine() {
+  const list = await fetch('/api/recordings/takes').then(r => r.ok ? r.json() : Promise.reject(new Error('no recordings here')));
+  const out = [];
+  for (const { take } of list.takes) {
+    const text = await fetch('/api/recordings/take?id=' + take).then(r => r.text());
+    const parts = text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_IN).sort((a, b) => a.part - b.part);
+    const senses = parts.flatMap(p => YS.ClimbReplay.senses(p)), acts = parts.flatMap(p => p.samples.acts);
+    const n = Math.max(0, senses.length - 1), obs = new Float32Array(n * N_IN), tgt = new Float32Array(n * N_OUT);
+    for (let i = 0; i < n; i++) { obs.set(senses[i], i * N_IN); tgt.set(YS.Hunter.target(acts[i + 1]), i * N_OUT); }
+    if (n) out.push({ obs, tgt, n });
+  }
+  return out;
+}
+// chunks -> one set, the last chunks of each source kept for testing (what the brain never learns from)
+function joinSets(sources) {
+  const learn = [], test = [];
+  for (const chunks of sources) { if (!chunks.length) continue; const k = Math.max(1, Math.round(chunks.length / 8)); learn.push(...chunks.slice(0, chunks.length - k)); test.push(...chunks.slice(chunks.length - k)); }
+  const all = [...learn, ...test], n = all.reduce((a, c) => a + c.n, 0);
+  const obs = new Float32Array(n * N_IN), tgt = new Float32Array(n * N_OUT);
+  let o = 0; for (const c of all) { obs.set(c.obs.subarray(0, c.n * N_IN), o * N_IN); tgt.set(c.tgt.subarray(0, c.n * N_OUT), o * N_OUT); o += c.n; }
+  return { obs, tgt, n, test: test.reduce((a, c) => a + c.n, 0) };
+}
+// a recorded take splits into chunks too, so its later minutes can be the test
+const split = (c, k) => { const out = [], step = Math.ceil(c.n / k); for (let i = 0; i < c.n; i += step) { const m = Math.min(step, c.n - i); out.push({ obs: c.obs.subarray(i * N_IN, (i + m) * N_IN), tgt: c.tgt.subarray(i * N_OUT, (i + m) * N_OUT), n: m }); } return out; };
+
+const say = (id, text) => { $(id).textContent = text; };
+function drawCurve(eps) {
+  const c = $('curve'), g = c.getContext('2d'), W = c.width, Hh = c.height; c.hidden = false;
+  g.clearRect(0, 0, W, Hh);
+  const max = Math.max(...eps.flatMap(e => [e.train, e.test])) * 1.1, min = 0, n = Math.max(2, eps.length);
+  const x = i => 40 + (W - 60) * i / (n - 1), y = v => Hh - 20 - (Hh - 35) * (v - min) / (max - min);
+  g.font = '12px system-ui'; g.fillStyle = '#a3b3c5'; g.fillText('loss', 4, 14); g.fillText('round ' + eps.length, W - 70, Hh - 4);
+  for (const [k, col] of [['train', '#ff761a'], ['test', '#59ffeb']]) {
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
+    eps.forEach((e, i) => { i ? g.lineTo(x(i), y(e[k])) : g.moveTo(x(i), y(e[k])); }); g.stroke();
+    g.fillStyle = col; g.fillText(k === 'train' ? 'learning from' : 'never seen', W - 160 + (k === 'test' ? 80 : 0) - 80, 14);
+  }
+}
+const NAMES = { x: 'walk sideways', y: 'walk ahead', yaw: 'turn', pitch: 'look up/down', sneak: 'sneak', leap: 'leap (held)', glue: 'web', snip: 'snip', light: 'light switch', fan: 'fan switch' };
+const pc = v => v == null ? '–' : Math.round(100 * v) + '%';
+function showHeads(heads) {
+  const t = $('heads'); t.hidden = false;
+  t.innerHTML = '<tr><th>control</th><th>copies it</th><th>brain does it</th><th>it was done</th><th></th></tr>' + heads.map(h => h.r2 !== undefined
+    ? `<tr><td>${NAMES[h.k]}</td><td>R² ${h.r2.toFixed(2)}</td><td>${h.brain.toFixed(2)} on average</td><td>${h.real.toFixed(2)}</td><td>off by ${h.err.toFixed(2)}</td></tr>`
+    : `<tr><td>${NAMES[h.k]}</td><td>${pc(h.acc)} right</td><td>${pc(h.brain)} of the time</td><td>${pc(h.real)}</td><td>${h.caught == null ? '' : 'does it ' + pc(h.caught) + ' of the times it should'}</td></tr>`).join('');
+}
+function trainIn(set, opt) {
+  return new Promise((ok, no) => {
+    const w = new Worker(blob), eps = [];
+    w.onmessage = ({ data: m }) => {
+      if (m.t === 'epoch') { eps.push(m); drawCurve(eps); showHeads(m.heads); say('teachout', `Round ${m.epoch} of ${opt.epochs}: loss ${m.train.toFixed(3)} on what it learns from, ${m.test.toFixed(3)} on what it has never seen.`); }
+      else if (m.t === 'brain') { w.terminate(); ok(m); }
+    };
+    w.onerror = e => { w.terminate(); no(e.message); };
+    w.postMessage({ t: 'train', obs: set.obs, tgt: set.tgt, n: set.n, test: set.test / set.n, ...opt }, [set.obs.buffer, set.tgt.buffer]);
+  });
+}
+async function teach(opt = {}) {
+  const from = opt.from || $('from').value, examples = opt.examples || Math.max(1000, +$('examples').value || 60000);
+  const epochs = opt.epochs || Math.max(1, +$('epochs').value || 6), size = +(opt.hidden || $('hidden').value);
+  $('teachgo').disabled = true;
+  try {
+    const t0 = performance.now(), sources = [];
+    if (from !== 'mine') { say('teachout', `Watching the scripted robot hunt (${examples} decisions)…`); sources.push(await gatherScripted(examples)); }
+    if (from !== 'scripted') { say('teachout', 'Reading your recorded hunts…'); const mine = await gatherMine(); sources.push(mine.flatMap(c => split(c, 8))); }
+    const set = joinSets(sources);
+    if (set.n < 200) throw new Error('Not enough to learn from yet: record some hunts first.');
+    say('teachout', `${set.n} examples (${set.test} kept back to test). Teaching…`);
+    let r = await trainIn(set, { epochs, hidden: [size, size], seed: opt.seed || 1, lr: 1e-3, from, batch: 64 });
+    brain = r.brain; brainName = null;
+    // DAgger: the brain hunts and the scripted robot says what it would have done in each place it gets to; those go
+    // with the rest, and the brain carries on learning. It learns to get back on track from its own mistakes
+    // Each coached hunt (on the same seeds every time) also shows how well that brain hunts: the best one is kept
+    const coached = opt.coached ?? Math.max(0, +$('coached').value || 0), rounds = [];
+    let best = null;
+    if (from !== 'mine') for (let k = 1; k <= coached + 1; k++) {
+      const last = k > coached;
+      say('teachout', last ? 'Seeing how the last one hunts…' : `Coached hunt ${k} of ${coached}: the brain hunts, the robot says what it would have done…`);
+      const got = await gatherScripted(Math.round(examples / 2), { t: 'coach', brain }, 1);
+      const caught = got.reduce((a, c) => a + c.caught, 0), secs = got.reduce((a, c) => a + c.secs, 0), perMin = +(caught / secs * 60).toFixed(2);
+      rounds.push(perMin);
+      if (!best || perMin > best.perMin) best = { perMin, r, k };
+      if (last) break;
+      sources.push(got);
+      const all = joinSets(sources);
+      say('teachout', `Coached hunt ${k} of ${coached}: it caught ${perMin} flies a minute. Learning from ${all.n} examples…`);
+      r = await trainIn(all, { epochs: Math.max(2, Math.round(epochs / 2)), init: brain, seed: k + 1, lr: 5e-4, from, batch: 64 });
+      brain = r.brain;
+    }
+    if (best) { r = best.r; brain = r.brain; r.best = best.k - 1; }
+    r.coached = rounds;
+    showHeads(r.heads);
+    say('teachout', $('teachout').textContent + (rounds.length ? `\nHunting on its own (all the levels) it caught ${rounds.join(', ')} flies a minute after 0${rounds.slice(1).map((_, i) => ', ' + (i + 1)).join('')} coached hunts: kept the one after ${r.best}.` : '') + `\nDone in ${((performance.now() - t0) / 1000).toFixed(0)} s: a brain of ${YS.Brain.count(YS.Brain.load(brain))} numbers. Try it below.`);
+    brainReady();
+    return r;
+  } catch (e) { say('teachout', 'It didn’t work: ' + (e.message || e)); throw e; } finally { $('teachgo').disabled = false; }
+}
+$('teachgo').onclick = () => teach().catch(() => {});
+function brainReady() {
+  const o = $('policy').querySelector('option[value=brain]'); o.disabled = !brain; o.textContent = brain ? 'The brain' + (brainName ? ` (${brainName})` : '') : 'The brain (teach one first)';
+  $('trygo').disabled = $('bsave').disabled = $('bdown').disabled = !brain;
+}
+
+// ---- how it hunts, next to the others, on the same seeds ----
+async function tryIt(level = +$('level').value, hunts = Math.max(1, +$('hunts').value || 28)) {
+  $('trygo').disabled = true; const t = $('tried'); t.hidden = false;
+  t.innerHTML = '<tr><th>who</th><th>flies a minute</th><th>minutes a hunt</th><th>ran out of energy</th><th>reward a hunt</th><th>leaps</th><th>long falls</th></tr>';
+  const rows = [];
+  try {
+    for (const [policy, who] of [['brain', 'the brain' + (brainName ? ` (${brainName})` : '')], ['scripted', 'scripted robot'], ['random', 'random buttons']]) {
+      const r = await bench({ level, policy, hunts }); rows.push({ who, ...r });
+      t.insertAdjacentHTML('beforeend', `<tr><td>${who}</td><td>${r.perMin}</td><td>${r.minutes}</td><td>${pc(r.starved)}</td><td>${r.reward}</td><td>${r.leaps}</td><td>${r.falls}</td></tr>`);
+    }
+  } finally { $('trygo').disabled = !brain; }
+  return rows;
+}
+$('trygo').onclick = () => tryIt().catch(e => say('bnote', 'A worker failed: ' + e));
+
+// ---- keeping brains (on the home server, for the player logged in), and giving one to the Fly hunt's robots ----
+let brainName = null;
+const server = !!(YS.store.server && YS.store.player);
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'The arcade server didn’t answer.'); return j; });
+async function listBrains() {
+  if (!server) { say('bnote', 'Log in on the arcade to keep brains and give them to the Fly hunt’s robots. You can still download one.'); return; }
+  const j = await fetch('/api/brains').then(r => r.json()), inUse = YS.store.get('ys-climb-brain');
+  const ul = $('blist'); ul.innerHTML = '';
+  for (const b of j.brains) {
+    const li = document.createElement('li'); if (b.name === inUse) li.className = 'inuse';
+    const m = b.meta || {};
+    li.innerHTML = `<b></b><span></span>`;
+    li.querySelector('b').textContent = b.name;
+    li.querySelector('span').textContent = `${b.sizes.slice(1, -1).join(' × ')} · learned from ${m.from === 'mine' ? 'your hunts' : m.from === 'both' ? 'you and the scripted robot' : 'the scripted robot'} (${m.examples || '?'} examples)${b.name === inUse ? ' · hunts in the Fly hunt' : ''}`;
+    const btn = (label, fn) => { const x = document.createElement('button'); x.textContent = label; x.onclick = fn; li.append(x); };
+    btn('Open', async () => { brain = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.json()); delete brain.name; brainName = b.name; $('bname').value = b.name; brainReady(); say('bnote', `${b.name} is open: try it, or give it to the robots.`); });
+    btn(b.name === inUse ? 'Stop using' : 'Use in the Fly hunt', () => { YS.store.set('ys-climb-brain', b.name === inUse ? '' : b.name); YS.store.flush(); listBrains(); say('bnote', b.name === inUse ? 'The Fly hunt’s robots are back to the scripted brain.' : `The Fly hunt’s robots will hunt with ${b.name}’s brain (from the next visit).`); });
+    btn('Delete', async () => { if (!confirm(`Delete the brain ${b.name}?`)) return; await post('/api/brains/forget', { name: b.name }); if (b.name === inUse) { YS.store.set('ys-climb-brain', ''); YS.store.flush(); } listBrains(); });
+    ul.append(li);
+  }
+  if (!j.brains.length) say('bnote', 'No brains kept yet.');
+}
+$('bsave').onclick = async () => {
+  const name = $('bname').value.trim();
+  if (!server) { say('bnote', 'Log in on the arcade to keep brains (or download this one).'); return; }
+  try { await post('/api/brains', { player: YS.store.player.id, name, brain }); brainName = name; brainReady(); say('bnote', `Kept ${name}.`); listBrains(); }
+  catch (e) { say('bnote', e.message); }
+};
+$('bdown').onclick = () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(brain)], { type: 'application/json' }));
+  a.download = ($('bname').value.trim() || 'spider-brain') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('bfile').onchange = async () => {
+  const f = $('bfile').files[0]; if (!f) return;
+  try { const j = JSON.parse(await f.text()); delete j.name; YS.Brain.load(j); brain = j; brainName = null; brainReady(); say('bnote', `Opened ${f.name}.`); }
+  catch (e) { say('bnote', 'That file isn’t a spider brain.'); }
+};
+if (server && globalThis.YS_SERVER && YS_SERVER.recordings) for (const v of ['mine', 'both']) $('from').querySelector(`option[value=${v}]`).disabled = false;
+listBrains().catch(() => {});
+
+YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, gatherScripted, gatherMine, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
 }
 
 </script>
