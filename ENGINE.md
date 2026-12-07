@@ -152,7 +152,12 @@ exactly the game a person does:
   `{x, y, slow, sneak}` from its pilot. A pilot is `{poll(dt), axes()}`. Feedback comes out through `say(text)` and
   `feel(kind)` (toasts, sound and rumble for a person; nothing, or a little dance, for a robot).
 - **pilot.js** `YS.HumanPilot(driver, {...})`: keys, mouse, touch, the on-screen buttons and a game controller,
-  all turned into the verbs above.
+  all turned into the verbs above. `pilot.drive(otherDriver)` puts the same hands on another spider's controls.
+- **Take the wheel and treats** (game.js; buttons shown while a robot is along): Drive (G) moves the player's
+  hands and the camera onto the nearest robot (its own pilot waits; the player's spider stands still), and again
+  (G, the Give back button) hands it back (`BrainPilot.resume()` clears its short memory). Reset while driving puts
+  the robot back at the start. Treat (T) tosses a glow-jelly treat that homes onto the nearest robot within 80 cm:
+  it munches and cheers. One every 10 s (sim time). Taking the wheel ends a recording of the hunt.
 - **senses.js** `YS.SpiderSenses(match, driver, {noise})`: what one spider can tell, the way a jumping spider can:
   the big front eyes (a narrow cone: what, exactly where, how far, still things too, plus depth straight ahead), the
   side eyes (motion only: exact bearing, rough distance, never what), the little top eyes (light, left and right),
@@ -198,7 +203,11 @@ exactly the game a person does:
   seeded, and every frame's length, walk axes and each verb used are sent in parts to `POST /api/recordings`
   (`data/recordings/<player id>/<take>.jsonl`, at most 50 MB a player), with the senses and a tenth-of-a-second
   action ten times a second. `YS.ClimbReplay(parts).run()` plays a take back exactly. Hunting with someone else
-  ends a take (their spiders can't be replayed); robots on the page are fine.
+  ends a take (their spiders can't be replayed); scripted robots on the page are fine, but a brain's robot or taking
+  the wheel ends it (`end: 'brain'` / `'wheel'`). **Lessons** (`YS.ClimbLessons(match, robotDriver, {send})`, the
+  same opt-in): a brain's robot keeps a take of its own (`bot: 1`, samples only): its senses and actions ten times
+  a second, with two more numbers on each action, who steered (`[WHO]`: 1 its brain, 2 the player at the wheel)
+  and whether a treat landed (`[TREAT]`).
 - **The robot gym** (`play/trainer.html`, from `games/trainer/`; not in the Play menu): runs envs in Web Workers
   (made from the page's own `/*WORKER*/` text, see `build.py`), with a level, the scripted robot or random buttons,
   and counts (flies a minute, falls, flings, switch flips...). "Run it twice" plays one seed in two workers and
@@ -212,15 +221,17 @@ exactly the game a person does:
   too far from the brain that played), and a second brain (`[139, 64, 64, 1]`, not kept) learns what each moment
   is worth. Rewards are env.js's, plus small "hints" for having prey ahead, nearer and straighter, given as the
   change in that (potential-based, so they can't be farmed). For the first 30 lessons it also keeps copying the
-  scripted robot a little. It moves up a level when its last 40 hunts there average `YS.ENV.CURRICULUM[level]`
+  scripted robot a little (and, ticked, the player's lessons). It moves up a level when its last 40 hunts there average `YS.ENV.CURRICULUM[level]`
   flies a minute. A curve for each level, a row for each lesson, and a hack watch (falls, fan rides, switch flips,
   hints earned without catches). **How does it hunt?** benches the brain, the scripted robot and random buttons on the same seeds, or (every level) the brain against the scripted
-  robot at each practice level.
+  robot at each practice level. **Lessons from the Fly hunt** (shown with recordings): fine-tunes the open brain by
+  copying its lessons: what the player did at the wheel (3 times over), what the brain did in the 2 s before each
+  treat (twice), and the rest of what it did (once, so it keeps how it hunts).
   **Brains**: kept on the home server for the player logged in (`/api/brains`: list, `get?name=`, POST
   `{player, name, brain}`, `forget`; `data/brains/<player id>/`, at most 20, numbers and a few fixed words only),
   downloaded, or opened from a file. "Use in the Fly hunt" (the `ys-climb-brain` setting) gives it to the Fly
-  hunt's robots from the next visit, except when the hunt is being recorded (a recording must replay with the
-  robots it had); `?brain=off` turns it off for a visit.
+  hunt's robots from the next visit (a recording of the hunt ends when one comes, and its lessons begin);
+  `?brain=off` turns it off for a visit.
 
 **Checking a change to the fly hunt** (`tools/`): `python3 tools/harness.py compare A.html B.html` makes
 `.harness/compare.html`, which plays one scripted session (keys, mouse, a fake game controller, seeded randomness

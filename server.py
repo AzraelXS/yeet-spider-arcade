@@ -25,7 +25,8 @@ password, and the cookie only goes over HTTPS. One address can make 5 new player
 Fly hunt recordings (opt-in, to teach the robot spiders; docs/ai-player-plan.md): a grown-up can switch them on
 for a player on the account page. The fly hunt then sends what that player's spider senses and which controls they
 use, nothing else, to POST /api/recordings, kept under data/recordings/<player id>/ (at most RECORD_CAP each).
-GET /api/recordings (how much), /api/recordings/takes and /api/recordings/take?id= (your own, for training), and
+A robot friend with a learned brain keeps lessons the same way (a take marked bot: its own senses and actions, who
+steered, and treats). GET /api/recordings (how much), /api/recordings/takes and /api/recordings/take?id= (your own, for training), and
 POST /api/recordings/forget (delete them all). They never leave this machine. On by default at home; with --public
 only if started with --recordings on.
 
@@ -290,7 +291,7 @@ class Recordings:
     """Fly hunt recordings: one folder a player, one file a take (a JSON line for each part the page sends), and
     index.json with each take's seconds. Only numbers, the control words and the senses (base64) get in."""
 
-    KEYS = {'v', 'seed', 'layout', 'secs', 'frames', 'samples', 'end', 'part', 'take'}
+    KEYS = {'v', 'seed', 'layout', 'secs', 'frames', 'samples', 'end', 'part', 'take', 'bot'}
 
     def __init__(self, path):
         self.path = path
@@ -326,6 +327,10 @@ class Recordings:
                 if not isinstance(b[k], (int, float)) or isinstance(b[k], bool) or not math.isfinite(b[k]):
                     return None
                 out[k] = b[k]
+        if 'bot' in b:  # a robot friend's lessons (recorder.js ClimbLessons), not the player's own spider
+            if b['bot'] != 1 or isinstance(b['bot'], bool):
+                return None
+            out['bot'] = 1
         if 'end' in b:
             if not (isinstance(b['end'], str) and RECORD_WORD.match(b['end'])):
                 return None
@@ -413,7 +418,7 @@ class Brains:
     its name. Only the brain's shape, its numbers (base64) and a few plain facts about it get in."""
 
     META = {'kind': str, 'act': str, 'senses': int, 'examples': int, 'epochs': int, 'from': str, 'saved': int,
-            'memory': str, 'level': int, 'steps': int, 'std': list}
+            'memory': str, 'level': int, 'steps': int, 'std': list, 'lessons': int}
 
     def __init__(self, path):
         self.path = path

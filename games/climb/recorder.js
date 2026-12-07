@@ -11,6 +11,11 @@
 //   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot)
 //   rec.stop(reason)
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
+// Lessons (phase 5, also opt-in, the same switch): a robot friend with a learned brain, ten times a second, from its
+// side only: what it sensed, what it did, and who was steering (its brain, or the player who took the wheel: a
+// correction to copy), and when it was given a treat (the moments before were good). Samples only, no frames: a brain's
+// hunt isn't replayed. A take of its own, marked bot: 1.
+//   const les = YS.ClimbLessons(match, robotDriver, { send })   loop: les.tick(dt, steering)   les.treat()   les.stop()
 (function (YS) {
   const SAMPLE = 0.1, PART_SECS = 8, VERSION = 1;
   // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap (held at
@@ -90,6 +95,52 @@
     return R;
   };
   YS.ClimbRecorder.ACT = ACT;
+
+  // lessons: the robot's own tenths, with two more numbers on each action: who steered (1 its brain, 2 the player)
+  // and whether a treat landed in it (1)
+  const WHO = ACT.length, TREAT = ACT.length + 1;
+  YS.ClimbLessons = function (match, d, opt) {
+    const R = { on: true, take: Array.from({ length: 16 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''), part: 0, secs: 0, steered: 0, treats: 0 };
+    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, leap: 0, glue: 0, snip: 0, light: 0, fan: 0, her: 0, treat: 0 };
+    let senses = [], acts = [], secs = 0, t = 0, nextS = 0;
+    // its controls, whoever works them: note each in this tenth's action
+    const wrap = (k, f) => { const g = d[k]; d[k] = function (...a) { if (R.on) f(a); return g.apply(this, a); }; };
+    wrap('look', a => { acc.yaw += a[0]; acc.pitch += a[1]; });
+    wrap('glue', () => { acc.glue = 1; }); wrap('cutLine', () => { acc.snip = 1; });
+    wrap('flip', a => { acc[a[0] === 'light' ? 'light' : 'fan'] = 1; });
+    wrap('input', a => { if (a) { acc.x += a.x; acc.y += a.y; } acc.n++; });
+    R.treat = () => { if (R.on) { acc.treat = 1; R.treats++; } };
+    // after each frame. her: the player had the wheel this frame
+    R.tick = (dt, her) => {
+      if (!R.on) return;
+      if (her) acc.her = 1;
+      if (d.sneaking) acc.sneak = 1; if (d.charge >= 0) acc.leap = 1;
+      t += dt; secs += dt; R.secs += dt;
+      if (t < nextS) return;
+      nextS += SAMPLE;
+      const v = YS.SpiderSenses(match, d, { noise: 0 }).vec, q = new Int8Array(v.length);
+      for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
+      senses.push(q);
+      const n = acc.n || 1, a = [r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, 0, 0];
+      a[WHO] = acc.her ? 2 : 1; a[TREAT] = acc.treat;
+      if (acc.her) R.steered += SAMPLE;
+      acts.push(a);
+      for (const k in acc) acc[k] = 0;
+      if (secs >= PART_SECS) flush(false);
+    };
+    function flush(last, end) {
+      if (!senses.length && !end) return;
+      const all = new Int8Array(senses.length * YS.SENSES.size); senses.forEach((q, i) => all.set(q, i * YS.SENSES.size));
+      const part = { take: R.take, part: R.part++, v: VERSION, bot: 1, layout: YS.SENSES.size, secs: r3(secs), frames: [], samples: { n: senses.length, senses: b64(new Uint8Array(all.buffer)), acts } };
+      if (end) part.end = end;
+      senses = []; acts = []; secs = 0;
+      opt.send(part, last);
+    }
+    R.flush = () => flush(true);
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    return R;
+  };
+  YS.ClimbLessons.WHO = WHO; YS.ClimbLessons.TREAT = TREAT;
 
   // a page's recorder that sends to the home server; null when this page shouldn't record
   YS.ClimbRecorder.wanted = () => {

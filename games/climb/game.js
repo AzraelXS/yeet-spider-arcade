@@ -32,14 +32,17 @@ const ZOOM = [2.5 * L, 40 * L];
 // near: as far out as the camera's nearest approach to a surface allows (the march below keeps it 0.5 L off them),
 // for depth precision: decor a quarter of a centimetre proud stays apart from what it is on, right across the room
 const cam = YS.Camera({ fov: 60, near: 0.3 * L, far: 1400 });
-// view: the camera rig. Which way is ahead (up, h, pitch) is the driver's aim; the camera only follows it
+// view: the camera rig. Which way is ahead (up, h, pitch) is the aim of the spider being driven (this page's own, or
+// a robot the player has taken the wheel of: `driven`); the camera only follows it
 const view = me.aim; Object.assign(view, { dist: 5 * L, arm: 5 * L, t: sp.p.slice() });
-const viewFwd = me.fwd;
+let driven = me, drivenBot = null;
+const viewFwd = () => driven.fwd();
 function moveCamera(dt) {
-  view.t = lerp(view.t, add(sp.p, mul(view.up, 0.7 * L)), damp(16, dt));
+  const D = driven;
+  view.t = lerp(view.t, add(D.sp.p, mul(D.aim.up, 0.7 * L)), damp(16, dt));
   const f = viewFwd(), want = add(view.t, mul(f, -view.dist)), room = Math.max(0.5 * L, sdf.march(view.t, want, 0.5 * L));
   view.arm = room < view.arm ? room : view.arm + (room - view.arm) * damp(4, dt); // in at once, out gently
-  cam.up = view.up;
+  cam.up = D.aim.up;
   cam.follow({ e: add(view.t, mul(f, -view.arm)), t: add(view.t, f) }, dt, Infinity);
   cam.update(g.resize(), dt);
 }
@@ -53,9 +56,12 @@ if (rec) {
 }
 const hideHint = () => $('hint').classList.add('gone');
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
-const reset = () => { if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice(); };
+const reset = () => {
+  if (drivenBot) { const b = drivenBot; match.reset(b.d, match.drivers.indexOf(b.d) + 2, false); view.t = b.d.sp.p.slice(); return; } // driving: the robot goes back to the start
+  if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice();
+};
 const pilot = me.pilot = YS.HumanPilot(me, {
-  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(),
+  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
 });
 const { pad, keys, rumble, locked, coarse } = pilot, ups = me.ups;
@@ -74,22 +80,26 @@ const flip = me.flip;
 
 // ---- robot friends (bots.js): spiders this page plays with a robot's senses and brain. The Robot button (B) brings
 // one, then a second; once more and they go home. ?bots=1 (or 2) brings them at the start, ?botlevel=easy slows them.
-// A brain the player taught and picked in the robot gym (trainer.html) hunts in place of the scripted one, unless this
-// hunt is being recorded (a recording must replay with the robots it had) or ?brain=off ----
+// A brain the player taught and picked in the robot gym (trainer.html) hunts in place of the scripted one, unless
+// ?brain=off. A recording of this hunt ends when one comes (a recording must replay with the robots it had, and a
+// brain's hunt isn't replayed); with recordings on, the brain's robot keeps lessons instead (recorder.js) ----
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
 function robot() {
   if (rec) rec.event('B', botLevel);
   if (robots.length >= 2) {
-    for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); }
+    if (drivenBot) handBack();
+    for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home'); }
     YS.ui.toast('The robots went home', 1200); return;
   }
+  if (robotBrain && rec && rec.on) rec.stop('brain');
   const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd, brain: robotBrain });
   const tag = document.createElement('div'); tag.className = 'tag robot'; tag.hidden = true;
   const nm = document.createElement('b'); nm.textContent = '\u{1F916} ' + d.name; const n = document.createElement('span'); tag.append(nm, n);
   $('tags').append(tag);
   // o: drawn like the others playing (crewSp below)
   const b = { d, name: d.name, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
+  if (robotBrain && lessons) b.les = YS.ClimbLessons(match, d, { send: YS.ClimbRecorder.sender() });
   robots.push(b); crew.addBot(b);
   YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
 }
@@ -105,8 +115,69 @@ function labelRobots() {
     const n = b.d.caught ? ` \u00b7 ${b.d.caught}` : ''; if (b.count._v !== n) { b.count._v = n; b.count.textContent = n; }
   }
 }
+// ---- take the wheel (G, the Drive button): these hands (pilot.js) work the nearest robot's controls, and the camera
+// goes with it; this page's own spider waits. Again (or Reset) gives it back. Driving a brain's robot, with recordings
+// on, is a lesson for it: what the player did, where the brain was, to copy (recorder.js: ClimbLessons) ----
+const idle = { poll() {}, axes: () => null };
+const nearestRobot = () => robots.slice().sort((a, b) => len(sub(a.d.sp.p, sp.p)) - len(sub(b.d.sp.p, sp.p)))[0];
+function wheel() {
+  if (drivenBot) { handBack(); return; }
+  const b = nearestRobot();
+  if (!b) { YS.ui.toast('Bring a robot first (the Robot button)', 1300); return; }
+  if (rec && rec.on) rec.stop('wheel'); // the robot's moves are the player's now: this hunt can't be replayed
+  b.pilot0 = b.d.pilot; b.say0 = b.d.say;
+  b.d.pilot = pilot; b.d.say = me.say; me.pilot = idle; pilot.drive(b.d);
+  driven = b.d; drivenBot = b;
+  YS.ui.toast(`\u{1F3AE} You're driving ${b.name}! Show it how to hunt.`, 1800);
+}
+function handBack() {
+  const b = drivenBot; if (!b) return;
+  pilot.drive(me); me.pilot = pilot;
+  b.d.pilot = b.pilot0; b.d.say = b.say0; if (b.pilot0.resume) b.pilot0.resume();
+  driven = me; drivenBot = null;
+  YS.ui.toast(`${b.name} is hunting on its own again`, 1300);
+}
+
+// ---- treats (T, the Treat button): toss a glow-jelly treat to the nearest robot. One that lands is a "Good spider!":
+// with recordings on, a brain's robot keeps it in its lessons, and what it did just before counts as worth copying.
+// One every 10 s at most ----
+const TREAT_EVERY = 10, TREAT_RANGE = 80, treats = [];
+let treatT = -99;
+function treat() {
+  if (drivenBot) { YS.ui.toast('Give the wheel back first (G)', 1100); return; }
+  const b = nearestRobot();
+  if (!b) { YS.ui.toast('Bring a robot first (the Robot button)', 1300); return; }
+  const far = len(sub(b.d.sp.p, sp.p));
+  if (far > TREAT_RANGE) { YS.ui.toast(`Get closer to ${b.name} to toss a treat`, 1300); return; }
+  if (match.t - treatT < TREAT_EVERY) { YS.ui.toast(`${b.name} is still munching the last one`, 1100); return; }
+  treatT = match.t;
+  // an arc that lands where the robot will be (it keeps walking meanwhile)
+  const fl = clamp(far / 45, 0.35, 0.9), from = add(sp.p, mul(sp.up, 0.8 * L)), to = add(b.d.sp.p, mul(b.d.sp.v, fl));
+  const v = add(mul(sub(to, from), 1 / fl), [0, 0.5 * T.GRAV * fl, 0]);
+  treats.push({ p: from, v, t: 0, fl, b, done: false });
+  sfx.click();
+}
+function moveTreats(dt) {
+  for (const k of treats) {
+    // on its way down, it bends toward where the robot is now (the robot reaches out and catches it)
+    const rem = k.fl - k.t;
+    if (!k.done && rem > 0.06 && robots.includes(k.b)) k.v = lerp(k.v, add(mul(sub(add(k.b.d.sp.p, mul(k.b.d.sp.up, 0.3 * L)), k.p), 1 / rem), [0, 0.5 * T.GRAV * rem, 0]), damp(6, dt));
+    k.t += dt; k.v = add(k.v, [0, -T.GRAV * dt, 0]); k.p = add(k.p, mul(k.v, dt));
+    if (!k.done && k.t >= k.fl) {
+      k.done = true;
+      const b = k.b, ok = robots.includes(b) && len(sub(b.d.sp.p, k.p)) < 3 * L;
+      if (ok) { k.gone = true; b.d.eatT = 0.9; b.d.ups.play(2); if (b.les) b.les.treat(); sfx.crunch(); YS.ui.toast(`Good spider, ${b.name}!`, 1300); }
+      else YS.ui.toast('Missed! Try again in a moment', 1000);
+    }
+  }
+  for (let i = treats.length - 1; i >= 0; i--) if (treats[i].gone || treats[i].t > 2.5) treats.splice(i, 1);
+}
+
 let robotBrain = null;
-const brainPick = !rec && YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
+const lessons = YS.ClimbRecorder.wanted();
+addEventListener('pagehide', () => { for (const b of robots) if (b.les && b.les.on) b.les.flush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const b of robots) if (b.les && b.les.on) b.les.flush(); });
+const brainPick = YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
 const startBots = () => { for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
 if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
   if (j && YS.Hunter.fits(j)) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
@@ -114,12 +185,14 @@ if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).th
 else startBots();
 
 function hud() {
-  const hang = sp.hanging(), li = sp.line, u = sp.up[1];
-  YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
-    : me.charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : me.eatT > 0 ? 'Crunch crunch' : crew.riding() ? `Riding on ${crew.riding()}`
-    : me.riding && fan.w > 0.3 ? (fan.pull(sp.p) > 0.6 * YS.FAN.GRIP ? 'Hold on tight!' : 'Riding the fan!') : me.sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
+  const D = driven, sp = D.sp, hang = sp.hanging(), li = sp.line, u = sp.up[1]; // the spider being driven
+  YS.ui.text('status', (drivenBot ? `\u{1F3AE} ${drivenBot.name}: ` : '') + (hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
+    : D.charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : D.eatT > 0 ? 'Crunch crunch' : !drivenBot && crew.riding() ? `Riding on ${crew.riding()}`
+    : D.riding && fan.w > 0.3 ? (fan.pull(sp.p) > 0.6 * YS.FAN.GRIP ? 'Hold on tight!' : 'Riding the fan!') : D.sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall'));
   YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE} cm` : 'none');
   YS.ui.text('flies', String(me.caught));
+  const w = $('wheel'); w.hidden = !robots.length; w.firstChild.textContent = drivenBot ? 'Give back' : 'Drive'; w.setAttribute('aria-pressed', String(!!drivenBot));
+  $('treat').hidden = !robots.length || !!drivenBot;
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
   $('freed').hidden = !locked();
@@ -177,7 +250,7 @@ function drawSpider(parts, a) {
 
 // an arrow at the screen edge toward the nearest fly when none is in view
 function pointer() {
-  const el = $('ptr'), W = canvas.clientWidth, H = canvas.clientHeight, live = flies.alive();
+  const el = $('ptr'), W = canvas.clientWidth, H = canvas.clientHeight, live = flies.alive(), sp = driven.sp;
   let best = null, bd = Infinity;
   for (const fl of live) { const d = len(sub(fl.p, sp.p)); if (d < bd) { bd = d; best = fl; } }
   const seen = best && live.some(fl => { const q = cam.project(fl.p, W, H); return q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H && sdf.march(cam.eye, fl.p, 0) > len(sub(fl.p, cam.eye)) - 0.3 * L; });
@@ -245,8 +318,11 @@ $('snd').setAttribute('aria-pressed', String(sfx.on));
 
 YS.loop(dt => {
   if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
-  match.step(rec ? rec.begin(dt) : dt); // everyone moves, the fan turns, the flies fly (match.js)
+  const step = rec ? rec.begin(dt) : dt;
+  match.step(step); // everyone moves, the fan turns, the flies fly (match.js)
   if (rec) rec.end();
+  for (const b of robots) if (b.les) b.les.tick(step, drivenBot === b);
+  moveTreats(step);
   moveCamera(dt);
   const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: me.charge >= 0 || me.sneaking ? 0.4 : 0, fang: me.eatT > 0 ? 0.5 + 0.5 * Math.sin(me.eatT * 30) : 0 }), sp);
   g.begin(cam);
@@ -255,32 +331,39 @@ YS.loop(dt => {
   for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5, s.web);
   lineOf(sp);
   // the others playing (together.js): dressed in their own outfits, trailing their own silk
-  const crewSp = [...crew.others(), ...robots.map(b => b.o)];
+  const crewSp = [...crew.others(), ...robots.map(b => b.o)], drivenO = drivenBot && drivenBot.o;
   for (const o of crewSp) {
+    if (o === drivenO) continue; // drawn last, fading like the player's own
     g.drawAll(lit(YS.spiderParts(g, o.c.rig, o.c.pose(), { look: o.look, squint: o.squint ? 0.4 : 0, fang: o.eat > 0 ? 0.5 + 0.5 * Math.sin(o.eat * 30) : 0 }), o.c));
     lineOf(o.c, o.look.web);
   }
+  if (drivenO) lineOf(drivenO.c, drivenO.look.web);
+  for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
   g.drawAll(flies.parts(g, match.t));
   g.blended(() => {
     if (fan.light) disc([KIT.fan.hub[0], 75, KIT.fan.hub[2]], [0, 1, 0], 32, [1, 0.86, 0.55], 0.13); // the lamp's pool of light on the table
     shadows(sp); for (const o of crewSp) shadows(o.c);
   });
-  if (me.charge >= 0) {
-    const a = sp.predict(sp.p, sp.leapV(viewFwd(), me.power()));
+  const D = driven, Dsp = D.sp;
+  if (D.charge >= 0) {
+    const a = Dsp.predict(Dsp.p, Dsp.leapV(viewFwd(), D.power()));
     onTarget = flies.alive().some(fl => a.pts.some(p => len(sub(p, fl.p)) < YS.FLIES.CATCH));
     const c = onTarget ? [0.3, 1, 0.4] : a.kind === 'land' ? P.orange : a.kind === 'catch' ? P.eye : [1, 0.3, 0.3];
     a.pts.forEach((p, i) => { if (i % 4 === 3) g.draw(g.M.ico0, ball(p, 0.08 * L), c, { e: 1 }); });
     if (a.kind === 'land') { const s = sdf.onSurface(a.end); g.blended(() => disc(s.p, s.n, 0.7 * L, c, 0.55)); } else g.draw(g.M.ico0, ball(a.end, 0.25 * L), c, { e: 1 });
   } else onTarget = false;
   // the spider fades as the camera closes in (and while aiming), so it never hides where you're going
-  const near = len(sub(cam.eye, sp.p)), want = Math.min(clamp((near - FADE_NEAR) / (FADE_FAR - FADE_NEAR), FADE_MIN, 1), me.charge >= 0 ? FADE_AIM : 1);
+  const near = len(sub(cam.eye, Dsp.p)), want = Math.min(clamp((near - FADE_NEAR) / (FADE_FAR - FADE_NEAR), FADE_MIN, 1), D.charge >= 0 ? FADE_AIM : 1);
   ghost += (want - ghost) * damp(10, dt);
-  drawSpider(parts, ghost);
+  if (drivenO) {
+    g.drawAll(parts);
+    drawSpider(lit(YS.spiderParts(g, drivenO.c.rig, drivenO.c.pose(), { look: drivenO.look, squint: drivenO.squint ? 0.4 : 0, fang: drivenO.eat > 0 ? 0.5 + 0.5 * Math.sin(drivenO.eat * 30) : 0 }), drivenO.c), ghost);
+  } else drawSpider(parts, ghost);
   pointer();
   crew.label(cam, canvas.clientWidth, canvas.clientHeight); labelRobots();
   sfx.buzz(flies, cam); sfx.whirr(fan, cam);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel and Treat tosses it a treat. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, get driven() { return driven; } };
 }

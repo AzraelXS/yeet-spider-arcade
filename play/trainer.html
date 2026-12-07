@@ -48,6 +48,7 @@ main{max-width:860px;margin:0 auto;padding:22px 18px 60px}
 p.lead{color:var(--dim);margin:0 0 18px}
 fieldset{border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 14px;margin:0 0 16px;display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end}
 legend{color:var(--dim);font-size:13px;padding:0 6px}
+label:has(input[type=checkbox]){align-self:center}
 label{display:grid;gap:4px;font-size:13px;color:var(--dim)}
 select,input{font:inherit;font-size:15px;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:8px;min-height:40px;padding:0 8px}
 input[type=number]{width:90px}
@@ -62,7 +63,7 @@ input[type=number]{width:90px}
 #hackwatch.bad{color:#ff6b6b}
 canvas#pcurve{height:180px}
 #its{max-height:260px;overflow:auto;display:block}
-#teachout,#bnote{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
+#teachout,#bnote,#lessonsout,p.note{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
 canvas.wide{width:100%;height:150px;background:var(--panel);border-radius:10px}
 table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid rgba(255,255,255,.08)}
@@ -107,11 +108,19 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     <label>Spiders each <input id="penvs" type="number" min="1" max="64" value="8"></label>
     <label title="How many lessons, at most">Lessons <input id="piters" type="number" min="1" max="100000" value="200"></label>
     <label title="A little reward for having prey ahead, nearer and straighter (it can't be farmed: going round in circles earns nothing)">Hints <input id="pshape" type="number" min="0" max="2" step="0.1" value="0.3"></label>
+    <label id="plessonsl" hidden title="While it practises, it also keeps copying your lessons from the Fly hunt a little">Copy my lessons too <input id="plessons" type="checkbox"></label>
     <button id="pgo" disabled>Practise the brain</button>
     <div class="wide" id="practiceout" role="status"></div>
     <canvas class="wide" id="pcurve" width="800" height="180" hidden></canvas>
     <div class="wide" id="hackwatch" role="status"></div>
     <table class="wide" id="its" hidden></table>
+  </fieldset>
+  <fieldset id="lessons" hidden>
+    <legend>Lessons from the Fly hunt</legend>
+    <p class="wide note">With recordings on, a brain's robot in the Fly hunt keeps lessons: when you take its wheel (Drive, G) it watches what you do, and a treat (T) tells it the last couple of seconds were good. Open that brain below, then:</p>
+    <label>Rounds <input id="lepochs" type="number" min="1" max="20" value="3"></label>
+    <button id="lgo" disabled>Learn from my lessons</button>
+    <div class="wide" id="lessonsout" role="status"></div>
   </fieldset>
   <fieldset id="tryit">
     <legend>How does it hunt?</legend>
@@ -2944,6 +2953,8 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
     };
+    // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
+    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; };
     return P;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -7044,6 +7055,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
     };
+    // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
+    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; };
     return P;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -7356,6 +7369,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot)
 //   rec.stop(reason)
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
+// Lessons (phase 5, also opt-in, the same switch): a robot friend with a learned brain, ten times a second, from its
+// side only: what it sensed, what it did, and who was steering (its brain, or the player who took the wheel: a
+// correction to copy), and when it was given a treat (the moments before were good). Samples only, no frames: a brain's
+// hunt isn't replayed. A take of its own, marked bot: 1.
+//   const les = YS.ClimbLessons(match, robotDriver, { send })   loop: les.tick(dt, steering)   les.treat()   les.stop()
 (function (YS) {
   const SAMPLE = 0.1, PART_SECS = 8, VERSION = 1;
   // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap (held at
@@ -7436,6 +7454,52 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
   YS.ClimbRecorder.ACT = ACT;
 
+  // lessons: the robot's own tenths, with two more numbers on each action: who steered (1 its brain, 2 the player)
+  // and whether a treat landed in it (1)
+  const WHO = ACT.length, TREAT = ACT.length + 1;
+  YS.ClimbLessons = function (match, d, opt) {
+    const R = { on: true, take: Array.from({ length: 16 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''), part: 0, secs: 0, steered: 0, treats: 0 };
+    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, leap: 0, glue: 0, snip: 0, light: 0, fan: 0, her: 0, treat: 0 };
+    let senses = [], acts = [], secs = 0, t = 0, nextS = 0;
+    // its controls, whoever works them: note each in this tenth's action
+    const wrap = (k, f) => { const g = d[k]; d[k] = function (...a) { if (R.on) f(a); return g.apply(this, a); }; };
+    wrap('look', a => { acc.yaw += a[0]; acc.pitch += a[1]; });
+    wrap('glue', () => { acc.glue = 1; }); wrap('cutLine', () => { acc.snip = 1; });
+    wrap('flip', a => { acc[a[0] === 'light' ? 'light' : 'fan'] = 1; });
+    wrap('input', a => { if (a) { acc.x += a.x; acc.y += a.y; } acc.n++; });
+    R.treat = () => { if (R.on) { acc.treat = 1; R.treats++; } };
+    // after each frame. her: the player had the wheel this frame
+    R.tick = (dt, her) => {
+      if (!R.on) return;
+      if (her) acc.her = 1;
+      if (d.sneaking) acc.sneak = 1; if (d.charge >= 0) acc.leap = 1;
+      t += dt; secs += dt; R.secs += dt;
+      if (t < nextS) return;
+      nextS += SAMPLE;
+      const v = YS.SpiderSenses(match, d, { noise: 0 }).vec, q = new Int8Array(v.length);
+      for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
+      senses.push(q);
+      const n = acc.n || 1, a = [r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, 0, 0];
+      a[WHO] = acc.her ? 2 : 1; a[TREAT] = acc.treat;
+      if (acc.her) R.steered += SAMPLE;
+      acts.push(a);
+      for (const k in acc) acc[k] = 0;
+      if (secs >= PART_SECS) flush(false);
+    };
+    function flush(last, end) {
+      if (!senses.length && !end) return;
+      const all = new Int8Array(senses.length * YS.SENSES.size); senses.forEach((q, i) => all.set(q, i * YS.SENSES.size));
+      const part = { take: R.take, part: R.part++, v: VERSION, bot: 1, layout: YS.SENSES.size, secs: r3(secs), frames: [], samples: { n: senses.length, senses: b64(new Uint8Array(all.buffer)), acts } };
+      if (end) part.end = end;
+      senses = []; acts = []; secs = 0;
+      opt.send(part, last);
+    }
+    R.flush = () => flush(true);
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    return R;
+  };
+  YS.ClimbLessons.WHO = WHO; YS.ClimbLessons.TREAT = TREAT;
+
   // a page's recorder that sends to the home server; null when this page shouldn't record
   YS.ClimbRecorder.wanted = () => {
     const S = globalThis.YS_SERVER, st = YS.store;
@@ -7508,7 +7572,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // player's own recorded hunts (recorder.js). It is then tried on the same seeded hunts as the scripted robot, kept
 // on the home server (server.py /api/brains), and can be given to the Fly hunt's robots. Then it practises (RL:
 // PPO, below): it hunts in every worker, rolling its actions, and a learner worker nudges it toward what caught flies,
-// moving up the practice levels as it gets good at each.
+// moving up the practice levels as it gets good at each. And it learns from the player's lessons in the Fly hunt
+// (recorder.js ClimbLessons): when they took the wheel of its robot (copy that) and the moments before a treat (more
+// of that).
 {
 const $ = id => document.getElementById(id), ENV = YS.ENV, H = YS.HUNTER, N_IN = H.INPUTS, N_SENSES = YS.SENSES.size, N_OUT = H.ACT.length;
 let brain = null; // the brain being taught or tried (YS.Brain.save form), and its name once kept
@@ -7614,12 +7680,18 @@ function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
   })));
 }
 // the player's own recorded hunts (recorder.js): what the spider sensed, then what the player did over the next tenth
-async function gatherMine() {
+const readTakes = async () => {
   const list = await fetch('/api/recordings/takes').then(r => r.ok ? r.json() : Promise.reject(new Error('no recordings here')));
   const out = [];
   for (const { take } of list.takes) {
     const text = await fetch('/api/recordings/take?id=' + take).then(r => r.text());
-    const parts = text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_SENSES).sort((a, b) => a.part - b.part);
+    out.push(text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_SENSES).sort((a, b) => a.part - b.part));
+  }
+  return out;
+};
+async function gatherMine() {
+  const out = [];
+  for (const parts of (await readTakes()).filter(ps => ps.length && !ps[0].bot)) { // the player's own spider (not lessons)
     const senses = parts.flatMap(p => YS.ClimbReplay.senses(p)), acts = parts.flatMap(p => p.samples.acts);
     const n = Math.max(0, senses.length - 1), obs = new Float32Array(n * N_IN), tgt = new Float32Array(n * N_OUT);
     const mind = YS.Hunter.mind(); // the memory as the brain would have had it: what the player did, a tenth ago
@@ -7628,6 +7700,48 @@ async function gatherMine() {
   }
   return out;
 }
+// lessons from the Fly hunt: a robot friend's tenths, each marked with who steered it and whether a treat landed.
+// The examples: what the player did at the wheel (copied 3 times over), what the brain did in the 2 s before a treat
+// (twice), and what it did the rest of the time (once: so learning the rest doesn't wipe out how it already hunts).
+// Treats come at most one every 10 s, so the moments they credit stay a small share. -> {chunks, her, treats, treated, secs}
+const WHO = YS.ClimbLessons.WHO, TREAT = YS.ClimbLessons.TREAT, TREAT_BACK = 20;
+async function gatherLessons() {
+  const chunks = []; let her = 0, treats = 0, treated = 0, secs = 0;
+  for (const parts of (await readTakes()).filter(ps => ps.length && ps[0].bot)) {
+    const senses = parts.flatMap(p => YS.ClimbReplay.senses(p)), acts = parts.flatMap(p => p.samples.acts), n = Math.max(0, senses.length - 1);
+    secs += senses.length / 10;
+    const good = new Uint8Array(acts.length);
+    for (let k = 0; k < acts.length; k++) if (acts[k][TREAT]) { treats++; for (let j = Math.max(0, k - TREAT_BACK); j <= k; j++) good[j] = 1; }
+    const reps = []; let m = 0;
+    for (let i = 0; i < n; i++) { const a = acts[i + 1], r = a[WHO] === 2 ? 3 : good[i + 1] ? 2 : 1; reps.push(r); m += r; if (a[WHO] === 2) her++; else if (good[i + 1]) treated++; }
+    const obs = new Float32Array(m * N_IN), tgt = new Float32Array(m * N_OUT), mind = YS.Hunter.mind();
+    let o = 0;
+    for (let i = 0; i < n; i++) {
+      const x = mind.see(senses[i]), t = YS.Hunter.target(acts[i + 1]);
+      for (let r = 0; r < reps[i]; r++, o++) { obs.set(x, o * N_IN); tgt.set(t, o * N_OUT); }
+      mind.did(acts[i + 1]);
+    }
+    if (m) chunks.push(...split({ obs, tgt, n: m }, 8));
+  }
+  return { chunks, her, treats, treated, secs };
+}
+async function learnLessons(opt = {}) {
+  if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Open the brain that went to the Fly hunt first (below, under Brains).');
+  $('lgo').disabled = true;
+  try {
+    say('lessonsout', 'Reading the lessons…');
+    const L = await gatherLessons(), set = joinSets([L.chunks]);
+    if (!L.her && !L.treats) throw new Error(L.secs ? `${Math.round(L.secs / 60)} min of lessons, but no driving or treats in them yet.` : 'No lessons yet: in the Fly hunt (recordings on), bring the brain’s robot, drive it or give it treats.');
+    const head = `${(L.secs / 60).toFixed(1)} min of lessons: ${(L.her / 10).toFixed(0)} s at the wheel, ${L.treats} treats (${(L.treated / 10).toFixed(0)} s of good moments before them).`;
+    say('lessonsout', head + ` Learning from ${set.n} examples…`);
+    const meta = brain.meta, r = await trainIn(set, { epochs: opt.epochs || Math.max(1, +$('lepochs').value || 3), init: brain, seed: 3, lr: opt.lr || 3e-4, from: 'lessons', batch: 64 });
+    brain = r.brain; brain.meta = { ...brain.meta, std: meta.std, level: meta.level, steps: meta.steps, lessons: (meta.lessons || 0) + L.her + L.treated };
+    brainName = null; brainReady();
+    say('lessonsout', head + `\nIt learned from them. Try it below, keep it under a name, and pick it for the Fly hunt again.`);
+    return { ...L, n: set.n, heads: r.heads };
+  } catch (e) { say('lessonsout', e.message || String(e)); throw e; } finally { $('lgo').disabled = !brain; }
+}
+$('lgo').onclick = () => learnLessons().catch(() => {});
 // chunks -> one set, the last chunks of each source kept for testing (what the brain never learns from)
 function joinSets(sources) {
   const learn = [], test = [];
@@ -7716,6 +7830,7 @@ $('teachgo').onclick = () => teach().catch(() => {});
 function brainReady() {
   const o = $('policy').querySelector('option[value=brain]'); o.disabled = !brain; o.textContent = brain ? 'The brain' + (brainName ? ` (${brainName})` : '') : 'The brain (teach one first)';
   $('trygo').disabled = $('suitego').disabled = $('bsave').disabled = $('bdown').disabled = !brain;
+  $('lgo').disabled = !(brain && brain.meta && brain.meta.memory);
   $('pgo').disabled = !(brain && brain.meta && brain.meta.memory) && !practising;
   $('pgo').title = brain && !(brain.meta && brain.meta.memory) ? 'This brain has no memory (it was taught before practice came in): teach a new one' : '';
 }
@@ -7755,7 +7870,8 @@ async function practise(opt = {}) {
   const out = t => say('practiceout', t);
   try {
     out('Watching the scripted robot hunt, to keep copying it a little at first…');
-    let bcSet = joinSets([await gatherScripted(opt.bc || 20000)]), bcFrom = 0, levelFrom = 0, coachedAt = -1, reload = false;
+    const lessons = opt.lessons ?? $('plessons').checked;
+    let bcSet = joinSets([await gatherScripted(opt.bc || 20000), ...(lessons ? [(await gatherLessons()).chunks] : [])]), bcFrom = 0, levelFrom = 0, coachedAt = -1, reload = false;
     let policy = brain, value = YS.Brain.save(YS.Brain.create({ sizes: [N_IN, ...VALUE, 1], seed: 7 }));
     const lastHunts = {}; // the last hunts at each level, to see when to move up
     const t$ = $('its'); t$.hidden = false;
@@ -7868,7 +7984,7 @@ async function listBrains() {
     const m = b.meta || {};
     li.innerHTML = `<b></b><span></span>`;
     li.querySelector('b').textContent = b.name;
-    li.querySelector('span').textContent = `${b.sizes.slice(1, -1).join(' × ')} · learned from ${m.from === 'mine' ? 'your hunts' : m.from === 'both' ? 'you and the scripted robot' : 'the scripted robot'} (${m.examples || '?'} examples)${b.name === inUse ? ' · hunts in the Fly hunt' : ''}`;
+    li.querySelector('span').textContent = `${b.sizes.slice(1, -1).join(' × ')} · ${m.from === 'practice' ? `practised to level ${m.level ?? '?'} (${((m.steps || 0) / 1e6).toFixed(2)}M decisions)` : m.from === 'lessons' ? 'learned from your lessons' : 'learned from ' + (m.from === 'mine' ? 'your hunts' : m.from === 'both' ? 'you and the scripted robot' : 'the scripted robot') + ` (${m.examples || '?'} examples)`}${m.lessons ? ` · ${Math.round(m.lessons / 10)} s of lessons` : ''}${b.name === inUse ? ' · hunts in the Fly hunt' : ''}`;
     const btn = (label, fn) => { const x = document.createElement('button'); x.textContent = label; x.onclick = fn; li.append(x); };
     btn('Open', async () => { brain = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.json()); delete brain.name; brainName = b.name; $('bname').value = b.name; brainReady(); say('bnote', `${b.name} is open: try it, or give it to the robots.`); });
     btn(b.name === inUse ? 'Stop using' : 'Use in the Fly hunt', () => { YS.store.set('ys-climb-brain', b.name === inUse ? '' : b.name); YS.store.flush(); listBrains(); say('bnote', b.name === inUse ? 'The Fly hunt’s robots are back to the scripted brain.' : `The Fly hunt’s robots will hunt with ${b.name}’s brain (from the next visit).`); });
@@ -7892,10 +8008,10 @@ $('bfile').onchange = async () => {
   try { const j = JSON.parse(await f.text()); delete j.name; YS.Brain.load(j); brain = j; brainName = null; brainReady(); say('bnote', `Opened ${f.name}.`); }
   catch (e) { say('bnote', 'That file isn’t a spider brain.'); }
 };
-if (server && globalThis.YS_SERVER && YS_SERVER.recordings) for (const v of ['mine', 'both']) $('from').querySelector(`option[value=${v}]`).disabled = false;
+if (server && globalThis.YS_SERVER && YS_SERVER.recordings) { for (const v of ['mine', 'both']) $('from').querySelector(`option[value=${v}]`).disabled = false; $('lessons').hidden = false; $('plessonsl').hidden = false; }
 listBrains().catch(() => {});
 
-YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
+YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, gatherLessons, learnLessons, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
 }
 
 </script>

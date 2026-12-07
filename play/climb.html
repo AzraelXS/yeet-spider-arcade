@@ -71,7 +71,7 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). M mutes. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back) and T tosses it a treat. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
 <div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
@@ -83,6 +83,8 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <button id="cut">Snip<kbd>X</kbd></button>
   <button id="reset">Reset<kbd>R</kbd></button>
   <button id="robot" title="Bring a robot spider to hunt with you (twice for two; a third time sends them home)">Robot<kbd>B</kbd></button>
+  <button id="wheel" hidden aria-pressed="false" title="Take the wheel of your robot friend and show it how to hunt (again to give it back)">Drive<kbd>G</kbd></button>
+  <button id="treat" hidden title="Toss your robot friend a glow-jelly treat: Good spider!">Treat<kbd>T</kbd></button>
   <button id="snd" aria-pressed="true">Sound<kbd>M</kbd></button>
 </div></div>
 <script>
@@ -3958,6 +3960,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
     };
+    // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
+    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; };
     return P;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -3975,6 +3979,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   loop: const dt2 = rec.begin(dt); match.step(dt2); rec.end()      rec.event('R') (reset) / ('B', level) (a robot)
 //   rec.stop(reason)
 //   const r = YS.ClimbReplay(parts)   r.run() -> {frames, samples, me}   r.match, r.me
+// Lessons (phase 5, also opt-in, the same switch): a robot friend with a learned brain, ten times a second, from its
+// side only: what it sensed, what it did, and who was steering (its brain, or the player who took the wheel: a
+// correction to copy), and when it was given a treat (the moments before were good). Samples only, no frames: a brain's
+// hunt isn't replayed. A take of its own, marked bot: 1.
+//   const les = YS.ClimbLessons(match, robotDriver, { send })   loop: les.tick(dt, steering)   les.treat()   les.stop()
 (function (YS) {
   const SAMPLE = 0.1, PART_SECS = 8, VERSION = 1;
   // a tenth of a second of play, as a brain's action: walk x, y (mean), look yaw, pitch (summed), sneak, leap (held at
@@ -4055,6 +4064,52 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
   YS.ClimbRecorder.ACT = ACT;
 
+  // lessons: the robot's own tenths, with two more numbers on each action: who steered (1 its brain, 2 the player)
+  // and whether a treat landed in it (1)
+  const WHO = ACT.length, TREAT = ACT.length + 1;
+  YS.ClimbLessons = function (match, d, opt) {
+    const R = { on: true, take: Array.from({ length: 16 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''), part: 0, secs: 0, steered: 0, treats: 0 };
+    const acc = { x: 0, y: 0, n: 0, yaw: 0, pitch: 0, sneak: 0, leap: 0, glue: 0, snip: 0, light: 0, fan: 0, her: 0, treat: 0 };
+    let senses = [], acts = [], secs = 0, t = 0, nextS = 0;
+    // its controls, whoever works them: note each in this tenth's action
+    const wrap = (k, f) => { const g = d[k]; d[k] = function (...a) { if (R.on) f(a); return g.apply(this, a); }; };
+    wrap('look', a => { acc.yaw += a[0]; acc.pitch += a[1]; });
+    wrap('glue', () => { acc.glue = 1; }); wrap('cutLine', () => { acc.snip = 1; });
+    wrap('flip', a => { acc[a[0] === 'light' ? 'light' : 'fan'] = 1; });
+    wrap('input', a => { if (a) { acc.x += a.x; acc.y += a.y; } acc.n++; });
+    R.treat = () => { if (R.on) { acc.treat = 1; R.treats++; } };
+    // after each frame. her: the player had the wheel this frame
+    R.tick = (dt, her) => {
+      if (!R.on) return;
+      if (her) acc.her = 1;
+      if (d.sneaking) acc.sneak = 1; if (d.charge >= 0) acc.leap = 1;
+      t += dt; secs += dt; R.secs += dt;
+      if (t < nextS) return;
+      nextS += SAMPLE;
+      const v = YS.SpiderSenses(match, d, { noise: 0 }).vec, q = new Int8Array(v.length);
+      for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
+      senses.push(q);
+      const n = acc.n || 1, a = [r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, 0, 0];
+      a[WHO] = acc.her ? 2 : 1; a[TREAT] = acc.treat;
+      if (acc.her) R.steered += SAMPLE;
+      acts.push(a);
+      for (const k in acc) acc[k] = 0;
+      if (secs >= PART_SECS) flush(false);
+    };
+    function flush(last, end) {
+      if (!senses.length && !end) return;
+      const all = new Int8Array(senses.length * YS.SENSES.size); senses.forEach((q, i) => all.set(q, i * YS.SENSES.size));
+      const part = { take: R.take, part: R.part++, v: VERSION, bot: 1, layout: YS.SENSES.size, secs: r3(secs), frames: [], samples: { n: senses.length, senses: b64(new Uint8Array(all.buffer)), acts } };
+      if (end) part.end = end;
+      senses = []; acts = []; secs = 0;
+      opt.send(part, last);
+    }
+    R.flush = () => flush(true);
+    R.stop = reason => { if (!R.on) return; flush(true, reason || 'stop'); R.on = false; };
+    return R;
+  };
+  YS.ClimbLessons.WHO = WHO; YS.ClimbLessons.TREAT = TREAT;
+
   // a page's recorder that sends to the home server; null when this page shouldn't record
   YS.ClimbRecorder.wanted = () => {
     const S = globalThis.YS_SERVER, st = YS.store;
@@ -4123,7 +4178,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // climb · pilot: a person playing. Keys, mouse (click to capture), touch (left thumb stick, right thumb looks), the
 // on-screen buttons and a game controller, all turned into the driver's verbs (driver.js), the same ones a robot uses.
-//   const pilot = YS.HumanPilot(driver, { canvas, reset, toggleSound, robot, zoomRange, zoom(f) })   driver.pilot = pilot
+//   const pilot = YS.HumanPilot(driver, { canvas, reset, toggleSound, robot, wheel, treat, zoomRange, zoom(f) })   driver.pilot = pilot
+//   pilot.drive(otherDriver)   the same hands on another spider's controls (taking the wheel of a robot), and back
 // The game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
 // X or RB glues a web, B or LB snips, LT sneaks, Y uppies, View resets, Menu mutes. Xbox pads report the 'standard'
 // layout in Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5) is handled too.
@@ -4131,44 +4187,49 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const { clamp } = YS.math;
 
   YS.HumanPilot = function (d, o) {
-    const canvas = o.canvas, $ = id => document.getElementById(id), ups = d.ups;
+    const canvas = o.canvas, $ = id => document.getElementById(id);
     const keys = new Set(), coarse = matchMedia('(pointer: coarse)').matches;
     let stickV = [0, 0];
     const P = { keys, coarse, pad: { move: [0, 0], sneak: false, held: {}, on: false } }, pad = P.pad;
+    // whose controls these hands are on (d: this page's own spider, or a robot it has taken the wheel of)
+    P.drive = d2 => { if (d2 === d) return; d.release(); d = d2; };
+    P.driving = () => d;
 
     addEventListener('keydown', e => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       keys.add(e.code);
-      if (e.code === 'Space') d.aimDown(); else if (e.code === 'KeyQ') ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot();
+      if (e.code === 'Space') d.aimDown(); else if (e.code === 'KeyQ') d.ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot();
+      else if (e.code === 'KeyG' && o.wheel) o.wheel(); else if (e.code === 'KeyT' && o.treat) o.treat();
       else if (e.code === 'KeyL') d.flip('light'); else if (e.code === 'KeyF') d.flip('fan');
     });
-    addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') d.aimUp(); else if (e.code === 'KeyQ') ups.up(); });
+    addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') d.aimUp(); else if (e.code === 'KeyQ') d.ups.up(); });
     addEventListener('blur', () => { keys.clear(); d.release(); });
     const locked = P.locked = () => document.pointerLockElement === canvas;
     canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) d.aimDown(); else if (e.button === 2) d.glue(); } });
     addEventListener('mouseup', e => { if (locked() && e.button === 0) d.aimUp(); });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
-    document.addEventListener('mousemove', e => { if (ups.held) ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) d.look(e.movementX * 0.0026, e.movementY * 0.0026); });
+    document.addEventListener('mousemove', e => { if (d.ups.held) d.ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) d.look(e.movementX * 0.0026, e.movementY * 0.0026); });
     document.addEventListener('pointerlockchange', () => { if (!locked()) d.cancel(); });
     let stickId = null;
     YS.Pointers(canvas, {
       down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; return true; },
       drag(p, dx, dy) {
-        if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !ups.held) d.look(dx * 0.006, dy * 0.006);
+        if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !d.ups.held) d.look(dx * 0.006, dy * 0.006);
       },
       up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
       zoomRange: o.zoomRange, zoom: o.zoom,
       tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
     });
     const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => d.cancel()); } };
-    btn('leap', d.aimDown, d.aimUp);
+    btn('leap', () => d.aimDown(), () => d.aimUp());
     { // the Uppies button: tap for a gesture, hold and drag to move the legs yourself
       const b = $('uppies'); let last = null;
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; ups.down(); });
-      b.addEventListener('pointermove', e => { if (!last) return; ups.move((e.clientX - last[0]) * 0.012, (e.clientY - last[1]) * 0.012); last = [e.clientX, e.clientY]; });
-      for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { if (last) ups.up(); last = null; });
-    } btn('snd', () => o.toggleSound()); btn('glue', d.glue); btn('cut', d.cutLine); btn('reset', o.reset); if (o.robot && $('robot')) btn('robot', o.robot);
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; d.ups.down(); });
+      b.addEventListener('pointermove', e => { if (!last) return; d.ups.move((e.clientX - last[0]) * 0.012, (e.clientY - last[1]) * 0.012); last = [e.clientX, e.clientY]; });
+      for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { if (last) d.ups.up(); last = null; });
+    } btn('snd', () => o.toggleSound()); btn('glue', () => d.glue()); btn('cut', () => d.cutLine()); btn('reset', o.reset); if (o.robot && $('robot')) btn('robot', o.robot);
+    if (o.wheel && $('wheel')) btn('wheel', o.wheel); if (o.treat && $('treat')) btn('treat', o.treat);
 
     const dead = (x, y, dz = 0.16) => { const l = Math.hypot(x, y); if (l < dz) return [0, 0]; const k = Math.min(1, (l - dz) / (1 - dz)) / l; return [x * k, y * k]; };
     function pollPad(dt) {
@@ -4182,7 +4243,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const lm = Math.hypot(Ls[0], Ls[1]);
       pad.sneak = LT > 0.35 || lm > 0 && lm < 0.55;
       const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed; holding Y it works the uppies instead
-      if (bt(3) && rl > 0) ups.move(R[0] * 3 * dt, R[1] * 3 * dt);
+      if (bt(3) && rl > 0) d.ups.move(R[0] * 3 * dt, R[1] * 3 * dt);
       else if (rl > 0) d.look(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
       const now = {
         leap: bt(0) || RT > 0.5, glue: bt(2) || bt(5), snip: bt(1) || bt(4),
@@ -4191,7 +4252,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const press = k => now[k] && !pad.held[k], release = k => !now[k] && pad.held[k];
       if (press('leap')) d.aimDown(); if (release('leap')) d.aimUp();
       if (press('glue')) d.glue(); if (press('snip')) d.cutLine(); if (press('reset')) o.reset(); if (press('sound')) o.toggleSound();
-      if (press('uppies')) ups.down(); if (release('uppies')) ups.up();
+      if (press('uppies')) d.ups.down(); if (release('uppies')) d.ups.up();
       pad.held = now;
     }
     // a little rumble, where the pad and browser support it
@@ -4247,14 +4308,17 @@ const ZOOM = [2.5 * L, 40 * L];
 // near: as far out as the camera's nearest approach to a surface allows (the march below keeps it 0.5 L off them),
 // for depth precision: decor a quarter of a centimetre proud stays apart from what it is on, right across the room
 const cam = YS.Camera({ fov: 60, near: 0.3 * L, far: 1400 });
-// view: the camera rig. Which way is ahead (up, h, pitch) is the driver's aim; the camera only follows it
+// view: the camera rig. Which way is ahead (up, h, pitch) is the aim of the spider being driven (this page's own, or
+// a robot the player has taken the wheel of: `driven`); the camera only follows it
 const view = me.aim; Object.assign(view, { dist: 5 * L, arm: 5 * L, t: sp.p.slice() });
-const viewFwd = me.fwd;
+let driven = me, drivenBot = null;
+const viewFwd = () => driven.fwd();
 function moveCamera(dt) {
-  view.t = lerp(view.t, add(sp.p, mul(view.up, 0.7 * L)), damp(16, dt));
+  const D = driven;
+  view.t = lerp(view.t, add(D.sp.p, mul(D.aim.up, 0.7 * L)), damp(16, dt));
   const f = viewFwd(), want = add(view.t, mul(f, -view.dist)), room = Math.max(0.5 * L, sdf.march(view.t, want, 0.5 * L));
   view.arm = room < view.arm ? room : view.arm + (room - view.arm) * damp(4, dt); // in at once, out gently
-  cam.up = view.up;
+  cam.up = D.aim.up;
   cam.follow({ e: add(view.t, mul(f, -view.arm)), t: add(view.t, f) }, dt, Infinity);
   cam.update(g.resize(), dt);
 }
@@ -4268,9 +4332,12 @@ if (rec) {
 }
 const hideHint = () => $('hint').classList.add('gone');
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
-const reset = () => { if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice(); };
+const reset = () => {
+  if (drivenBot) { const b = drivenBot; match.reset(b.d, match.drivers.indexOf(b.d) + 2, false); view.t = b.d.sp.p.slice(); return; } // driving: the robot goes back to the start
+  if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice();
+};
 const pilot = me.pilot = YS.HumanPilot(me, {
-  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(),
+  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
 });
 const { pad, keys, rumble, locked, coarse } = pilot, ups = me.ups;
@@ -4289,22 +4356,26 @@ const flip = me.flip;
 
 // ---- robot friends (bots.js): spiders this page plays with a robot's senses and brain. The Robot button (B) brings
 // one, then a second; once more and they go home. ?bots=1 (or 2) brings them at the start, ?botlevel=easy slows them.
-// A brain the player taught and picked in the robot gym (trainer.html) hunts in place of the scripted one, unless this
-// hunt is being recorded (a recording must replay with the robots it had) or ?brain=off ----
+// A brain the player taught and picked in the robot gym (trainer.html) hunts in place of the scripted one, unless
+// ?brain=off. A recording of this hunt ends when one comes (a recording must replay with the robots it had, and a
+// brain's hunt isn't replayed); with recordings on, the brain's robot keeps lessons instead (recorder.js) ----
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
 function robot() {
   if (rec) rec.event('B', botLevel);
   if (robots.length >= 2) {
-    for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); }
+    if (drivenBot) handBack();
+    for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); if (b.les) b.les.stop('home'); }
     YS.ui.toast('The robots went home', 1200); return;
   }
+  if (robotBrain && rec && rec.on) rec.stop('brain');
   const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd, brain: robotBrain });
   const tag = document.createElement('div'); tag.className = 'tag robot'; tag.hidden = true;
   const nm = document.createElement('b'); nm.textContent = '\u{1F916} ' + d.name; const n = document.createElement('span'); tag.append(nm, n);
   $('tags').append(tag);
   // o: drawn like the others playing (crewSp below)
   const b = { d, name: d.name, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
+  if (robotBrain && lessons) b.les = YS.ClimbLessons(match, d, { send: YS.ClimbRecorder.sender() });
   robots.push(b); crew.addBot(b);
   YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
 }
@@ -4320,8 +4391,69 @@ function labelRobots() {
     const n = b.d.caught ? ` \u00b7 ${b.d.caught}` : ''; if (b.count._v !== n) { b.count._v = n; b.count.textContent = n; }
   }
 }
+// ---- take the wheel (G, the Drive button): these hands (pilot.js) work the nearest robot's controls, and the camera
+// goes with it; this page's own spider waits. Again (or Reset) gives it back. Driving a brain's robot, with recordings
+// on, is a lesson for it: what the player did, where the brain was, to copy (recorder.js: ClimbLessons) ----
+const idle = { poll() {}, axes: () => null };
+const nearestRobot = () => robots.slice().sort((a, b) => len(sub(a.d.sp.p, sp.p)) - len(sub(b.d.sp.p, sp.p)))[0];
+function wheel() {
+  if (drivenBot) { handBack(); return; }
+  const b = nearestRobot();
+  if (!b) { YS.ui.toast('Bring a robot first (the Robot button)', 1300); return; }
+  if (rec && rec.on) rec.stop('wheel'); // the robot's moves are the player's now: this hunt can't be replayed
+  b.pilot0 = b.d.pilot; b.say0 = b.d.say;
+  b.d.pilot = pilot; b.d.say = me.say; me.pilot = idle; pilot.drive(b.d);
+  driven = b.d; drivenBot = b;
+  YS.ui.toast(`\u{1F3AE} You're driving ${b.name}! Show it how to hunt.`, 1800);
+}
+function handBack() {
+  const b = drivenBot; if (!b) return;
+  pilot.drive(me); me.pilot = pilot;
+  b.d.pilot = b.pilot0; b.d.say = b.say0; if (b.pilot0.resume) b.pilot0.resume();
+  driven = me; drivenBot = null;
+  YS.ui.toast(`${b.name} is hunting on its own again`, 1300);
+}
+
+// ---- treats (T, the Treat button): toss a glow-jelly treat to the nearest robot. One that lands is a "Good spider!":
+// with recordings on, a brain's robot keeps it in its lessons, and what it did just before counts as worth copying.
+// One every 10 s at most ----
+const TREAT_EVERY = 10, TREAT_RANGE = 80, treats = [];
+let treatT = -99;
+function treat() {
+  if (drivenBot) { YS.ui.toast('Give the wheel back first (G)', 1100); return; }
+  const b = nearestRobot();
+  if (!b) { YS.ui.toast('Bring a robot first (the Robot button)', 1300); return; }
+  const far = len(sub(b.d.sp.p, sp.p));
+  if (far > TREAT_RANGE) { YS.ui.toast(`Get closer to ${b.name} to toss a treat`, 1300); return; }
+  if (match.t - treatT < TREAT_EVERY) { YS.ui.toast(`${b.name} is still munching the last one`, 1100); return; }
+  treatT = match.t;
+  // an arc that lands where the robot will be (it keeps walking meanwhile)
+  const fl = clamp(far / 45, 0.35, 0.9), from = add(sp.p, mul(sp.up, 0.8 * L)), to = add(b.d.sp.p, mul(b.d.sp.v, fl));
+  const v = add(mul(sub(to, from), 1 / fl), [0, 0.5 * T.GRAV * fl, 0]);
+  treats.push({ p: from, v, t: 0, fl, b, done: false });
+  sfx.click();
+}
+function moveTreats(dt) {
+  for (const k of treats) {
+    // on its way down, it bends toward where the robot is now (the robot reaches out and catches it)
+    const rem = k.fl - k.t;
+    if (!k.done && rem > 0.06 && robots.includes(k.b)) k.v = lerp(k.v, add(mul(sub(add(k.b.d.sp.p, mul(k.b.d.sp.up, 0.3 * L)), k.p), 1 / rem), [0, 0.5 * T.GRAV * rem, 0]), damp(6, dt));
+    k.t += dt; k.v = add(k.v, [0, -T.GRAV * dt, 0]); k.p = add(k.p, mul(k.v, dt));
+    if (!k.done && k.t >= k.fl) {
+      k.done = true;
+      const b = k.b, ok = robots.includes(b) && len(sub(b.d.sp.p, k.p)) < 3 * L;
+      if (ok) { k.gone = true; b.d.eatT = 0.9; b.d.ups.play(2); if (b.les) b.les.treat(); sfx.crunch(); YS.ui.toast(`Good spider, ${b.name}!`, 1300); }
+      else YS.ui.toast('Missed! Try again in a moment', 1000);
+    }
+  }
+  for (let i = treats.length - 1; i >= 0; i--) if (treats[i].gone || treats[i].t > 2.5) treats.splice(i, 1);
+}
+
 let robotBrain = null;
-const brainPick = !rec && YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
+const lessons = YS.ClimbRecorder.wanted();
+addEventListener('pagehide', () => { for (const b of robots) if (b.les && b.les.on) b.les.flush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const b of robots) if (b.les && b.les.on) b.les.flush(); });
+const brainPick = YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
 const startBots = () => { for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
 if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
   if (j && YS.Hunter.fits(j)) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
@@ -4329,12 +4461,14 @@ if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).th
 else startBots();
 
 function hud() {
-  const hang = sp.hanging(), li = sp.line, u = sp.up[1];
-  YS.ui.text('status', hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
-    : me.charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : me.eatT > 0 ? 'Crunch crunch' : crew.riding() ? `Riding on ${crew.riding()}`
-    : me.riding && fan.w > 0.3 ? (fan.pull(sp.p) > 0.6 * YS.FAN.GRIP ? 'Hold on tight!' : 'Riding the fan!') : me.sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall');
+  const D = driven, sp = D.sp, hang = sp.hanging(), li = sp.line, u = sp.up[1]; // the spider being driven
+  YS.ui.text('status', (drivenBot ? `\u{1F3AE} ${drivenBot.name}: ` : '') + (hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
+    : D.charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : D.eatT > 0 ? 'Crunch crunch' : !drivenBot && crew.riding() ? `Riding on ${crew.riding()}`
+    : D.riding && fan.w > 0.3 ? (fan.pull(sp.p) > 0.6 * YS.FAN.GRIP ? 'Hold on tight!' : 'Riding the fan!') : D.sneaking ? 'Sneaking' : u > 0.7 ? 'On the level' : u < -0.7 ? 'Upside down' : 'On the wall'));
   YS.ui.text('line', li ? `${sp.lineLen().toFixed(0)} / ${T.LINE} cm` : 'none');
   YS.ui.text('flies', String(me.caught));
+  const w = $('wheel'); w.hidden = !robots.length; w.firstChild.textContent = drivenBot ? 'Give back' : 'Drive'; w.setAttribute('aria-pressed', String(!!drivenBot));
+  $('treat').hidden = !robots.length || !!drivenBot;
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
   $('freed').hidden = !locked();
@@ -4392,7 +4526,7 @@ function drawSpider(parts, a) {
 
 // an arrow at the screen edge toward the nearest fly when none is in view
 function pointer() {
-  const el = $('ptr'), W = canvas.clientWidth, H = canvas.clientHeight, live = flies.alive();
+  const el = $('ptr'), W = canvas.clientWidth, H = canvas.clientHeight, live = flies.alive(), sp = driven.sp;
   let best = null, bd = Infinity;
   for (const fl of live) { const d = len(sub(fl.p, sp.p)); if (d < bd) { bd = d; best = fl; } }
   const seen = best && live.some(fl => { const q = cam.project(fl.p, W, H); return q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H && sdf.march(cam.eye, fl.p, 0) > len(sub(fl.p, cam.eye)) - 0.3 * L; });
@@ -4460,8 +4594,11 @@ $('snd').setAttribute('aria-pressed', String(sfx.on));
 
 YS.loop(dt => {
   if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
-  match.step(rec ? rec.begin(dt) : dt); // everyone moves, the fan turns, the flies fly (match.js)
+  const step = rec ? rec.begin(dt) : dt;
+  match.step(step); // everyone moves, the fan turns, the flies fly (match.js)
   if (rec) rec.end();
+  for (const b of robots) if (b.les) b.les.tick(step, drivenBot === b);
+  moveTreats(step);
   moveCamera(dt);
   const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: me.charge >= 0 || me.sneaking ? 0.4 : 0, fang: me.eatT > 0 ? 0.5 + 0.5 * Math.sin(me.eatT * 30) : 0 }), sp);
   g.begin(cam);
@@ -4470,34 +4607,41 @@ YS.loop(dt => {
   for (const s of sdf.strands) silk(s.a, s.b, s.r, 0.5, s.web);
   lineOf(sp);
   // the others playing (together.js): dressed in their own outfits, trailing their own silk
-  const crewSp = [...crew.others(), ...robots.map(b => b.o)];
+  const crewSp = [...crew.others(), ...robots.map(b => b.o)], drivenO = drivenBot && drivenBot.o;
   for (const o of crewSp) {
+    if (o === drivenO) continue; // drawn last, fading like the player's own
     g.drawAll(lit(YS.spiderParts(g, o.c.rig, o.c.pose(), { look: o.look, squint: o.squint ? 0.4 : 0, fang: o.eat > 0 ? 0.5 + 0.5 * Math.sin(o.eat * 30) : 0 }), o.c));
     lineOf(o.c, o.look.web);
   }
+  if (drivenO) lineOf(drivenO.c, drivenO.look.web);
+  for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
   g.drawAll(flies.parts(g, match.t));
   g.blended(() => {
     if (fan.light) disc([KIT.fan.hub[0], 75, KIT.fan.hub[2]], [0, 1, 0], 32, [1, 0.86, 0.55], 0.13); // the lamp's pool of light on the table
     shadows(sp); for (const o of crewSp) shadows(o.c);
   });
-  if (me.charge >= 0) {
-    const a = sp.predict(sp.p, sp.leapV(viewFwd(), me.power()));
+  const D = driven, Dsp = D.sp;
+  if (D.charge >= 0) {
+    const a = Dsp.predict(Dsp.p, Dsp.leapV(viewFwd(), D.power()));
     onTarget = flies.alive().some(fl => a.pts.some(p => len(sub(p, fl.p)) < YS.FLIES.CATCH));
     const c = onTarget ? [0.3, 1, 0.4] : a.kind === 'land' ? P.orange : a.kind === 'catch' ? P.eye : [1, 0.3, 0.3];
     a.pts.forEach((p, i) => { if (i % 4 === 3) g.draw(g.M.ico0, ball(p, 0.08 * L), c, { e: 1 }); });
     if (a.kind === 'land') { const s = sdf.onSurface(a.end); g.blended(() => disc(s.p, s.n, 0.7 * L, c, 0.55)); } else g.draw(g.M.ico0, ball(a.end, 0.25 * L), c, { e: 1 });
   } else onTarget = false;
   // the spider fades as the camera closes in (and while aiming), so it never hides where you're going
-  const near = len(sub(cam.eye, sp.p)), want = Math.min(clamp((near - FADE_NEAR) / (FADE_FAR - FADE_NEAR), FADE_MIN, 1), me.charge >= 0 ? FADE_AIM : 1);
+  const near = len(sub(cam.eye, Dsp.p)), want = Math.min(clamp((near - FADE_NEAR) / (FADE_FAR - FADE_NEAR), FADE_MIN, 1), D.charge >= 0 ? FADE_AIM : 1);
   ghost += (want - ghost) * damp(10, dt);
-  drawSpider(parts, ghost);
+  if (drivenO) {
+    g.drawAll(parts);
+    drawSpider(lit(YS.spiderParts(g, drivenO.c.rig, drivenO.c.pose(), { look: drivenO.look, squint: drivenO.squint ? 0.4 : 0, fang: drivenO.eat > 0 ? 0.5 + 0.5 * Math.sin(drivenO.eat * 30) : 0 }), drivenO.c), ghost);
+  } else drawSpider(parts, ghost);
   pointer();
   crew.label(cam, canvas.clientWidth, canvas.clientHeight); labelRobots();
   sfx.buzz(flies, cam); sfx.whirr(fan, cam);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec };
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel and Treat tosses it a treat. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, get driven() { return driven; } };
 }
 
 </script>

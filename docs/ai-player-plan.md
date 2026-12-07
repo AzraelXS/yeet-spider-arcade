@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1–4 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–4 started 2026-12-07). Phases 5 and 6 not started.
+Status: **phases 1–4 built, phase 5 begun** (approved 2026-12-06 with the recommendations in section 4; phases 2–5 started 2026-12-07): take the wheel and treats are in. Pick the better hunt, the brain stats page and the eye view, and phase 6, not started.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -108,6 +108,15 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
   - a reward for being near prey *slowly* (still from the senses);
   - more lessons per level;
   - and phase 5's people in the loop: someone sneaking up on flies is just what it needs to copy.
+
+### Phase 5 as built (so far: take the wheel, treats)
+- **Take the wheel** (🎮 Drive, G; shown while a robot is along): the player's hands (`HumanPilot.drive`) and the camera move onto the nearest robot; its own pilot waits and the player's spider stands still. G again (Give back) hands it back, and the brain's short memory starts afresh. Reset while driving puts the robot back at the start.
+- **Treats** (Treat, T): a glow-jelly treat tossed to the nearest robot within 80 cm. It homes in on the robot, so a moving robot still catches it (a straight arc aimed ahead missed a walking robot). The robot munches and cheers ("Good spider, Boing!"). One every 10 s at most. There's no separate "Good spider!" button: the treat is the praise.
+- **Lessons** (recorder.js `YS.ClimbLessons`; the same grown-up opt-in as recordings): a robot with a learned brain keeps a take of its own (`bot: 1`): its senses and actions ten times a second, who steered (its brain, or the player at the wheel) and when a treat landed. Samples only: a brain's hunt isn't replayed. The server takes `bot` as its one new key.
+- **Recordings of her own spider**: the replay rule stands (a take must replay exactly), so a take now ends when a brain's robot comes (`end: 'brain'`) or she takes the wheel (`'wheel'`). Before, a picked brain was simply not used while recording; now the brain comes, and its lessons start. Her recordings for "Copy my recorded hunts" come from hunts with no robot or a scripted one.
+- **In the gym**, "Lessons from the Fly hunt" fine-tunes the open brain by copying (DAgger with the player as the coach, and treats as reward-weighted copying): her driving counted 3 times, the brain's own actions in the 2 s before each treat twice, everything else it did once (so learning a few minutes of lessons doesn't wipe out how it hunts). Treats at most one per 10 s keep the credited share small (at most 20 of every 100 decisions). Practice can also keep copying the lessons a little ("Copy my lessons too"). Kept brains carry `lessons` (decisions learned from).
+- **Not measured yet**: whether her lessons get it past level 2. That needs real lessons from her (sneaking up slowly is what it lacks), then a before/after on the every-level test.
+- Human play with no robot is still bit-identical (the replay harness, seeds 3, 7 and 11, old build against new).
 
 ## 1. How the Fly hunt works today
 

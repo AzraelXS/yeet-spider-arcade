@@ -142,6 +142,8 @@
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
     };
+    // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
+    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; };
     return P;
   };
 })(globalThis.YS = globalThis.YS || {});
