@@ -171,7 +171,7 @@
     const body = [...down, ...vel.map(x => clamp(x / 30, -3, 3)), state === 'stick' ? 1 : 0, state === 'air' ? 1 : 0, hanging ? 1 : 0,
       nearSilk ? 1 : 0, d.riding ? 1 : 0, onSpider ? 1 : 0,
       sp.line ? 1 : 0, sp.line && sp.line.taut ? 1 : 0, sp.lineLen() / T.LINE, d.charge >= 0 ? d.power() : 0, d.charge >= 0 ? 1 : 0,
-      aimYaw / Math.PI, aimPitch / (Math.PI / 2), Math.min(1, (d.sinceAte || 0) / 60), ...feet];
+      aimYaw / Math.PI, aimPitch / (Math.PI / 2), (d.energy != null ? 1 - d.energy : Math.min(1, (d.sinceAte || 0) / 60)), ...feet];
     body.forEach((x, i) => { v[o + i] = x; });
     out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet };
     return out;

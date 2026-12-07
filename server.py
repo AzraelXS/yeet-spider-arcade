@@ -22,6 +22,13 @@ default) a player made before passwords existed can be given one by whoever logs
 internet, run it behind HTTPS (Caddy, a Cloudflare tunnel...) with --public: no claiming players without a
 password, and the cookie only goes over HTTPS. One address can make 5 new players an hour.
 
+Fly hunt recordings (opt-in, to teach the robot spiders; docs/ai-player-plan.md): a grown-up can switch them on
+for a player on the account page. The fly hunt then sends what that player's spider senses and which controls they
+use, nothing else, to POST /api/recordings, kept under data/recordings/<player id>/ (at most RECORD_CAP each).
+GET /api/recordings (how much), /api/recordings/takes and /api/recordings/take?id= (your own, for training), and
+POST /api/recordings/forget (delete them all). They never leave this machine. On by default at home; with --public
+only if started with --recordings on.
+
 Forgotten password: a player can give a grown-up's email (optional; one email can be on several players).
 "Forgot your password?" then emails a link that works once, for an hour. How it sends mail is in data/mail.json
 (see deploy/mail.example.json); with no mail set up, or no email on the player, the link goes in the server log.
@@ -55,6 +62,10 @@ LIVE_STRANDS = 240          # web strands a room keeps
 LIVE_IDLE = 75              # seconds of silence before a page counts as gone (pages ping every 10)
 LIVE_RELAY = ('s', 'flies', 'eat', 'fan')  # passed on as they are, marked with who sent them
 LIVE_BOTS = 2               # robot spiders one page can bring (they count toward LIVE_MAX)
+RECORD_CAP = 50 * 1024 * 1024  # fly hunt recordings one player can keep (bytes)
+RECORD_TAKE = re.compile(r'^[a-z0-9]{8,32}$')
+RECORD_WORD = re.compile(r'^[A-Za-z]{1,8}$')     # the only words a recording may hold: control names ('light', 'fan'...)
+RECORD_B64 = re.compile(r'^[A-Za-z0-9+/=]*$')
 
 
 class DB:
@@ -270,6 +281,128 @@ class Conn:
 
 
 # ---- playing together: a tiny WebSocket (RFC 6455, text frames only) and one room per game ----
+class Recordings:
+    """Fly hunt recordings: one folder a player, one file a take (a JSON line for each part the page sends), and
+    index.json with each take's seconds. Only numbers, the control words and the senses (base64) get in."""
+
+    KEYS = {'v', 'seed', 'layout', 'secs', 'frames', 'samples', 'end', 'part', 'take'}
+
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+
+    def _dir(self, pid):
+        return os.path.join(self.path, str(int(pid)))
+
+    @staticmethod
+    def clean(v, depth=0):
+        """v if it is only numbers, booleans, control words and lists of those (nested a little); else None"""
+        if isinstance(v, bool) or v is None:
+            return v
+        if isinstance(v, (int, float)):
+            return v if math.isfinite(v) else None
+        if isinstance(v, str):
+            return v if RECORD_WORD.match(v) else None
+        if isinstance(v, list) and depth < 4:
+            out = [Recordings.clean(x, depth + 1) for x in v]
+            return out if all(x is not None or y is None for x, y in zip(out, v)) else None
+        return None
+
+    def take(self, b):
+        """a part of a take, checked, as a JSON line; or None"""
+        if not isinstance(b, dict) or set(b) - self.KEYS:
+            return None
+        take, part = b.get('take'), b.get('part')
+        if not (isinstance(take, str) and RECORD_TAKE.match(take) and isinstance(part, int) and not isinstance(part, bool) and 0 <= part <= 100000):
+            return None
+        out = {'take': take, 'part': part}
+        for k in ('v', 'seed', 'layout', 'secs'):
+            if k in b:
+                if not isinstance(b[k], (int, float)) or isinstance(b[k], bool) or not math.isfinite(b[k]):
+                    return None
+                out[k] = b[k]
+        if 'end' in b:
+            if not (isinstance(b['end'], str) and RECORD_WORD.match(b['end'])):
+                return None
+            out['end'] = b['end']
+        frames = self.clean(b.get('frames', []))
+        if not isinstance(frames, list):
+            return None
+        out['frames'] = frames
+        sm = b.get('samples')
+        if sm is not None:
+            if not (isinstance(sm, dict) and set(sm) <= {'n', 'senses', 'acts'} and isinstance(sm.get('n'), int)
+                    and isinstance(sm.get('senses'), str) and RECORD_B64.match(sm['senses'])):
+                return None
+            acts = self.clean(sm.get('acts', []))
+            if not isinstance(acts, list):
+                return None
+            out['samples'] = {'n': sm['n'], 'senses': sm['senses'], 'acts': acts}
+        return out
+
+    def _index(self, d):
+        try:
+            with open(os.path.join(d, 'index.json'), encoding='utf-8') as f:
+                v = json.load(f)
+            return v if isinstance(v, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def size(self, pid):
+        d = self._dir(pid)
+        try:
+            return sum(e.stat().st_size for e in os.scandir(d) if e.is_file())
+        except OSError:
+            return 0
+
+    def add(self, pid, rec):
+        """append a checked part; False when the player's recordings are full"""
+        line = (json.dumps(rec, separators=(',', ':')) + '\n').encode()
+        with self.lock:
+            if self.size(pid) + len(line) > RECORD_CAP:
+                return False
+            d = self._dir(pid)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, rec['take'] + '.jsonl'), 'ab') as f:
+                f.write(line)
+            idx = self._index(d)
+            idx[rec['take']] = round(idx.get(rec['take'], 0) + float(rec.get('secs', 0)), 2)
+            tmp = os.path.join(d, 'index.json.tmp')
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(idx, f)
+            os.replace(tmp, os.path.join(d, 'index.json'))
+        return True
+
+    def summary(self, pid):
+        with self.lock:
+            idx = self._index(self._dir(pid))
+            return {'takes': len(idx), 'minutes': round(sum(v for v in idx.values() if isinstance(v, (int, float))) / 60, 1),
+                    'bytes': self.size(pid), 'cap': RECORD_CAP}
+
+    def takes(self, pid):
+        with self.lock:
+            return [{'take': k, 'secs': v} for k, v in sorted(self._index(self._dir(pid)).items())]
+
+    def read(self, pid, take):
+        """a take's parts, as the JSON lines they were kept as; None if there's no such take"""
+        if not (isinstance(take, str) and RECORD_TAKE.match(take)):
+            return None
+        try:
+            with open(os.path.join(self._dir(pid), take + '.jsonl'), 'rb') as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def forget(self, pid):
+        d = self._dir(pid)
+        with self.lock:
+            if os.path.isdir(d):
+                for e in os.scandir(d):
+                    if e.is_file():
+                        os.remove(e.path)
+                os.rmdir(d)
+
+
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 
@@ -582,6 +715,7 @@ class Handler(SimpleHTTPRequestHandler):
     public = False  # --public: on the internet, behind HTTPS
     most = 1000  # --max-players
     mail = None  # Mail, set in main
+    recordings = None  # Recordings, or None when they are off
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=PLAY, **kw)
@@ -655,6 +789,18 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         if path == '/api/live':
             return self.live()
+        if path in ('/api/recordings', '/api/recordings/takes', '/api/recordings/take'):  # your own, only
+            pid = self.player_id()
+            if pid is None:
+                return self.fail(401, 'Nobody is logged in.')
+            if not self.recordings:
+                return self.fail(403, 'Recordings are off on this arcade.')
+            if path.endswith('/takes'):
+                return self.send(200, {'takes': self.recordings.takes(pid)})
+            if path.endswith('/take'):
+                body = self.recordings.read(pid, (parse_qs(urlsplit(self.path).query).get('id') or [''])[0])
+                return self.send(200, body, 'application/x-ndjson') if body is not None else self.fail(404, 'no such take')
+            return self.send(200, self.recordings.summary(pid))
         if path.startswith('/api/'):
             return self.fail(404, 'no such thing')
         if path == '/':
@@ -670,7 +816,7 @@ class Handler(SimpleHTTPRequestHandler):
         with open(os.path.join(PLAY, name), encoding='utf-8') as f:
             html = f.read()
         player = self.db.player(self.player_id())
-        boot = {'player': player, 'data': self.db.data(player['id']) if player else {}, 'public': self.public}
+        boot = {'player': player, 'data': self.db.data(player['id']) if player else {}, 'public': self.public, 'recordings': bool(self.recordings)}
         # `<` escaped so nothing in a name or a saved value can close the script tag
         tag = '<script>window.YS_SERVER=' + json.dumps(boot).replace('<', '\\u003c') + ';</script>\n'
         html = html.replace('<head>\n', '<head>\n' + tag, 1)
@@ -809,6 +955,23 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.fail(401, 'The password isn’t right.')
             self.db.set_email(pid, email or None)
             return self.send(200, {'ok': True, 'email': email or None})
+        if path in ('/api/recordings', '/api/recordings/forget'):  # fly hunt recordings: add a part, or delete them all
+            pid = self.player_id()
+            if pid is None:
+                return self.fail(401, 'Nobody is logged in.')
+            if not self.recordings:
+                return self.fail(403, 'Recordings are off on this arcade.')
+            if path.endswith('/forget'):
+                self.recordings.forget(pid)
+                return self.send(200, {'ok': True})
+            if b.get('player') != pid:
+                return self.fail(409, 'Someone else is logged in now.')
+            rec = self.recordings.take({k: v for k, v in b.items() if k != 'player'})
+            if rec is None:
+                return self.fail(400, 'bad recording')
+            if not self.recordings.add(pid, rec):
+                return self.fail(507, 'Your recordings are full.')
+            return self.send(200, {'ok': True})
         if path == '/api/logout':
             if self.token():
                 self.db.logout(self.token())
@@ -845,6 +1008,8 @@ def main():
     ap.add_argument('--reset-password', metavar='NAME', help="set a player's password (asks for it), then quit")
     ap.add_argument('--mail', default=os.path.join(ROOT, 'data', 'mail.json'), help='mail settings (default: data/mail.json)')
     ap.add_argument('--test-mail', metavar='EMAIL', help='send a test email with the mail settings, then quit')
+    ap.add_argument('--recordings', choices=('auto', 'on', 'off'), default='auto',
+                    help='fly hunt recordings players can switch on (auto: on at home, off with --public)')
     a = ap.parse_args()
     Handler.db = DB(a.db)
     Handler.mail = Mail(a.mail)
@@ -865,6 +1030,8 @@ def main():
         Handler.db.set_pw(row[0], pw)
         return print(f'{row[1]} has a new password (and is logged out everywhere).')
     Handler.public, Handler.most = a.public, a.max_players
+    if a.recordings == 'on' or (a.recordings == 'auto' and not a.public):
+        Handler.recordings = Recordings(os.path.join(os.path.dirname(os.path.abspath(a.db)), 'recordings'))
     httpd = ThreadingHTTPServer((a.host, a.port), Handler)
     print(f'Yeet Spider Arcade on http://{a.host}:{a.port}/  (players in {a.db}; forgot-password links '
           + ('by email' if Handler.mail.smtp else 'in this log') + ')', flush=True)

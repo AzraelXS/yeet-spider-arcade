@@ -1,11 +1,16 @@
 // climb · match: the fly hunt's rules, without a screen. The kitchen (sdf.js, kitchen.js), the fan, the flies, and
 // the spiders played on this page, each a Climber with a ClimbDriver (driver.js) and whoever drives it. game.js draws
 // it and plays the page's own spider; a robot's page or a trainer can run it with no page at all.
-//   const M = YS.ClimbMatch({ rnd });   M.add(driver)   M.step(dt)   M.sdf, M.fan, M.flies, M.drivers, M.t
+//   const M = YS.ClimbMatch({ rnd, pace });   pace: how fast the flies go (1, or less for practice)
+//     M.add(driver)   M.step(dt)   M.sdf, M.fan, M.flies, M.drivers, M.t
 // The first driver added is the page's own spider ("me" playing together, through M.crew: together.js).
 (function (YS) {
   const { add, sub, dot, len } = YS.math;
   const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
+
+  // a seeded random number generator (mulberry32): seed -> function giving 0..1. A match given one plays the same
+  // way every time from the same seed and controls (env.js, recorder.js)
+  YS.seeded = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 
   YS.ClimbMatch = function (opt = {}) {
     const rnd = opt.rnd || Math.random;
@@ -13,13 +18,16 @@
     // the ceiling fan, its lamp and their wall switch (fan.js). The lamp draws flies while it is on; the air under the
     // fan blows down on a falling spider
     const fan = YS.Fan(sdf, KIT);
-    for (const l of KIT.lures) if (l.lamp) l.on = () => fan.light;
-    const flies = YS.Flies(sdf, rnd, KIT.lures, { busy: fan.busy, knock: fan.knock });
+    // (this match's own copy of the lures: the lamp's follows this match's light)
+    const lures = KIT.lures.map(l => l.lamp ? { ...l, on: () => fan.light } : l);
+    const flies = YS.Flies(sdf, rnd, lures, { busy: fan.busy, knock: fan.knock, pace: opt.pace });
     const M = { sdf, fan, flies, drivers: [], t: 0, crew: null, rnd };
     // each spider starts in its own spot along the counter
     M.startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
     // a new spider on the kitchen counter: its Climber, ready for a driver
-    M.climber = (at = KIT.start) => { const c = YS.Climber(sdf); c.wind = fan.wind; c.place(at); return c; };
+    M.climber = (at = KIT.start) => { const c = YS.Climber(sdf); c.wind = fan.wind; c.rnd = rnd; c.place(at); return c; };
+    // back to the start: the spider at its spot (slot), its strands gone, and (alone) the flies all somewhere new
+    M.reset = (d, slot = 0, alone = true) => { d.sp.place(M.startAt(slot)); d.sp.clearWebs(); if (alone) for (const fl of flies.list) flies.spawn(fl, d.sp.p); d.resetAim(); };
     // key: what the spider is called on this page (the page's own is 'me', its robots 'bot-1'...): the owner of its
     // shapes in sdf.bodies, and its name to the flies when it has no other
     let made = 0;

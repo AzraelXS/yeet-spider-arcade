@@ -38,13 +38,67 @@
     return { d: l, n: [0, 1, 2].map(a => Math.max(0, q[a]) * sg[a] / l) };
   }
 
+  // ---- a grid over the kitchen, so a point only looks at the solids near it ----
+  // For a cell: U, a distance some solid is certainly within from anywhere in the cell (its distance from the cell's
+  // middle, plus half the cell's diagonal: a distance changes no faster than the point moves). A solid whose box is
+  // further than U from the whole cell can never be the nearest (or tie) there, so the cell's list leaves it out and
+  // keeps the rest in their order. Cells are worked out when first asked for, and kept for every match on the page
+  const CELL = 4, grids = new WeakMap();
+  function boxOf(s) {
+    if (s.type === 'box') return [s.min, s.max];
+    if (s.type === 'sph') return [sub(s.c, [s.r, s.r, s.r]), add(s.c, [s.r, s.r, s.r])];
+    if (s.type === 'cyl') return [[s.c[0] - s.r, s.c[1], s.c[2] - s.r], [s.c[0] + s.r, s.c[1] + s.h, s.c[2] + s.r]];
+    if (s.type === 'cap') return [[0, 1, 2].map(a => Math.min(s.a[a], s.b[a]) - s.r), [0, 1, 2].map(a => Math.max(s.a[a], s.b[a]) + s.r)];
+    if (s.type === 'rbox') { const r = Math.hypot(s.h[0], s.h[2]); return [[s.c[0] - r, s.c[1] - s.h[1], s.c[2] - r], [s.c[0] + r, s.c[1] + s.h[1], s.c[2] + r]]; }
+    return null;
+  }
+  function gridFor(solids) {
+    if (grids.has(solids)) return grids.get(solids);
+    const boxes = solids.map(boxOf), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const b of boxes) if (b) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], b[0][a]); hi[a] = Math.max(hi[a], b[1][a]); }
+    const ok = boxes.every(Boolean) && solids.length > 8, n = [0, 1, 2].map(a => Math.max(1, Math.ceil((hi[a] - lo[a]) / CELL))), cells = new Map();
+    const half = Math.sqrt(3) * CELL / 2;
+    const G = {
+      cell(p) {
+        if (!ok) return null;
+        const i = Math.floor((p[0] - lo[0]) / CELL), j = Math.floor((p[1] - lo[1]) / CELL), k = Math.floor((p[2] - lo[2]) / CELL);
+        if (i < 0 || j < 0 || k < 0 || i >= n[0] || j >= n[1] || k >= n[2]) return null;
+        const key = (i * n[1] + j) * n[2] + k;
+        let c = cells.get(key);
+        if (!c) {
+          const a = [lo[0] + i * CELL, lo[1] + j * CELL, lo[2] + k * CELL], b = add(a, [CELL, CELL, CELL]), mid = add(a, [CELL / 2, CELL / 2, CELL / 2]);
+          let U = Infinity;
+          for (const s of solids) U = Math.min(U, eval1(s, mid).d);
+          U += half + 0.01;
+          const gap = bx => { let o = 0; for (let x = 0; x < 3; x++) { const g = Math.max(bx[0][x] - b[x], a[x] - bx[1][x], 0); o += g * g; } return Math.sqrt(o); };
+          c = solids.filter((s, x) => { const g = gap(boxes[x]); return g === 0 || g <= U; });
+          cells.set(key, c);
+        }
+        return c;
+      },
+    };
+    grids.set(solids, G);
+    return G;
+  }
+
   // K: inside-corner rounding; must leave room for the spider's nose
   // KS: the same for web strands. Keep it small (about the riding height): strands are thin and often cross or run side
   // by side, and blending them as widely as walls lets their pulls cancel out, so the body finds no surface and falls
-  YS.Sdf = function (solids, K = 2, KS = K) {
-    const S = { solids, strands: [], bodies: [] };
+  // solids: the kitchen (copied: what is added later, like the fan's blades, is this field's own, not the kitchen's)
+  YS.Sdf = function (kitchen, K = 2, KS = K) {
+    const solids = kitchen.slice(), S = { solids, strands: [], bodies: [] };
     const nearest = (list, p, best) => { for (const s of list) { const e = eval1(s, p); if (!best || e.d < best.d) best = e; } return best; };
-    S.solid = p => nearest(solids, p, null);
+    // the nearest solid to p, looking only at the kitchen's solids that could be it (grid below), then at the ones
+    // added since (they move). Always the same answer as looking at all of them, in the same order
+    const G = gridFor(kitchen), fixed = kitchen.length;
+    S.solid = p => {
+      const c = G.cell(p);
+      if (!c) return nearest(solids, p, null);
+      let best = null;
+      for (const s of c) { const e = eval1(s, p); if (!best || e.d < best.d) best = e; }
+      for (let i = fixed; i < solids.length; i++) { const e = eval1(solids[i], p); if (!best || e.d < best.d) best = e; }
+      return best;
+    };
     S.exact = p => nearest(S.bodies, p, nearest(S.strands, p, S.solid(p)));
     // the body (another spider) that is the nearest surface to p, if one is within reach
     S.bodyAt = (p, reach) => {

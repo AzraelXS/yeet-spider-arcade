@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot gym</title>
+<style>
+/* the robot gym: a grown-up's page for training the fly hunt's robot brains. Not in the Play menu. */
+/*BASE_CSS*/
+html,body{overflow:auto;height:auto}
+main{max-width:860px;margin:0 auto;padding:22px 18px 60px}
+p.lead{color:var(--dim);margin:0 0 18px}
+fieldset{border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 14px;margin:0 0 16px;display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end}
+legend{color:var(--dim);font-size:13px;padding:0 6px}
+label{display:grid;gap:4px;font-size:13px;color:var(--dim)}
+select,input{font:inherit;font-size:15px;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:8px;min-height:40px;padding:0 8px}
+input[type=number]{width:90px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 16px}
+.stat{background:var(--panel);border-radius:10px;padding:8px 12px}
+.stat span{display:block;font-size:12px;color:var(--dim)}
+.stat strong{font-size:20px;font-variant-numeric:tabular-nums}
+#checked{font-variant-numeric:tabular-nums;color:var(--dim);margin:8px 0 0;white-space:pre-wrap}
+.ok{color:var(--glow)}.bad{color:#ff6b6b}
+</style>
+</head>
+<body>
+<main>
+  <h1>Robot <b>gym</b></h1>
+  <p class="lead">Fly hunt robots practise here: no screen, just their spider senses, as fast as this computer goes. Everything runs in this browser; nothing leaves the machine.</p>
+  <fieldset>
+    <legend>Practice</legend>
+    <label>Level <select id="level"></select></label>
+    <label>Who plays <select id="policy"><option value="scripted">Scripted robot</option><option value="random">Random buttons</option></select></label>
+    <label>Workers <input id="workers" type="number" min="1" max="32"></label>
+    <label>Spiders each <input id="envs" type="number" min="1" max="64" value="8"></label>
+    <button id="go" class="primary">Start</button>
+  </fieldset>
+  <div class="stats" id="stats"></div>
+  <fieldset>
+    <legend>Same seed, same hunt?</legend>
+    <label>Seed <input id="seed" type="number" value="7"></label>
+    <label>Decisions <input id="steps" type="number" value="1500"></label>
+    <button id="check">Run it twice</button>
+    <div id="checked" role="status"></div>
+  </fieldset>
+</main>
+<script type="text/plain" id="worker">
+/*WORKER*/
+</script>
+<script>
+/*SCRIPTS*/
+</script>
+</body>
+</html>

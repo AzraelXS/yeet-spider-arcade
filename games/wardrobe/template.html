@@ -80,6 +80,10 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #players label small{font-weight:500;opacity:.8}
 #pacct{display:grid;gap:8px}
 #pme{display:flex;gap:6px}#pme button{flex:1}
+#prec{display:grid;gap:6px;border-top:1px solid rgba(255,255,255,.1);padding-top:10px}
+#players label.check{display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;color:var(--ink);cursor:pointer}
+#players label.check input{width:24px;min-height:24px;margin:0;accent-color:var(--acc)}
+#prec .hint{margin:0}
 /* the dock folds down to just its tabs so the spider can be seen; the handle sits on its top edge */
 .handle{position:absolute;left:50%;top:0;transform:translate(-50%,-100%);min-height:30px;padding:0 16px;font-size:13px;border-radius:10px 10px 0 0;border-bottom:0;background:var(--panel);backdrop-filter:blur(6px);color:var(--dim)}
 .handle:hover:not(:disabled){background:var(--panel);color:var(--ink)}
@@ -157,6 +161,11 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     <div id="ptro"></div>
     <div id="pmail"></div>
     <div id="pme"><button id="pchange">Change my password</button><button id="pemailbtn">Grown-up’s email</button></div>
+    <div id="prec" hidden>
+      <label class="check"><input type="checkbox" id="precon"><span>Teach the robot spiders <small>(a grown-up’s switch)</small></span></label>
+      <p class="hint" id="precnote"></p>
+      <button id="precdel" hidden>Delete the recordings</button>
+    </div>
     <button id="pout">Log out</button>
   </div>
   <form id="ppwform" hidden>

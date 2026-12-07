@@ -22,8 +22,9 @@
   // or a lamp: they land on what is in the land box, and buzz about in the air box. One with on() only draws them while
   // it says so; weight (1 if not given) is how strongly, next to the others
   // near: {busy(p): no landing here (a fan that is turning), knock(p): a velocity, when something moving hits a fly at p}
+  // near.pace: how fast they fly (1; less to practise on). A fly with .calm never notices a spider (practice again)
   YS.Flies = function (sdf, rnd = Math.random, lures = [], near = {}) {
-    const list = [];
+    const list = [], pace = near.pace || 1, CRUISE = F.CRUISE * pace, FLEE = F.FLEE * pace;
     const inBox = b => b.min.map((lo, a) => lo + rnd() * (b.max[a] - lo));
     const lure = k => { // one of the lures that are on, by weight
       const on = lures.filter(l => !l.on || l.on()); if (!on.length || rnd() >= F[k]) return null;
@@ -56,7 +57,7 @@
     const along = (s, p) => { const ab = sub(s.b, s.a); return clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); };
     const strandAt = p => { for (const s of sdf.strands) if (len(sub(p, lerp(s.a, s.b, along(s, p)))) < 0.3 * L) return s; return null; };
     const stick = (fl, s) => { fl.state = 'stuck'; fl.strand = s; fl.st = along(s, fl.p); fl.spot = null; }; // st: how far along it
-    const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? F.FLEE : 3 * V); fl.goal = wander(); fl.alarm = -1; };
+    const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? FLEE : 3 * V * pace); fl.goal = wander(); fl.alarm = -1; };
 
     const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 0.6 * YS.CLIMB.SPEED ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 * V ? F.SPOOK_SNEAK : F.SPOOK_WALK;
     const eatenBy = (fl, spiders) => { const s = spiders.find(s => s.id === fl.by); if (s) fl.p = s.mouth; };
@@ -77,14 +78,14 @@
         let spider = me, worst = -Infinity;
         for (const s of spiders) { const w = reachOf(s) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
-        if (worst > 0 && fl.alarm < 0) fl.alarm = F.REACT;
-        if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), F.FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
+        if (worst > 0 && fl.alarm < 0 && !fl.calm) fl.alarm = F.REACT;
+        if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
         if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0 || busy(fl.p)) takeOff(fl); continue; }
         // flying: head for the goal with a wobble, keep off surfaces unless landing
         fl.flee = Math.max(0, (fl.flee || 0) - dt);
         const goal = fl.spot ? fl.spot.p : fl.goal, toG = sub(goal, fl.p), dg = len(toG);
         const wob = [Math.sin(t * 3.1 + fl.seed), Math.sin(t * 4.3 + fl.seed * 2) * 0.7, Math.cos(t * 2.7 + fl.seed)];
-        const speed = fl.flee > 0 ? F.FLEE : fl.spot ? Math.min(F.CRUISE, V + dg * 2) : F.CRUISE;
+        const speed = fl.flee > 0 ? FLEE : fl.spot ? Math.min(CRUISE, V + dg * 2) : CRUISE;
         fl.v = lerp(fl.v, add(mul(toG, speed / (dg || 1)), mul(wob, 1.6 * V * (fl.spot ? clamp(dg / 14, 0, 1) : 1))), damp(fl.flee > 0 ? 1.5 : 3, dt));
         const e = sdf.solid(fl.p);
         if (!(fl.spot && dg < 20) && e.d < 8) fl.v = add(fl.v, mul(e.n, (8 - e.d) * 30 * dt));
@@ -95,7 +96,7 @@
         const web = strandAt(fl.p);
         if (web) { stick(fl, web); continue; }
         if (fl.spot && dg < 0.25 * L) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = F.PERCH[0] + rnd() * F.PERCH[1]; fl.spot = null; continue; }
-        if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / F.CRUISE; } if (!fl.spot) fl.goal = wander(); }
+        if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / CRUISE; } if (!fl.spot) fl.goal = wander(); }
         if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; fl.goal = wander(); } // couldn't get there: try elsewhere
         if (len(fl.v) > 0.5 * V) fl.fwd = norm(fl.v);
         fl.up = norm(lerp(fl.up, [0, 1, 0], damp(4, dt)));

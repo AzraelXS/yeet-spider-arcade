@@ -116,6 +116,10 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #players label small{font-weight:500;opacity:.8}
 #pacct{display:grid;gap:8px}
 #pme{display:flex;gap:6px}#pme button{flex:1}
+#prec{display:grid;gap:6px;border-top:1px solid rgba(255,255,255,.1);padding-top:10px}
+#players label.check{display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;color:var(--ink);cursor:pointer}
+#players label.check input{width:24px;min-height:24px;margin:0;accent-color:var(--acc)}
+#prec .hint{margin:0}
 /* the dock folds down to just its tabs so the spider can be seen; the handle sits on its top edge */
 .handle{position:absolute;left:50%;top:0;transform:translate(-50%,-100%);min-height:30px;padding:0 16px;font-size:13px;border-radius:10px 10px 0 0;border-bottom:0;background:var(--panel);backdrop-filter:blur(6px);color:var(--dim)}
 .handle:hover:not(:disabled){background:var(--panel);color:var(--ink)}
@@ -193,6 +197,11 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     <div id="ptro"></div>
     <div id="pmail"></div>
     <div id="pme"><button id="pchange">Change my password</button><button id="pemailbtn">Grown-up’s email</button></div>
+    <div id="prec" hidden>
+      <label class="check"><input type="checkbox" id="precon"><span>Teach the robot spiders <small>(a grown-up’s switch)</small></span></label>
+      <p class="hint" id="precnote"></p>
+      <button id="precdel" hidden>Delete the recordings</button>
+    </div>
     <button id="pout">Log out</button>
   </div>
   <form id="ppwform" hidden>
@@ -2116,6 +2125,29 @@ if (ST.server) {
       note('New password saved! Other devices will need it to log in again.');
     }, e => note(e.message));
   };
+  // recording fly hunts to teach the robot spiders (games/climb/recorder.js): off unless a grown-up switches it on,
+  // and only where the arcade allows it (server.py --recordings)
+  const recOK = !!(globalThis.YS_SERVER && YS_SERVER.recordings);
+  async function recShow() {
+    if (!me || !recOK) return;
+    const on = ST.get('ys-climb-record') === 'on';
+    $('prec').hidden = false; $('precon').checked = on;
+    const why = 'Records only what your spider senses and which controls you use in the Fly hunt, kept on this arcade computer, so robot spiders can learn to hunt like you.';
+    $('precnote').textContent = why;
+    try {
+      const j = await fetch('/api/recordings').then(r => r.ok ? r.json() : Promise.reject());
+      const full = j.bytes >= 0.98 * j.cap;
+      $('precnote').textContent = `${why} ${j.takes ? `So far: ${j.takes} hunt${j.takes === 1 ? '' : 's'}, ${j.minutes} minute${j.minutes === 1 ? '' : 's'}.` : on ? 'Nothing recorded yet: go and hunt!' : ''}${full ? ' Full: delete some to record more.' : ''}`;
+      $('precdel').hidden = !j.takes;
+    } catch (e) { /* the note without the numbers */ }
+  }
+  $('precon').onchange = () => { ST.set('ys-climb-record', $('precon').checked ? 'on' : 'off'); ST.flush(); note($('precon').checked ? 'Recording on: it starts with the next Fly hunt.' : 'Recording off.'); };
+  $('precdel').onclick = () => {
+    if (!confirm(`Delete all of ${me.name}’s Fly hunt recordings? They can’t be brought back.`)) return;
+    post('/api/recordings/forget', {}).then(() => { note('Recordings deleted.'); recShow(); }, e => note(e.message));
+  };
+  $('who').addEventListener('click', recShow);
+
   if (resetToken) { open(); show('reset'); }
   else if (!me) open();
 }

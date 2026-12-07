@@ -32,11 +32,12 @@ engine/              shared code, stitched into every game in the order listed i
 games/<src>/         one folder per page
   template.html      the page's markup and its own CSS, with two slots: /*BASE_CSS*/ and /*SCRIPTS*/
   *.js               the game's own scripts (listed in build.json)
-build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js)
+build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js,
+                     "../other/x.js" = another game's), and optional "worker" scripts (text for Web Workers)
 build.py             the build
 server.py            the arcade server: serves play/, player accounts (name + password) and their saved data in data/arcade.db
 deploy/              systemd user service for server.py (deploy/install.sh)
-play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, climb.html, starter.html.
+play/                BUILT OUTPUT: index.html (start here), feeder.html, golf.html, lab.html, crossing.html, school.html, climb.html, starter.html, trainer.html (the robot gym).
                      Committed so the arcade is playable straight from disk. Never edit these.
 ```
 
@@ -139,9 +140,12 @@ runs the page in front, so two tabs of the same window don't both play.
 `games/climb/` keeps the rules apart from the screen, so a robot (or, later, a trainer with no page at all) plays
 exactly the game a person does:
 
-- **match.js** `YS.ClimbMatch({rnd})`: the kitchen, fan, flies and rules (catching, riding and being flung off the
+- **match.js** `YS.ClimbMatch({rnd, pace})`: the kitchen, fan, flies and rules (catching, riding and being flung off the
   fan, the fan cutting lines, the wall switch, spiders riding spiders). No DOM, no drawing: `M.add(driver)`,
-  `M.step(dt)`. The first driver is the page's own spider (`me`); `M.crew` is together.js when playing together.
+  `M.step(dt)`, `M.reset(driver, slot, alone)`. The first driver is the page's own spider (`me`); `M.crew` is
+  together.js when playing together. `YS.seeded(seed)` is a seeded random generator: a match given one (`rnd`) plays
+  the same from the same controls, every time. Each match has its own copy of the kitchen's solids (`sdf.js`), and
+  `sdf.solid(p)` looks only at the ones near p (a grid made as it goes, giving exactly the answer a full look would).
 - **driver.js** `YS.ClimbDriver(climber, match)`: one spider's controls, the only way anything plays it. Verbs:
   `look(dx, dy)` (turn the aim: "ahead", and where a leap goes), `aimDown()` / `aimUp()` (hold to power a leap,
   let go to leap), `glue()`, `cutLine()`, `flip('light' | 'fan')`, `ups.down/up/move/play` (uppies); and axes
@@ -154,6 +158,7 @@ exactly the game a person does:
   side eyes (motion only: exact bearing, rough distance, never what), the little top eyes (light, left and right),
   the leg hairs (the nearest fly's buzz) and its own body. Line of sight for everything. `s.vec` is a
   `Float32Array(YS.SENSES.size)` laid out by `YS.SENSES.layout` (named and grouped, for a brain and its view).
+  'hungry' is `1 - driver.energy` when the spider has an energy meter (env.js), else how long since it last ate.
 - **bots.js** `YS.BotPilot(driver, match, {level})`: the scripted hunter (snap round to movement, look, stalk,
   hold still and fix it, leap, snip the line), seeing only through its senses and acting only through the verbs.
   `YS.ClimbBot(match)` makes a whole robot friend (spider, driver, pilot, a random outfit and a name). In the game:
@@ -163,6 +168,24 @@ exactly the game a person does:
   server makes it a peer named `🤖 <name>` (so a robot always shows as one, and nobody can pass for one) and the
   page speaks for it (`as: id` on its moves and catches). Robots never host, count toward the 8 in a room
   (2 a page at most), and go home with their page.
+
+- **env.js** `YS.ClimbEnv()`: the training ground (a "gym" environment). `env.reset(seed, level)` gives what the
+  brain sees (the senses), `env.step(action)` holds an action for a tenth of a second (6 frames) and gives
+  `{obs, reward, done, info}`. Actions are a person's controls (`move`, `look`, `sneak`, `leap` held, presses
+  `glue`, `snip`, `light`, `fan`). An energy meter (robots only) drains and refills with catches; rewards and the
+  practice levels (one still fly ... the whole kitchen) are in `YS.ENV`. `YS.ClimbEnv.scripted(env)` lets the
+  scripted robot play it, for baselines.
+- **recorder.js** `YS.ClimbRecorder` / `YS.ClimbReplay`: recording a person's hunt to teach the robots. Opt-in: a
+  grown-up ticks "Teach the robot spiders" on the player's account box (the `ys-climb-record` setting), and only
+  where server.py allows it (on at home, off with `--public` unless `--recordings on`). The page's match is then
+  seeded, and every frame's length, walk axes and each verb used are sent in parts to `POST /api/recordings`
+  (`data/recordings/<player id>/<take>.jsonl`, at most 50 MB a player), with the senses and a tenth-of-a-second
+  action ten times a second. `YS.ClimbReplay(parts).run()` plays a take back exactly. Hunting with someone else
+  ends a take (their spiders can't be replayed); robots on the page are fine.
+- **The robot gym** (`play/trainer.html`, from `games/trainer/`; not in the Play menu): runs envs in Web Workers
+  (made from the page's own `/*WORKER*/` text, see `build.py`), with a level, the scripted robot or random buttons,
+  and counts (flies a minute, falls, flings, switch flips...). "Run it twice" plays one seed in two workers and
+  compares a hash of every observation and reward.
 
 **Checking a change to the fly hunt** (`tools/`): `python3 tools/harness.py compare A.html B.html` makes
 `.harness/compare.html`, which plays one scripted session (keys, mouse, a fake game controller, seeded randomness

@@ -25,16 +25,16 @@
   const now = () => performance.now() / 1000;
 
   // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot.
-  // fan: the kitchen's fan (fan.js), or none
-  YS.ClimbTogether = function (sp, sdf, flies, joined, fan) {
+  // fan: the kitchen's fan (fan.js), or none. opt.offline: never connect and say nothing (a replay, recorder.js)
+  YS.ClimbTogether = function (sp, sdf, flies, joined, fan, opt = {}) {
     const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
-    const tags = document.getElementById('tags'), toast = (m, ms) => YS.ui.toast(m, ms);
+    const tags = opt.offline ? null : document.getElementById('tags'), toast = opt.offline ? () => {} : (m, ms) => YS.ui.toast(m, ms);
     let sendT = 0, flyT = 0, stamp = 0, on = null, onSince = 0, meF = null;
     // this page's robots: {key, name, look, ref, id (the room's, once it answers), d (its driver)}.
     // locals(key) -> {Fprev, F, id} for a spider played on this page (match.js sets it), to ride on
     const bots = [];
     let locals = () => null;
-    const net = YS.Net('climb', { look: () => YS.look.current, welcome, join, leave, host, lost, full, message });
+    const net = opt.offline ? null : YS.Net('climb', { look: () => YS.look.current, welcome, join, leave, host, lost, full, message });
     const myId = () => net && net.open ? net.id : 'me';
 
     // ---- the others ----

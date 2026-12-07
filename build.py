@@ -8,7 +8,10 @@
 Each game's games/<src>/template.html holds its page markup and its own CSS, with two slots:
   /*BASE_CSS*/  -> engine/base.css (shared look)
   /*SCRIPTS*/   -> the engine modules listed in build.json, then the game's scripts.
-A script named "@name" comes from engine/name.js (shared snippets only some games use).
+A script named "@name" comes from engine/name.js (shared snippets only some games use); "../other/x.js" borrows
+another game's script.
+A game may also list "worker" scripts: they fill a /*WORKER*/ slot (inside <script type="text/plain">) as text the
+page can start Web Workers from, so the page stays one self-contained file. "@name" and "../" work there too.
 """
 import json, os, sys
 
@@ -26,12 +29,19 @@ def piece(text):
 
 
 def build(out, spec, engine, base_css):
-    scripts = [read('games', spec['src'], s) if not s.startswith('@') else read('engine', s[1:] + '.js') for s in spec['scripts']]
+    get = lambda s: read('games', spec['src'], s) if not s.startswith('@') else read('engine', s[1:] + '.js')
+    scripts = [get(s) for s in spec['scripts']]
     html = read('games', spec['src'], 'template.html')
-    for slot in ('/*BASE_CSS*/', '/*SCRIPTS*/'):
+    slots = ('/*BASE_CSS*/', '/*SCRIPTS*/') + (('/*WORKER*/',) if 'worker' in spec else ())
+    for slot in slots:
         if html.count(slot) != 1:
             sys.exit(f'{out}: template must contain {slot} exactly once')
     html = html.replace('/*BASE_CSS*/\n', piece(base_css))
+    if 'worker' in spec:
+        text = '\n'.join(piece(get(s)) for s in spec['worker'])
+        if '</script' in text.lower():
+            sys.exit(f'{out}: a worker script contains "</script", which would end the page\'s text block')
+        html = html.replace('/*WORKER*/', text)
     html = html.replace('/*SCRIPTS*/', '\n'.join(piece(s) for s in engine + scripts))
     banner = f'<!-- Built by build.py from engine/ + games/{spec["src"]}/ - edit those, then run: python3 build.py -->\n'
     return html.replace('<head>\n', '<head>\n' + banner, 1)

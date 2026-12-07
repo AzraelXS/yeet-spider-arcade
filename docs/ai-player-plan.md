@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phase 1 built** (approved 2026-12-06 with the recommendations in section 4). Phases 2–6 not started.
+Status: **phases 1 and 2 built** (approved 2026-12-06 with the recommendations in section 4; phase 2 started 2026-12-07). Phases 3–6 not started.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -9,6 +9,34 @@ Status: **phase 1 built** (approved 2026-12-06 with the recommendations in secti
 - Cost: with no robots, nothing changes. Each robot looks 10 times a second: its senses take 0.75 ms on average (2.4 ms at most). The sight test now checks only the solids whose bounding balls come near the line, and it agrees with the full test on 2640 random lines out of 2640. With two robots, a whole game step averages 2.1 ms (p95 3.6 ms), against 1.1 ms alone.
 - **Baseline (scripted robot, normal level, 12 seeds × 3 min, headless at 10–20× real time): 0.14 catches a minute (5 catches), 5 hits from 7 leaps.** Its leaps are accurate. Most of its time goes on wandering and following buzzes: finding a fly that sits still long enough to stalk is the hard part, and that is where a learned brain can beat it. A random pilot catches 0.
 - Not done from the plan: an energy meter (it belongs with phase 2's rewards), and a two-browser host handover test with a robot in the room (the server rules were tested directly instead).
+
+### Phase 2 as built
+- **The env** (`games/climb/env.js`): `YS.ClimbEnv().reset(seed, level) → obs`, `step(action) → {obs, reward, done, info}`. One decision = 6 frames of 1/60 s. Actions are the person's controls (`move`, `look`, `sneak`, `leap` held, and presses of `glue`, `snip`, `light`, `fan`; the switches can be flipped at most once every 5 s). Observations are the 117 senses. Energy (robots only) drains over 90 s, and a fly gives back half of it; the hunt ends at 0, or after 5 minutes. Rewards: +1 a fly, +3 a golden one, −0.5 for a fall of more than 30 cm with no safety line, −0.001 a decision. `info` counts leaps, falls, flings off the fan and switch flips for the hack watch.
+- **Practice levels** (`YS.ENV.LEVELS`): 0 one still fly near the spider that never notices it · 1 three flies sitting nearby · 2 slow flies · 3 flies (lamp off) · 4 flies and the lamp · 5 the whole kitchen (lamp and fan at random).
+- **Determinism**: `YS.seeded` goes through the match. The web strands' ids now come from it as well, which was the last unseeded randomness in the simulation. The same seed and actions give the same run: "Run it twice" in the gym hashes every observation and reward from two separate workers, and they come out identical. A worker also matches the page.
+- **Faster `sdf.solid`**: a lazily built 4 cm grid over the kitchen. Each cell keeps only the solids that could be nearest anywhere in it, in their original order, so it gives exactly the old answer: 300,000 random points, 0 differences, and human play is still bit-identical (seeds 3, 7, 11). One spider went from 22× to 49× real time. `sdf.smooth` (the blended surface the spider walks on) still looks at every solid, because blending depends on order.
+- **The robot gym** (`play/trainer.html`, not in the Play menu): Web Workers made from the page's own text (build.py's new `"worker"` scripts and `/*WORKER*/` slot). **7 workers run 194× real time** (about 1,900 decisions a second), so one sim-hour takes about 20 s. It has live counts and `YS.gym.bench({level, policy, hunts})`, a fixed-seed evaluation of whole hunts.
+- **Recording** (`games/climb/recorder.js`, opt-in): "Teach the robot spiders (a grown-up's switch)" on the account box. When it's on, the Fly hunt's match is seeded. Every frame's length (in steps of 10 µs), the walk axes and each verb used go to `POST /api/recordings` every 8 s and when the page goes away: `data/recordings/<player id>/<take>.jsonl`, at most 50 MB a player. Ten times a second it also sends the senses (as int8) and that tenth of a second's action, so recordings stay useful after the game changes. The server accepts only numbers, short control words and base64, so no free text gets in. A player can see how much there is and delete it all; `/api/recordings/takes` and `/take?id=` give back only their own. It's on at home and off with `--public` unless `--recordings on`. A take is one visit hunting alone: robots on the page are fine, and someone joining ends it.
+- **Replay** (`YS.ClimbReplay(parts).run()`): a 19 s take recorded in the live game (keys, a fake game controller, two robots, a reset, the light and fan) replays exactly, from a fresh page fetching it from the server: the spider, both robots, every fly, the clock, and all 191 sense snapshots.
+- **Bugs found and fixed**:
+  - Since phase 1's split, every match added the fan's 13 moving parts to the kitchen's one shared list, so the live game drew a still copy of the fan blades and switch levers. Each match now has its own copy.
+  - Each match also rewired the shared lamp lure to its own fan.
+- **Changed from the plan**: the live game keeps its variable frame time, so human play stays bit-identical. Exact replay comes from recording each frame's length instead.
+
+**Baseline** (`YS.gym.bench`, 28 seeded whole hunts a row, energy on):
+
+| level | who plays | flies a minute | minutes a hunt | ran out of energy | reward a hunt | leaps | long falls |
+|---|---|---|---|---|---|---|---|
+| 0 one still fly | scripted | 8.65 | 3.95 | 46% | 31.8 | 549 | 0 |
+| 1 flies sitting about | scripted | 4.12 | 2.65 | 96% | 9.3 | 318 | 0 |
+| 2 slow flies | scripted | 0.05 | 1.56 | 100% | −0.86 | 3 | 0 |
+| 3 flies | scripted | 0.02 | 1.53 | 100% | −0.88 | 2 | 0 |
+| 4 flies and the lamp | scripted | 0.15 | 1.62 | 100% | −0.58 | 11 | 0 |
+| 5 the whole kitchen | scripted | 0.11 | 1.56 | 100% | −0.76 | 6 | 0 |
+| 0 one still fly | random buttons | 0.02 | 1.51 | 100% | −1.32 | 1387 | 25 |
+| 5 the whole kitchen | random buttons | 0 | 1.50 | 100% | −1.35 | 1378 | 25 |
+
+On the easy levels, when the scripted robot starves it is usually stuck: on seed 8 it circles the end of the counter 18 cm from a fly it can hear but not see. With moving flies it hardly ever gets close enough, and its leaps are the good part. A learned brain has plenty of room to beat it, and the easy levels give it something to learn from first. Gold, flings and switch flips were 0 or near 0 for both pilots.
 
 ## 1. How the Fly hunt works today
 

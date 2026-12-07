@@ -85,8 +85,45 @@
         "senses.js",
         "driver.js",
         "bots.js",
+        "recorder.js",
         "pilot.js",
         "game.js"
+      ]
+    },
+    "trainer.html": {
+      "src": "trainer",
+      "scripts": [
+        "../climb/sdf.js",
+        "../climb/kitchen.js",
+        "../climb/climber.js",
+        "../climb/flies.js",
+        "../climb/fan.js",
+        "../climb/match.js",
+        "../climb/senses.js",
+        "../climb/driver.js",
+        "../climb/bots.js",
+        "../climb/env.js",
+        "@net",
+        "../climb/together.js",
+        "../climb/recorder.js",
+        "game.js"
+      ],
+      "worker": [
+        "@math",
+        "@world",
+        "@spider",
+        "@spiderView",
+        "../climb/sdf.js",
+        "../climb/kitchen.js",
+        "../climb/climber.js",
+        "../climb/flies.js",
+        "../climb/fan.js",
+        "../climb/match.js",
+        "../climb/senses.js",
+        "../climb/driver.js",
+        "../climb/bots.js",
+        "../climb/env.js",
+        "worker.js"
       ]
     }
   }

@@ -2,9 +2,11 @@
 {
 const { add, sub, mul, dot, cross, len, norm, lerp, clamp, damp, seg, ball, boxM, model } = YS.math, P = YS.palette;
 const { rot, turn, flat } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
-// the rules and everything in the kitchen (match.js); this page's own spider is its first driver (driver.js)
-const match = YS.ClimbMatch(), { sdf, fan, flies } = match, startAt = match.startAt;
-const sp = match.climber(KIT.start), me = match.add(YS.ClimbDriver(sp, match));
+// the rules and everything in the kitchen (match.js); this page's own spider is its first driver (driver.js).
+// Recording this hunt to teach the robots (recorder.js, opt-in): the match is seeded, so the recording replays exactly
+const recording = YS.ClimbRecorder.wanted(), seed = recording ? Math.floor(Math.random() * 2 ** 32) : 0;
+const match = YS.ClimbMatch(recording ? { rnd: YS.seeded(seed) } : {}), { sdf, fan, flies } = match, startAt = match.startAt;
+const sp = match.climber(KIT.start), me = match.add(YS.ClimbDriver(sp, match, { rnd: match.rnd }));
 // the kitchen as drawn once at the start: everything but the lamp (it lights up) and what fan.js adds (it moves)
 const still = KIT.solids.filter(s => !(s.o && s.o.lamp));
 // playing together, when served by the home server (together.js). Each spider starts in its own spot along the
@@ -43,9 +45,15 @@ function moveCamera(dt) {
 }
 
 // ---- a person playing (pilot.js): keys, mouse, touch, buttons and a game controller ----
+// the recorder (when on) goes first: it notes each of the driver's verbs as the pilot uses them
+const rec = recording ? YS.ClimbRecorder(match, me, { seed, send: YS.ClimbRecorder.sender() }) : null;
+if (rec) {
+  addEventListener('pagehide', () => { if (rec.on) rec.flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && rec.on) rec.flush(); });
+}
 const hideHint = () => $('hint').classList.add('gone');
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
-const reset = () => { sp.place(startAt(crew.slot())); sp.clearWebs(); if (crew.alone()) for (const fl of flies.list) flies.spawn(fl, sp.p); me.resetAim(); view.t = sp.p.slice(); };
+const reset = () => { if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice(); };
 const pilot = me.pilot = YS.HumanPilot(me, {
   canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
@@ -69,11 +77,12 @@ const flip = me.flip;
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
 function robot() {
+  if (rec) rec.event('B', botLevel);
   if (robots.length >= 2) {
     for (const b of robots.splice(0)) { b.d.sp.clearWebs(); match.remove(b.d); crew.removeBot(b); b.tag.remove(); }
     YS.ui.toast('The robots went home', 1200); return;
   }
-  const d = YS.ClimbBot(match, { level: botLevel });
+  const d = YS.ClimbBot(match, { level: botLevel, rnd: match.rnd });
   const tag = document.createElement('div'); tag.className = 'tag robot'; tag.hidden = true;
   const nm = document.createElement('b'); nm.textContent = '\u{1F916} ' + d.name; const n = document.createElement('span'); tag.append(nm, n);
   $('tags').append(tag);
@@ -227,7 +236,9 @@ function toggleSound() { sfx.toggle(); $('snd').setAttribute('aria-pressed', Str
 $('snd').setAttribute('aria-pressed', String(sfx.on));
 
 YS.loop(dt => {
-  match.step(dt); // everyone moves, the fan turns, the flies fly (match.js)
+  if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
+  match.step(rec ? rec.begin(dt) : dt); // everyone moves, the fan turns, the flies fly (match.js)
+  if (rec) rec.end();
   moveCamera(dt);
   const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: me.charge >= 0 || me.sneaking ? 0.4 : 0, fang: me.eatT > 0 ? 0.5 + 0.5 * Math.sin(me.eatT * 30) : 0 }), sp);
   g.begin(cam);
@@ -263,5 +274,5 @@ YS.loop(dt => {
   hud();
 });
 if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot };
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec };
 }

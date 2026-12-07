@@ -136,6 +136,29 @@ if (ST.server) {
       note('New password saved! Other devices will need it to log in again.');
     }, e => note(e.message));
   };
+  // recording fly hunts to teach the robot spiders (games/climb/recorder.js): off unless a grown-up switches it on,
+  // and only where the arcade allows it (server.py --recordings)
+  const recOK = !!(globalThis.YS_SERVER && YS_SERVER.recordings);
+  async function recShow() {
+    if (!me || !recOK) return;
+    const on = ST.get('ys-climb-record') === 'on';
+    $('prec').hidden = false; $('precon').checked = on;
+    const why = 'Records only what your spider senses and which controls you use in the Fly hunt, kept on this arcade computer, so robot spiders can learn to hunt like you.';
+    $('precnote').textContent = why;
+    try {
+      const j = await fetch('/api/recordings').then(r => r.ok ? r.json() : Promise.reject());
+      const full = j.bytes >= 0.98 * j.cap;
+      $('precnote').textContent = `${why} ${j.takes ? `So far: ${j.takes} hunt${j.takes === 1 ? '' : 's'}, ${j.minutes} minute${j.minutes === 1 ? '' : 's'}.` : on ? 'Nothing recorded yet: go and hunt!' : ''}${full ? ' Full: delete some to record more.' : ''}`;
+      $('precdel').hidden = !j.takes;
+    } catch (e) { /* the note without the numbers */ }
+  }
+  $('precon').onchange = () => { ST.set('ys-climb-record', $('precon').checked ? 'on' : 'off'); ST.flush(); note($('precon').checked ? 'Recording on: it starts with the next Fly hunt.' : 'Recording off.'); };
+  $('precdel').onclick = () => {
+    if (!confirm(`Delete all of ${me.name}’s Fly hunt recordings? They can’t be brought back.`)) return;
+    post('/api/recordings/forget', {}).then(() => { note('Recordings deleted.'); recShow(); }, e => note(e.message));
+  };
+  $('who').addEventListener('click', recShow);
+
   if (resetToken) { open(); show('reset'); }
   else if (!me) open();
 }
