@@ -91,6 +91,7 @@
         "pilot.js",
         "scene.js",
         "eyes.js",
+        "brainview.js",
         "game.js"
       ]
     },
@@ -155,6 +156,8 @@
         "../climb/hunter.js",
         "../climb/recorder.js",
         "../climb/scene.js",
+        "../climb/eyes.js",
+        "../climb/brainview.js",
         "game.js"
       ]
     }

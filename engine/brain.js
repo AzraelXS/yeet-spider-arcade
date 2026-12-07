@@ -4,6 +4,7 @@
 //   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
+//   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
 // forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
 (function (YS) {
   const B = {};
@@ -111,5 +112,24 @@
     return net;
   };
   B.copy = net => B.load(B.save(net));
+  // a snapshot (the brain view's time-lapse): every number squeezed into one byte, each layer's weights and biases
+  // scaled by their own largest, about a quarter of save's size. Close enough to look at, not to play with.
+  //   const c = B.squeeze(net)  ->  { v, sizes, q (int8, base64), scales: [W, b of each layer] };  B.unsqueeze(c) -> net
+  B.squeeze = net => {
+    const q = new Int8Array(B.count(net)), scales = []; let o = 0;
+    for (const l of net.layers) for (const P of [l.W, l.b]) {
+      let m = 0; for (const x of P) m = Math.max(m, Math.abs(x));
+      scales.push(+m.toPrecision(6));
+      for (const x of P) q[o++] = m ? Math.round(x / m * 127) : 0;
+    }
+    return { v: 1, sizes: net.sizes.slice(), q: b64(new Uint8Array(q.buffer)), scales };
+  };
+  B.unsqueeze = c => {
+    const net = B.create({ sizes: c.sizes }), s = atob(c.q);
+    if (s.length !== B.count(net)) throw new Error('snapshot is the wrong size');
+    let o = 0, k = 0;
+    for (const l of net.layers) for (const P of [l.W, l.b]) { const m = c.scales[k++] / 127; for (let i = 0; i < P.length; i++) { const b = s.charCodeAt(o++); P[i] = (b > 127 ? b - 256 : b) * m; } }
+    return net;
+  };
   YS.Brain = B;
 })(globalThis.YS = globalThis.YS || {});

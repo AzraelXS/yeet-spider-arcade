@@ -173,6 +173,7 @@ async function learnLessons(opt = {}) {
     brainName = null; brainReady();
     say('lessonsout', head + '\nIt learned from them. Measuring its level…');
     await grow('lessons');
+    snapshot(brain, 'lessons', lastSkill(), brain.meta.steps);
     say('lessonsout', head + `\nIt learned from them: it now measures level ${YS.Hunter.curve.points(brain.meta).pop().skill.toFixed(2)}. Try it below, keep it under a name, and pick it for the Fly hunt again.`);
     return { ...L, n: set.n, heads: r.heads };
   } catch (e) { say('lessonsout', e.message || String(e)); throw e; } finally { $('lgo').disabled = !brain; }
@@ -233,8 +234,9 @@ async function teach(opt = {}) {
     const set = joinSets(sources);
     if (set.n < 200) throw new Error('Not enough to learn from yet: record some hunts first.');
     say('teachout', `${set.n} examples (${set.test} kept back to test). Teaching…`);
+    ckpts = []; snapshot(YS.Hunter.create(opt.seed || 1, [size, size]), 'copied', 0, 0); // where it starts: random
     let r = await trainIn(set, { epochs, hidden: [size, size], seed: opt.seed || 1, lr: 1e-3, from, batch: 64 });
-    brain = r.brain; brainName = null;
+    brain = r.brain; brainName = null; snapshot(brain, 'copied', 0, 0);
     // DAgger: the brain hunts and the scripted robot says what it would have done in each place it gets to; those go
     // with the rest, and the brain carries on learning. It learns to get back on track from its own mistakes
     // Each coached hunt (on the same seeds every time) also shows how well that brain hunts: the best one is kept
@@ -252,13 +254,15 @@ async function teach(opt = {}) {
       const all = joinSets(sources);
       say('teachout', `Coached hunt ${k} of ${coached}: it caught ${perMin} flies a minute. Learning from ${all.n} examples…`);
       r = await trainIn(all, { epochs: Math.max(2, Math.round(epochs / 2)), init: brain, seed: k + 1, lr: 5e-4, from, batch: 64 });
-      brain = r.brain;
+      brain = r.brain; snapshot(brain, 'copied', 0, 0);
     }
     if (best) { r = best.r; brain = r.brain; r.best = best.k - 1; }
     r.coached = rounds;
     showHeads(r.heads);
     say('teachout', 'Measuring its level…');
+    if (best) ckpts = ckpts.slice(0, best.k + 1); // (the snapshots after the one kept are of brains it didn't keep)
     await grow('copied');
+    ckpts[ckpts.length - 1].skill = Math.round(lastSkill() * 100);
     say('teachout', $('teachout').textContent + (rounds.length ? `\nHunting on its own (all the levels) it caught ${rounds.join(', ')} flies a minute after 0${rounds.slice(1).map((_, i) => ', ' + (i + 1)).join('')} coached hunts: kept the one after ${r.best}.` : '') + `\nDone in ${((performance.now() - t0) / 1000).toFixed(0)} s: a brain of ${YS.Brain.count(YS.Brain.load(brain))} numbers. Try it below.`);
     brainReady();
     return r;
@@ -287,6 +291,18 @@ async function grow(how) {
   brainReady();
   return m;
 }
+
+// ---- snapshots of the brain as it learns (the brain view's time-lapse, on the brains page): its numbers squeezed to
+// a byte each (YS.Brain.squeeze), with how far it had got. At most CKPTS: past that, every other older one goes (the
+// first, its random start, and the newest stay). Sent with the brain when it's kept; read back when it's opened ----
+const CKPTS = 24;
+let ckpts = []; // {v, sizes, q, scales, steps, skill (x 100), how (YS.Hunter.curve.HOW index)}
+function snapshot(net, how, skill, steps) {
+  const c = YS.Brain.squeeze(net.layers ? net : YS.Brain.load(net));
+  ckpts.push({ ...c, steps: Math.round(steps || 0), skill: Math.max(0, Math.round((skill || 0) * 100)), how: Math.max(0, YS.Hunter.curve.HOW.indexOf(how)) });
+  if (ckpts.length > CKPTS) ckpts = ckpts.filter((_, i) => i === 0 || i === ckpts.length - 1 || i % 2 === 1);
+}
+const lastSkill = () => { const p = YS.Hunter.curve.points(brain.meta || {}); return p.length ? p[p.length - 1].skill : 0; };
 
 // ---- what the player likes: their picks on the brains page (two clips of a brain hunting; which was better). A
 // small model learns to score a spider's decisions so the clips they picked score higher (worker.js prefs); practice
@@ -325,7 +341,7 @@ $('kgo').onclick = () => learnPicks().catch(() => {});
 // that did better than expected (and away from the others), but never far in one go (PPO's clip), and a second
 // brain learns what each moment is worth (to tell better from worse). For the first lessons it also keeps copying
 // the scripted robot a little. When it catches enough flies a minute at a level, it moves up.
-const VALUE = [64, 64];
+const VALUE = [64, 64], CKPT_EVERY = 10; // a snapshot every 10 lessons
 let practising = null;
 const ask = (w, m, tr) => new Promise((ok, no) => { w.onmessage = ({ data }) => ok(data); w.onerror = e => no(e.message); w.postMessage(m, tr || []); });
 function drawPractice(hist) {
@@ -383,6 +399,7 @@ async function practise(opt = {}) {
       if (!warm && (lastHunts[P.level] || []).length >= 20) YS.Hunter.curve.add(P.meta, P.steps, YS.ClimbEnv.skill(P.level, perMin[P.level]), prefK ? 'picks' : 'practised');
       policy.meta = { ...policy.meta, from: 'practice', level: P.level, steps: P.steps, curve: P.meta.curve, rounds: P.meta.rounds, ...(P.meta.picks ? { picks: P.meta.picks } : {}), ...(P.meta.lessons ? { lessons: P.meta.lessons } : {}) };
       P.policy = brain = policy; brainName = null; brainReady();
+      if (!warm && it % CKPT_EVERY === 0) snapshot(policy, prefK ? 'picks' : 'practised', lastSkill(), P.steps);
       // the hack watch: what it is getting for things that aren't catching flies
       const mins = hunts.reduce((a, h) => a + h.secs, 0) / 60 || 1, sum = k => hunts.reduce((a, h) => a + h[k], 0);
       const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
@@ -420,6 +437,7 @@ async function practise(opt = {}) {
       out(`Lesson ${it}: level ${P.level}, ${row.here ?? '–'} flies a minute there (its last 40 hunts).${prefK ? ` Your picks: ${row.liked.toFixed(2)} a minute.` : ''} ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
       if (opt.onLesson) opt.onLesson(row);
     }
+    if (P.hist.length % CKPT_EVERY) snapshot(brain, prefK ? 'picks' : 'practised', lastSkill(), P.steps);
     return P;
   } finally {
     rollers.forEach(w => w.terminate()); learner.terminate();
@@ -475,9 +493,10 @@ async function listBrains() {
     li.innerHTML = `<b></b><span></span>`;
     li.querySelector('b').textContent = b.name;
     const pts = YS.Hunter.curve.points(m), lv = pts.length ? pts[pts.length - 1].skill : null;
-    li.querySelector('span').textContent = `${b.sizes.slice(1, -1).join(' × ')}${lv != null ? ` · measured: level ${lv.toFixed(2)}` : ''} · ${m.from === 'practice' ? `practised to level ${m.level ?? '?'} (${((m.steps || 0) / 1e6).toFixed(2)}M decisions)` : m.from === 'lessons' ? 'learned from your lessons' : 'learned from ' + (m.from === 'mine' ? 'your hunts' : m.from === 'both' ? 'you and the scripted robot' : 'the scripted robot') + ` (${m.examples || '?'} examples)`}${m.lessons ? ` · ${Math.round(m.lessons / 10)} s of lessons` : ''}${b.name === inUse ? ' · hunts in the Fly hunt' : ''}`;
+    li.querySelector('span').textContent = `${b.sizes.slice(1, -1).join(' × ')}${lv != null ? ` · measured: level ${lv.toFixed(2)}` : ''} · ${m.from === 'practice' ? `practised to level ${m.level ?? '?'} (${((m.steps || 0) / 1e6).toFixed(2)}M decisions)` : m.from === 'lessons' ? 'learned from your lessons' : 'learned from ' + (m.from === 'mine' ? 'your hunts' : m.from === 'both' ? 'you and the scripted robot' : 'the scripted robot') + ` (${m.examples || '?'} examples)`}${m.lessons ? ` · ${Math.round(m.lessons / 10)} s of lessons` : ''}${b.ckpts ? ` · ${b.ckpts} snapshots` : ''}${b.name === inUse ? ' · hunts in the Fly hunt' : ''}`;
     const btn = (label, fn) => { const x = document.createElement('button'); x.textContent = label; x.onclick = fn; li.append(x); };
-    btn('Open', async () => { brain = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.json()); delete brain.name; brainName = b.name; $('bname').value = b.name; brainReady(); say('bnote', `${b.name} is open: try it, or give it to the robots.`); });
+    btn('Open', async () => { brain = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.json()); delete brain.name; brainName = b.name;
+      ckpts = []; for (let i = 0; i < (b.ckpts || 0); i++) { const c = await fetch(`/api/brains/ckpt?name=${encodeURIComponent(b.name)}&i=${i}`).then(r => r.ok ? r.json() : null).catch(() => null); if (c) ckpts.push(c); } $('bname').value = b.name; brainReady(); say('bnote', `${b.name} is open: try it, or give it to the robots.`); });
     btn(b.name === inUse ? 'Stop using' : 'Use in the Fly hunt', () => { YS.store.set('ys-climb-brain', b.name === inUse ? '' : b.name); YS.store.flush(); listBrains(); say('bnote', b.name === inUse ? 'The Fly hunt’s robots are back to the scripted brain.' : `The Fly hunt’s robots will hunt with ${b.name}’s brain (from the next visit).`); });
     btn('Delete', async () => { if (!confirm(`Delete the brain ${b.name}?`)) return; await post('/api/brains/forget', { name: b.name }); if (b.name === inUse) { YS.store.set('ys-climb-brain', ''); YS.store.flush(); } listBrains(); });
     ul.append(li);
@@ -487,7 +506,11 @@ async function listBrains() {
 $('bsave').onclick = async () => {
   const name = $('bname').value.trim();
   if (!server) { say('bnote', 'Log in on the arcade to keep brains (or download this one).'); return; }
-  try { await post('/api/brains', { player: YS.store.player.id, name, brain }); brainName = name; brainReady(); say('bnote', `Kept ${name}.`); listBrains(); }
+  try {
+    await post('/api/brains', { player: YS.store.player.id, name, brain }); brainName = name; brainReady();
+    for (let i = 0; i < ckpts.length; i++) { say('bnote', `Kept ${name}. Sending its snapshots (${i + 1} of ${ckpts.length})…`); await post('/api/brains/ckpt', { player: YS.store.player.id, name, i, ckpt: ckpts[i] }); }
+    say('bnote', `Kept ${name}` + (ckpts.length ? ` with ${ckpts.length} snapshots of it learning.` : '.')); listBrains();
+  }
   catch (e) { say('bnote', e.message); }
 };
 $('bdown').onclick = () => {
@@ -496,11 +519,11 @@ $('bdown').onclick = () => {
 };
 $('bfile').onchange = async () => {
   const f = $('bfile').files[0]; if (!f) return;
-  try { const j = JSON.parse(await f.text()); delete j.name; YS.Brain.load(j); brain = j; brainName = null; brainReady(); say('bnote', `Opened ${f.name}.`); }
+  try { const j = JSON.parse(await f.text()); delete j.name; YS.Brain.load(j); brain = j; brainName = null; ckpts = []; brainReady(); say('bnote', `Opened ${f.name}.`); }
   catch (e) { say('bnote', 'That file isn’t a spider brain.'); }
 };
 if (server && globalThis.YS_SERVER && YS_SERVER.recordings) { for (const v of ['mine', 'both']) $('from').querySelector(`option[value=${v}]`).disabled = false; $('lessons').hidden = false; $('plessonsl').hidden = false; $('picks').hidden = false; $('ppicksl').hidden = false; }
 listBrains().catch(() => {});
 
-YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, gatherLessons, learnLessons, gatherPicks, learnPicks, get likes() { return likes; }, measure, grow, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
+YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, gatherLessons, learnLessons, gatherPicks, learnPicks, get likes() { return likes; }, measure, grow, get ckpts() { return ckpts; }, snapshot, listBrains, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
 }

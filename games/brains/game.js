@@ -63,7 +63,7 @@ async function show() {
     el.querySelector('.bar i').style.width = lv == null || !measured ? '0' : `${Math.round((lv - n) * 100)}%`;
     const facts = [
       ['Learned by', HOW_LEARNED(m) + (m.rounds ? ` (${plural(m.rounds, 'session')})` : '')],
-      ...(m.steps ? [['Practised', `${(m.steps / 1e6).toFixed(m.steps < 1e6 ? 2 : 1)} million choices (${mins(m.steps * ENV.DT * ENV.REPEAT)} of hunting)`]] : []),
+      ...(m.steps ? [['Practised', `${m.steps >= 1e6 ? (m.steps / 1e6).toFixed(1) + ' million' : Math.max(1, Math.round(m.steps / 1e3)) + ' thousand'} choices (${mins(m.steps * ENV.DT * ENV.REPEAT)} of hunting)`]] : []),
       ...(m.lessons ? [['Your lessons', mins(m.lessons / 10)]] : []),
       ...(m.picks ? [['Your picks', `followed ${plural(m.picks, 'pick')}`]] : []),
       ...(h ? [['With you', `${plural(h.flies, 'fly')} caught in ${mins(h.secs)}` + (h.treats ? `, ${plural(h.treats, 'treat')}` : '') + (h.drove ? `, ${mins(h.drove)} driven by you` : '')]] : []),
@@ -73,6 +73,7 @@ async function show() {
     for (const [k, v] of facts) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
     const row = el.querySelector('.row'), btn = (t, fn, primary) => { const x = document.createElement('button'); x.textContent = t; x.onclick = fn; if (primary) x.className = 'primary'; row.append(x); return x; };
     btn(b.name === inUse ? 'Stop hunting with it' : 'Hunt with this one', () => { YS.store.set('ys-climb-brain', b.name === inUse ? '' : b.name); YS.store.flush(); show(); YS.ui.toast(b.name === inUse ? 'The robots will use their own brain' : `${b.name} will hunt with you!`, 1300); });
+    btn('Look inside', () => openInside(b));
     if (canPick) btn('Which hunt was better?', () => openPick(b), true);
     cards.append(el);
     chart(el.querySelector('canvas'), YS.Hunter.curve.points(m));
@@ -177,8 +178,9 @@ function choose(which) { // 1: the first, 2: the second, 0: the same
 $('pickA').onclick = () => choose(1); $('pickB').onclick = () => choose(2); $('pickS').onclick = () => choose(0);
 $('again').onclick = () => { if (picking && !picking.chosen) play(); };
 $('pickx').onclick = () => { $('pick').hidden = true; picking = null; };
-addEventListener('keydown', e => { if (picking && e.code === 'Escape') $('pickx').onclick(); });
+addEventListener('keydown', e => { if (e.code !== 'Escape') return; if (picking) $('pickx').onclick(); if (look) $('insidex').onclick(); });
 YS.loop(dt => {
+  insideTick(dt);
   if (!picking) return;
   picking.A.tick(dt); picking.B.tick(dt);
   if (picking.A.done && picking.B.done && !picking.chosen && $('pickA').disabled) {
@@ -187,6 +189,70 @@ YS.loop(dt => {
   }
 });
 
+// ---- look inside: the brain view (brainview.js) of a brain, and of its snapshots as it learned (the robot gym keeps
+// them): a scrubber, and a time-lapse that blends one snapshot into the next, from random static to pathways. It is
+// shown thinking about one moment: the start of a practice hunt, with a still fly about ----
+const labels = YS.BrainView.hunterLabels(), inside = YS.BrainView($('insidecv'), labels), HOWS = { copied: 'copying', practised: 'practising', lessons: 'your lessons', picks: 'practising with your picks' };
+let look = null; // {b, nets: [{net, steps, skill, how}], x: the moment's inputs, at, playing, pick}
+function moment(net) {
+  const e = YS.ClimbEnv(), obs = e.reset(3, 0);
+  return net.sizes[0] > N_S ? YS.Hunter.mind().see(obs).slice() : obs;
+}
+async function openInside(b) {
+  const j = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!j) { YS.ui.toast('Couldn\u2019t get that brain', 1300); return; }
+  const now = YS.Brain.load(j), nets = [];
+  for (let i = 0; i < (b.ckpts || 0); i++) {
+    const c = await fetch(`/api/brains/ckpt?name=${encodeURIComponent(b.name)}&i=${i}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (c) try { nets.push({ net: YS.Brain.unsqueeze(c), steps: c.steps, skill: c.skill / 100, how: YS.Hunter.curve.HOW[c.how] }); } catch (e) { /* a snapshot of another shape */ }
+  }
+  const pts = YS.Hunter.curve.points(now.meta || {});
+  nets.push({ net: now, steps: now.meta.steps || 0, skill: pts.length ? pts[pts.length - 1].skill : null, how: null, now: true });
+  look = { b, nets, x: moment(now), at: nets.length - 1, playing: false, pick: null, shown: -1 };
+  $('insideh').textContent = `Inside ${b.name}\u2019s brain`;
+  $('scrub').max = String(nets.length - 1); $('scrub').value = String(look.at);
+  $('lapse').hidden = $('scrub').hidden = nets.length < 2;
+  $('insidenote').textContent = nets.length < 2 ? 'No snapshots of it learning yet: they come from the robot gym (teach or practise it, then keep it).' : `${nets.length - 1} snapshots of it learning. Slide, or press Watch it learn.`;
+  $('inside').hidden = false;
+}
+// the brain at a point along its snapshots (between two: a blend of both)
+function blended(at) {
+  const i = Math.floor(at), f = at - i, A = look.nets[i], B = look.nets[Math.min(i + 1, look.nets.length - 1)];
+  if (f < 1e-3 || A === B || A.net.sizes.join() !== B.net.sizes.join()) return A.net;
+  const net = YS.Brain.create({ sizes: A.net.sizes });
+  net.layers.forEach((L, l) => { for (const k of ['W', 'b']) { const P = L[k], a = A.net.layers[l][k], b = B.net.layers[l][k]; for (let q = 0; q < P.length; q++) P[q] = a[q] + (b[q] - a[q]) * f; } });
+  return net;
+}
+const big = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : n >= 1e3 ? `${Math.round(n / 1e3)} thousand` : String(n);
+function whenText(k) {
+  const s = look.nets[k];
+  if (s.now) return 'Now' + (s.skill != null ? `: level ${Math.floor(s.skill) + 1}` : '');
+  if (k === 0 && !s.steps && !s.skill) return 'The start: random';
+  return `After ${HOWS[s.how] || 'learning'}` + (s.steps ? ` (${big(s.steps)} practice choices)` : '') + (s.skill ? `: level ${Math.floor(s.skill) + 1}` : '');
+}
+let insideT = 0;
+function insideTick(dt) {
+  if (!look) return;
+  if (look.playing) {
+    look.at = Math.min(look.nets.length - 1, look.at + dt / 1.2); $('scrub').value = String(look.at);
+    if (look.at >= look.nets.length - 1) { look.playing = false; $('lapse').textContent = 'Watch it learn'; }
+  }
+  if ((insideT -= dt) > 0) return;
+  insideT = 1 / 15;
+  if (look.shown !== look.at) { look.shown = look.at; look.net = blended(look.at); inside.set(look.net); YS.ui.text('when', whenText(Math.round(look.at))); }
+  const keep = []; YS.Brain.forward(look.net, look.x.length === look.net.sizes[0] ? look.x : new Float32Array(look.net.sizes[0]), keep);
+  inside.draw(keep, { pick: look.pick, out: YS.BrainView.hunterOut });
+}
+$('scrub').oninput = () => { look.at = +$('scrub').value; look.playing = false; $('lapse').textContent = 'Watch it learn'; };
+$('lapse').onclick = () => { look.playing = !look.playing; if (look.playing && look.at >= look.nets.length - 1) look.at = 0; $('lapse').textContent = look.playing ? 'Pause' : 'Watch it learn'; };
+$('insidex').onclick = () => { $('inside').hidden = true; look = null; };
+$('insidecv').addEventListener('pointerdown', e => {
+  if (!look) return;
+  const r = $('insidecv').getBoundingClientRect(), h = inside.hit(e.clientX - r.left, e.clientY - r.top), last = look.net.sizes.length - 1;
+  look.pick = h; insideT = 0;
+  $('insidenote').textContent = !h ? '' : h.layer === 0 ? `It sees: ${labels.names[h.i]}` : h.layer === last ? `It does: ${labels.outputs[h.i]}` : `Thinking neuron ${h.i + 1} of layer ${h.layer}: its own connections are lit up.`;
+});
+
 show().catch(() => say('The arcade server didn’t answer. Try again in a moment.'));
-YS.brainsPage = { show, openPick, choose, get picking() { return picking; }, Clip };
+YS.brainsPage = { show, openPick, choose, get picking() { return picking; }, Clip, openInside, get look() { return look; } };
 }

@@ -60,7 +60,8 @@
       const mind = net.sizes[0] > S() ? YS.Hunter.mind() : null;
       return {
         reset() { if (mind) mind.reset(); },
-        act(v) { const x = mind ? mind.see(v) : v, a = YS.Hunter.decide(net, x, opt); if (mind) mind.did(a); return a; },
+        // keep: an array for forward() to fill with every layer's values (the brain view), or nothing
+        act(v, keep) { const x = mind ? mind.see(v) : v, a = YS.Hunter.decide(net, x, keep ? { ...opt, keep } : opt); if (mind) mind.did(a); return a; },
       };
     },
     // an action (env.js's object) or a recorded act (recorder.js: [x, y, yaw, pitch, sneak, leap, glue, snip, light,
@@ -94,7 +95,7 @@
     },
     // the brain's say, as an action. sample: roll for each yes/no instead of going with the likelier
     decide(net, senses, opt = {}) {
-      const o = YS.Brain.forward(net, senses), r = opt.rnd || Math.random, yes = i => opt.sample ? r() < sig(o[i]) : o[i] > 0;
+      const o = YS.Brain.forward(net, senses, opt.keep), r = opt.rnd || Math.random, yes = i => opt.sample ? r() < sig(o[i]) : o[i] > 0;
       const a = { move: [clamp1(o[0]), clamp1(o[1])], look: [clamp1(o[2]) * LOOK, clamp1(o[3]) * LOOK] };
       ACT.slice(CONT).forEach((k, i) => { a[k] = yes(CONT + i); });
       a.out = o;
@@ -142,16 +143,17 @@
   };
 
   // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
-  // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
+  // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does.
+  // P.keep: set it to an array and each decision fills it with every layer's values (the brain view); P.n counts them
   YS.BrainPilot = function (d, match, net, opt = {}) {
-    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null }, me = YS.Hunter.player(net, opt);
+    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
     P.poll = dt => {
       t += dt;
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
-      const a = P.action = me.act(YS.SpiderSenses(match, d, {}).vec);
+      const a = P.action = me.act(YS.SpiderSenses(match, d, {}).vec, P.keep); P.n++;
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();

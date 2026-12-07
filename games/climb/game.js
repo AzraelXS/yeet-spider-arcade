@@ -55,7 +55,7 @@ const reset = () => {
   if (rec) rec.event('R'); match.reset(me, crew.slot(), crew.alone()); view.t = sp.p.slice();
 };
 const pilot = me.pilot = YS.HumanPilot(me, {
-  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(),
+  canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(), brain: () => brainOpen(),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
 });
 const { pad, keys, rumble, locked, coarse } = pilot, ups = me.ups;
@@ -92,7 +92,7 @@ function robot() {
   const nm = document.createElement('b'); nm.textContent = '\u{1F916} ' + d.name; const n = document.createElement('span'); tag.append(nm, n);
   $('tags').append(tag);
   // o: drawn like the others playing (crewSp below)
-  const b = { d, name: d.name, brain: robotBrain && robotBrain.name, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
+  const b = { d, name: d.name, brain: robotBrain && robotBrain.name, bp: robotBrain ? d.pilot : null, look: d.outfit, tag, count: n, o: { c: d.sp, look: d.outfit, get squint() { return d.charge >= 0 || d.sneaking; }, get eat() { return d.eatT; } } };
   if (robotBrain && lessons) b.les = YS.ClimbLessons(match, d, { send: YS.ClimbRecorder.sender() });
   robots.push(b); crew.addBot(b);
   YS.ui.toast(`\u{1F916} ${d.name} wants to hunt too!` + (robotBrain ? ` (with the brain ${robotBrain.name})` : ''), 1500);
@@ -186,6 +186,75 @@ function lookThrough(dt) {
   eyeView.draw(YS.SpiderSenses(match, eyesOf, {}));
 }
 
+// ---- the brain view (N, the Brain button; shown while a robot with a learned brain is along): its brain as it
+// thinks (brainview.js), with the game slowed to a quarter (Slow-mo; only hunting alone). Tap a neuron: what it is;
+// for a thinking one, what it listens to most and the three moments it fired hardest (what the robot saw then,
+// drawn as the eye view draws it). Closed, it costs nothing: the brain isn't asked for its layers ----
+const brainLabels = YS.BrainView.hunterLabels(), brainView = YS.BrainView($('braincv'), brainLabels);
+const minis = [...$('moments').querySelectorAll('canvas')].map(c => ({ canvas: c, eye: YS.EyeView(c) })), N_SENSES = YS.SENSES.size;
+let brainOf = null, brainKeep = null, brainN = -1, brainT = 0, slowmo = true, pickN = null, tops = null;
+function brainOpen() {
+  if (brainOf) { brainClose(); return; }
+  const mine = robots.filter(b => b.bp), b = mine.includes(drivenBot) ? drivenBot : mine.sort((x, y) => len(sub(x.d.sp.p, sp.p)) - len(sub(y.d.sp.p, sp.p)))[0];
+  if (!b) { YS.ui.toast('Only a robot with a learned brain has one to see', 1500); return; }
+  brainOf = b; b.bp.keep = brainKeep = []; brainN = -1; brainT = 0; pickN = null;
+  tops = b.bp.net.sizes.map(n => Array.from({ length: n }, () => []));
+  brainView.set(b.bp.net);
+  $('brainpanel').hidden = false; $('brainbtn').setAttribute('aria-pressed', 'true'); hideHint();
+  $('neuron').textContent = 'Tap a dot to learn what it does.'; $('moments').classList.add('none');
+}
+function brainClose() {
+  if (brainOf && brainOf.bp) brainOf.bp.keep = null;
+  brainOf = null; brainKeep = null; tops = null;
+  $('brainpanel').hidden = true; $('brainbtn').setAttribute('aria-pressed', 'false');
+}
+$('slowmo').onclick = () => { slowmo = !slowmo; $('slowmo').setAttribute('aria-pressed', String(slowmo)); };
+// after each decision: each thinking neuron keeps its three strongest moments (a second or more apart)
+function remember() {
+  const t = match.t;
+  for (let l = 1; l < brainKeep.length - 1; l++) {
+    const A = brainKeep[l], T = tops[l];
+    for (let i = 0; i < A.length; i++) {
+      const a = A[i], list = T[i];
+      if (list.length >= 3 && a <= list[2].a) continue;
+      const near = list.find(e => Math.abs(t - e.t) < 1.5);
+      if (near) { if (a > near.a) { near.a = a; near.t = t; near.v = brainKeep[0].slice(0, N_SENSES); } }
+      else list.push({ a, t, v: brainKeep[0].slice(0, N_SENSES) });
+      list.sort((x, y) => y.a - x.a); if (list.length > 3) list.length = 3;
+    }
+  }
+}
+const ago = t => { const s = Math.max(0, Math.round(match.t - t)); return s < 2 ? 'just now' : s < 90 ? `${s} s ago` : `${Math.round(s / 60)} min ago`; };
+function showNeuron() {
+  const p = pickN, net = brainOf.bp.net, last = net.sizes.length - 1, k = brainKeep && brainKeep[p.layer], v = k ? k[p.i] : null;
+  const val = v == null ? '' : ` (now ${v >= 0 ? '+' : ''}${v.toFixed(2)})`;
+  $('moments').classList.add('none');
+  if (p.layer === 0) { $('neuron').textContent = `It sees: ${brainLabels.names[p.i]}${val}. Warm lines carry it on to the thinking neurons it excites, cool lines to the ones it calms.`; return; }
+  if (p.layer === last) { $('neuron').textContent = `It does: ${brainLabels.outputs[p.i]}${val}. ${p.i < YS.HUNTER.CONT ? 'A number: how much.' : 'Above 0 means yes.'}`; return; }
+  const L = net.layers[p.layer - 1], w = Array.from({ length: L.nin }, (_, j) => [j, L.W[p.i * L.nin + j]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3);
+  const what = j => p.layer === 1 ? brainLabels.names[j] : `thinking neuron ${j + 1}`;
+  const list = tops[p.layer][p.i];
+  $('neuron').textContent = `Thinking neuron ${p.i + 1} of layer ${p.layer}${val}. It listens most to ${w.map(([j, x]) => `${what(j)} (${x > 0 ? 'excites' : 'calms'})`).join(', ')}.` +
+    (list.length ? ` It fired hardest at these moments (${list.map(e => ago(e.t)).join(', ')}):` : ' It hasn\u2019t fired much yet.');
+  if (list.length) { $('moments').classList.remove('none'); minis.forEach((m, j) => { const c = m.canvas; c.style.visibility = list[j] ? '' : 'hidden'; if (list[j]) m.eye.draw(YS.SpiderSenses.decode(list[j].v)); }); }
+}
+$('braincv').addEventListener('pointerdown', e => {
+  if (!brainOf) return;
+  const r = $('braincv').getBoundingClientRect(), h = brainView.hit(e.clientX - r.left, e.clientY - r.top);
+  pickN = h; if (h) showNeuron(); else { $('neuron').textContent = 'Tap a dot to learn what it does.'; $('moments').classList.add('none'); }
+  brainT = 0;
+});
+function brainTick(dt) {
+  if (!brainOf) return;
+  if (!robots.includes(brainOf)) { brainClose(); return; }
+  const bp = brainOf.bp;
+  if (bp.n !== brainN && brainKeep.length) { brainN = bp.n; remember(); }
+  if ((brainT -= dt) > 0) return;
+  brainT = 1 / 15;
+  YS.ui.text('brainwho', `\u{1F9E0} ${brainOf.name}\u2019s brain` + (drivenBot === brainOf ? ' (resting: you\u2019re driving)' : brainKeep.length ? '' : ' (waking up\u2026)'));
+  brainView.draw(brainKeep.length ? brainKeep : null, { pick: pickN, out: YS.BrainView.hunterOut });
+}
+
 // ---- how a brain's robots do in the Fly hunt (the brains page shows it): flies caught, time out hunting, treats,
 // time driven. Kept with this player's things (YS.store), by brain name ('b:' + name) ----
 const BRAIN_LOG = 'ys-climb-brainlog';
@@ -228,6 +297,7 @@ function hud() {
   YS.ui.text('flies', String(me.caught));
   const w = $('wheel'); w.hidden = !robots.length; w.firstChild.textContent = drivenBot ? 'Give back' : 'Drive'; w.setAttribute('aria-pressed', String(!!drivenBot));
   $('treat').hidden = !robots.length || !!drivenBot;
+  $('brainbtn').hidden = !robots.some(b => b.bp);
   $('leap').firstChild.textContent = hang ? 'Let go' : 'Leap';
   $('cut').disabled = !li && !sp.nearStrand();
   $('freed').hidden = !locked();
@@ -308,7 +378,8 @@ $('snd').setAttribute('aria-pressed', String(sfx.on));
 
 YS.loop(dt => {
   if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
-  const step = rec ? rec.begin(dt) : dt;
+  let step = rec ? rec.begin(dt) : dt;
+  if (brainOf && slowmo && crew.alone() && !(rec && rec.on)) step *= 0.25; // watching it think: the game goes slow
   match.step(step); // everyone moves, the fan turns, the flies fly (match.js)
   if (rec) rec.end();
   for (const b of robots) if (b.les) b.les.tick(step, drivenBot === b);
@@ -354,8 +425,9 @@ YS.loop(dt => {
   crew.label(cam, canvas.clientWidth, canvas.clientHeight); labelRobots();
   sfx.buzz(flies, cam); sfx.whirr(fan, cam);
   lookThrough(dt);
+  brainTick(dt);
   hud();
 });
 if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel and Treat tosses it a treat. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, eyes, get eyesOf() { return eyesOf; }, get driven() { return driven; } };
+YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }

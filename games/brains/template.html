@@ -44,6 +44,12 @@ p.lead{color:var(--dim);margin:4px 0 18px}
 .clip span{position:absolute;right:10px;top:8px;font-size:18px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.9)}
 .clip.won{border-color:var(--glow)}
 #pick .row button{font-size:18px;min-height:56px}
+#inside{position:fixed;inset:0;background:var(--bg);display:grid;grid-template-rows:auto 1fr auto auto;gap:8px;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));z-index:5}
+#inside header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#inside header h2{margin:0;font-size:22px}#inside header p,#insidenote{margin:0;color:var(--dim);font-size:14px}
+#insidecv{position:static;width:100%;height:100%;min-height:0;touch-action:manipulation}
+.lapse{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.lapse input{flex:1;min-width:160px;accent-color:var(--acc)}
+#when{font-weight:700;min-width:12em}
 #pickq{text-align:center;font-size:20px;font-weight:700;margin:0 0 6px}
 </style>
 </head>
@@ -63,6 +69,12 @@ p.lead{color:var(--dim);margin:4px 0 18px}
   </div>
   <div><p id="pickq" role="status">Watch them hunt…</p>
   <div class="row"><button id="pickA" disabled>1 was better</button><button id="pickS" disabled>The same</button><button id="pickB" disabled>2 was better</button><button id="again">Watch again</button></div></div>
+</div>
+<div id="inside" hidden role="dialog" aria-modal="true" aria-labelledby="insideh">
+  <header><div><h2 id="insideh">Inside the brain</h2><p id="insidesub">What it sees on the left, its thinking neurons in the middle, what it does on the right. Warm lines excite, cool lines calm.</p></div><button id="insidex">Done</button></header>
+  <canvas id="insidecv" role="img" aria-label="The brain's neurons and its strongest connections"></canvas>
+  <div class="lapse"><button id="lapse" class="primary">Watch it learn</button><input id="scrub" type="range" min="0" max="0" step="0.01" value="0" aria-label="When, as it learned"><span id="when" role="status"></span></div>
+  <p id="insidenote" role="status"></p>
 </div>
 <div id="toast"></div>
 <script>

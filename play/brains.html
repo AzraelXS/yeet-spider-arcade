@@ -80,6 +80,12 @@ p.lead{color:var(--dim);margin:4px 0 18px}
 .clip span{position:absolute;right:10px;top:8px;font-size:18px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.9)}
 .clip.won{border-color:var(--glow)}
 #pick .row button{font-size:18px;min-height:56px}
+#inside{position:fixed;inset:0;background:var(--bg);display:grid;grid-template-rows:auto 1fr auto auto;gap:8px;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));z-index:5}
+#inside header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#inside header h2{margin:0;font-size:22px}#inside header p,#insidenote{margin:0;color:var(--dim);font-size:14px}
+#insidecv{position:static;width:100%;height:100%;min-height:0;touch-action:manipulation}
+.lapse{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.lapse input{flex:1;min-width:160px;accent-color:var(--acc)}
+#when{font-weight:700;min-width:12em}
 #pickq{text-align:center;font-size:20px;font-weight:700;margin:0 0 6px}
 </style>
 </head>
@@ -99,6 +105,12 @@ p.lead{color:var(--dim);margin:4px 0 18px}
   </div>
   <div><p id="pickq" role="status">Watch them hunt…</p>
   <div class="row"><button id="pickA" disabled>1 was better</button><button id="pickS" disabled>The same</button><button id="pickB" disabled>2 was better</button><button id="again">Watch again</button></div></div>
+</div>
+<div id="inside" hidden role="dialog" aria-modal="true" aria-labelledby="insideh">
+  <header><div><h2 id="insideh">Inside the brain</h2><p id="insidesub">What it sees on the left, its thinking neurons in the middle, what it does on the right. Warm lines excite, cool lines calm.</p></div><button id="insidex">Done</button></header>
+  <canvas id="insidecv" role="img" aria-label="The brain's neurons and its strongest connections"></canvas>
+  <div class="lapse"><button id="lapse" class="primary">Watch it learn</button><input id="scrub" type="range" min="0" max="0" step="0.01" value="0" aria-label="When, as it learned"><span id="when" role="status"></span></div>
+  <p id="insidenote" role="status"></p>
 </div>
 <div id="toast"></div>
 <script>
@@ -3433,6 +3445,22 @@ gl_FragColor=vec4(col,uAlpha);}`;
     return out;
   };
   YS.SpiderSenses.things = things;
+  // s.vec (or a recording's senses: -1..1) back into the plain parts the eye view draws: what a brain was given at
+  // some moment, as a picture (the brain view shows a neuron's best moments with it)
+  YS.SpiderSenses.decode = v => {
+    const out = { front: [], blips: [], buzz: null, light: { left: v[at.light], right: v[at.light + 1] }, depth: S.DEPTH.map((_, i) => v[at.depth + i]) };
+    for (let i = 0; i < S.FRONT_N; i++) {
+      const o = at['front' + (i + 1)]; if (v[o] < 0.5) continue;
+      let k = 0; for (let j = 1; j < S.KINDS.length; j++) if (v[o + 1 + j] > v[o + 1 + k]) k = j;
+      out.front.push({ kind: S.KINDS[k], yaw: v[o + 5] * S.FRONT_CONE, pitch: v[o + 6] * S.FRONT_CONE, dist: v[o + 7] * 100, moving: v[o + 8] > 0.5, stuck: v[o + 9] > 0.5 });
+    }
+    for (const e of S.EYES) for (let i = 0; i < S.BLIPS; i++) {
+      const o = at[`${e.name} ${i + 1}`]; if (v[o] < 0.5) continue;
+      out.blips.push({ eye: e.name, yaw: Math.atan2(v[o + 1], v[o + 2]), pitch: v[o + 3] * Math.PI / 2, far: v[o + 4], speed: v[o + 5] });
+    }
+    if (v[at.buzz] > 0) out.buzz = { loud: v[at.buzz], yaw: Math.atan2(v[at.buzz + 1], v[at.buzz + 2]), pitch: v[at.buzz + 3] * Math.PI / 2 };
+    return out;
+  };
 })(globalThis.YS = globalThis.YS || {});
 
 // climb · driver: the controls of one spider, the same for a person and a robot. Whoever plays (a pilot: the keyboard,
@@ -3949,6 +3977,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
+//   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
 // forward(net, x, keep) also fills keep[] with every layer's values (keep[0] = x): for learning, and for a brain view.
 (function (YS) {
   const B = {};
@@ -4056,6 +4085,25 @@ gl_FragColor=vec4(col,uAlpha);}`;
     return net;
   };
   B.copy = net => B.load(B.save(net));
+  // a snapshot (the brain view's time-lapse): every number squeezed into one byte, each layer's weights and biases
+  // scaled by their own largest, about a quarter of save's size. Close enough to look at, not to play with.
+  //   const c = B.squeeze(net)  ->  { v, sizes, q (int8, base64), scales: [W, b of each layer] };  B.unsqueeze(c) -> net
+  B.squeeze = net => {
+    const q = new Int8Array(B.count(net)), scales = []; let o = 0;
+    for (const l of net.layers) for (const P of [l.W, l.b]) {
+      let m = 0; for (const x of P) m = Math.max(m, Math.abs(x));
+      scales.push(+m.toPrecision(6));
+      for (const x of P) q[o++] = m ? Math.round(x / m * 127) : 0;
+    }
+    return { v: 1, sizes: net.sizes.slice(), q: b64(new Uint8Array(q.buffer)), scales };
+  };
+  B.unsqueeze = c => {
+    const net = B.create({ sizes: c.sizes }), s = atob(c.q);
+    if (s.length !== B.count(net)) throw new Error('snapshot is the wrong size');
+    let o = 0, k = 0;
+    for (const l of net.layers) for (const P of [l.W, l.b]) { const m = c.scales[k++] / 127; for (let i = 0; i < P.length; i++) { const b = s.charCodeAt(o++); P[i] = (b > 127 ? b - 256 : b) * m; } }
+    return net;
+  };
   YS.Brain = B;
 })(globalThis.YS = globalThis.YS || {});
 
@@ -4121,7 +4169,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const mind = net.sizes[0] > S() ? YS.Hunter.mind() : null;
       return {
         reset() { if (mind) mind.reset(); },
-        act(v) { const x = mind ? mind.see(v) : v, a = YS.Hunter.decide(net, x, opt); if (mind) mind.did(a); return a; },
+        // keep: an array for forward() to fill with every layer's values (the brain view), or nothing
+        act(v, keep) { const x = mind ? mind.see(v) : v, a = YS.Hunter.decide(net, x, keep ? { ...opt, keep } : opt); if (mind) mind.did(a); return a; },
       };
     },
     // an action (env.js's object) or a recorded act (recorder.js: [x, y, yaw, pitch, sneak, leap, glue, snip, light,
@@ -4155,7 +4204,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     },
     // the brain's say, as an action. sample: roll for each yes/no instead of going with the likelier
     decide(net, senses, opt = {}) {
-      const o = YS.Brain.forward(net, senses), r = opt.rnd || Math.random, yes = i => opt.sample ? r() < sig(o[i]) : o[i] > 0;
+      const o = YS.Brain.forward(net, senses, opt.keep), r = opt.rnd || Math.random, yes = i => opt.sample ? r() < sig(o[i]) : o[i] > 0;
       const a = { move: [clamp1(o[0]), clamp1(o[1])], look: [clamp1(o[2]) * LOOK, clamp1(o[3]) * LOOK] };
       ACT.slice(CONT).forEach((k, i) => { a[k] = yes(CONT + i); });
       a.out = o;
@@ -4203,16 +4252,17 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 
   // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
-  // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does
+  // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does.
+  // P.keep: set it to an array and each decision fills it with every layer's values (the brain view); P.n counts them
   YS.BrainPilot = function (d, match, net, opt = {}) {
-    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null }, me = YS.Hunter.player(net, opt);
+    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
     P.poll = dt => {
       t += dt;
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
-      const a = P.action = me.act(YS.SpiderSenses(match, d, {}).vec);
+      const a = P.action = me.act(YS.SpiderSenses(match, d, {}).vec, P.keep); P.n++;
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
@@ -4509,6 +4559,200 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 })(globalThis.YS = globalThis.YS || {});
 
+// climb · eyes: the eye view, a small picture of what a spider's eight eyes tell it: its senses (senses.js), just as
+// a robot's brain gets them. Canvas 2D, drawn only while it's open (ten times a second, as often as a brain looks).
+//   const E = YS.EyeView(canvas)    E.draw(YS.SpiderSenses(match, driver))
+// Top: all the way round (behind at both ends), the four wide motion eyes, where only moving things show, as smudges:
+// a direction, roughly how far, never what. Below: the big front pair's narrow tunnel, sharp, with each thing named
+// and its distance; how deep the view goes straight ahead tints it. The little eyes on top: light, left and right.
+// The leg hairs: a ring segment toward a fly's buzz.
+(function (YS) {
+  const DEG = Math.PI / 180;
+  const KIND = { fly: { c: '#d9e4ef', name: 'fly' }, gold: { c: '#ffd84a', name: 'golden fly' }, spider: { c: '#ff8a3d', name: 'spider' }, fan: { c: '#9aa7b4', name: 'fan blade' } };
+  YS.EyeView = function (canvas) {
+    const g = canvas.getContext('2d');
+    let W = 0, H = 0;
+    function size() {
+      const d = Math.min(2, devicePixelRatio || 1), w = Math.round(canvas.clientWidth * d), h = Math.round(canvas.clientHeight * d);
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      W = canvas.clientWidth; H = canvas.clientHeight; g.setTransform(d, 0, 0, d, 0, 0);
+    }
+    const smudge = (x, y, r, a, col) => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
+    };
+    return {
+      draw(s) {
+        size();
+        const S = YS.SENSES;
+        g.clearRect(0, 0, W, H);
+        // ---- all the way round: the motion eyes ----
+        const top = 4, bandH = Math.round(H * 0.3), X = yaw => W / 2 + (yaw / Math.PI) * (W / 2 - 6), Y = p => top + bandH / 2 - (p / S.PITCH) * (bandH / 2 - 4);
+        g.fillStyle = 'rgba(10,16,24,.75)'; g.fillRect(0, top, W, bandH);
+        for (const e of S.EYES) { // each eye's field, faintly
+          const a = X(e.from * DEG), b = X(e.to * DEG);
+          g.fillStyle = 'rgba(89,255,235,.07)'; g.fillRect(a, top + 2, b - a, bandH - 4);
+        }
+        g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(-S.FRONT_CONE), top, X(S.FRONT_CONE) - X(-S.FRONT_CONE), bandH); // the front eyes, in the middle
+        g.font = '10px system-ui'; g.fillStyle = 'rgba(163,179,197,.8)'; g.textBaseline = 'top';
+        g.textAlign = 'left'; g.fillText('behind', 3, top + 2); g.textAlign = 'right'; g.fillText('behind', W - 3, top + 2);
+        g.textAlign = 'center'; g.fillText('left', X(-90 * DEG), top + 2); g.fillText('right', X(90 * DEG), top + 2);
+        for (const bl of s.blips) smudge(X(bl.yaw), Y(bl.pitch), 7 + 14 * (1 - bl.far), 0.35 + 0.5 * bl.speed, '255,200,120');
+        // ---- the front eyes' tunnel ----
+        const cy = top + bandH + (H - top - bandH) / 2 + 2, R = Math.min(W * 0.32, (H - top - bandH) / 2 - 6), cx = W / 2;
+        const deep = s.depth[0] ?? 1; // 0: a surface right in front, 1: open to the range
+        const gr = g.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
+        gr.addColorStop(0, `rgba(${Math.round(30 + 60 * (1 - deep))},${Math.round(50 + 40 * (1 - deep))},70,.95)`); gr.addColorStop(1, 'rgba(8,12,18,.95)');
+        g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.5; g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
+        // the buzz: a bright arc on the ring, toward the nearest flying fly
+        if (s.buzz) {
+          const ang = -Math.PI / 2 + s.buzz.yaw; // straight ahead is up; right is clockwise
+          g.strokeStyle = `rgba(255,216,74,${Math.min(1, 0.25 + s.buzz.loud * 2)})`; g.lineWidth = 4;
+          g.beginPath(); g.arc(cx, cy, R + 4, ang - 0.35, ang + 0.35); g.stroke();
+        }
+        // light: the little eyes on top
+        for (const [k, x] of [['left', cx - R - 16], ['right', cx + R + 16]]) smudge(x, cy - R + 8, 12, Math.min(1, s.light[k] * 1.6), '255,235,170');
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 11px system-ui';
+        for (const f of s.front) {
+          const k = KIND[f.kind] || KIND.fly, x = cx + (f.yaw / S.FRONT_CONE) * R * 0.92, y = cy - (f.pitch / S.FRONT_CONE) * R * 0.92;
+          const r = Math.max(3, Math.min(10, 120 / Math.max(f.dist, 1)));
+          g.fillStyle = k.c; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
+          if (f.moving) { g.strokeStyle = k.c; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 3, 0, 2 * Math.PI); g.stroke(); }
+          g.fillStyle = '#fff'; g.fillText(`${k.name}${f.stuck ? ' (stuck)' : ''} ${Math.round(f.dist)} cm`, x, y - r - 8);
+        }
+        if (!s.front.length) { g.fillStyle = 'rgba(163,179,197,.7)'; g.font = '11px system-ui'; g.fillText(deep < 0.15 ? 'a wall, close' : 'nothing ahead', cx, cy); }
+      },
+    };
+  };
+})(globalThis.YS = globalThis.YS || {});
+
+// climb · brainview: a robot's brain drawn as it thinks (canvas 2D: no WebGL, and nothing at all while closed). Its
+// layers left to right: the inputs (the senses and the short memory, in labelled groups), two layers of thinking
+// neurons, the outputs (the controls). Each neuron glows with its value, warm for plus and cool for minus. The
+// strongest connections (about 2000 of the 35,000) are lines: warm ones excite, cool ones calm, thicker the stronger,
+// and brighter while the neuron they come from is busy. Tap a neuron to pick it: its own connections light up.
+//   const V = YS.BrainView(canvas, { inputs: [group label of each input], outputs: [label of each output] })
+//   V.set(net)                 a brain (engine/brain.js) to draw; picks its connections
+//   V.draw(keep, { pick, out }) keep: forward()'s layer values (keep[0] the inputs), or null for the bare wiring;
+//                              pick: {layer, i}; out(i, value) -> text shown by each output's label
+//   V.hit(x, y) -> {layer, i} or null   (CSS pixels on the canvas)
+(function (YS) {
+  const LINES = 2000, WARM = '255,138,61', COOL = '89,190,255', BUCKETS = 6;
+  YS.BrainView = function (canvas, opt) {
+    const g = canvas.getContext('2d'), inputs = opt.inputs, outputs = opt.outputs;
+    let net = null, W = 0, H = 0, pos = null, links = [], r = [], groups = [];
+    const LEFT = 84, RIGHT = 124, TOP = 16, BOT = 8;
+
+    function layout() {
+      const d = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
+      if (w === W && h === H && pos) return;
+      W = w; H = h; canvas.width = Math.round(w * d); canvas.height = Math.round(h * d); g.setTransform(d, 0, 0, d, 0, 0);
+      const sizes = net.sizes, cols = sizes.map((_, l) => LEFT + (W - LEFT - RIGHT) * l / (sizes.length - 1));
+      pos = sizes.map((n, l) => {
+        const ys = new Float32Array(n);
+        if (l === 0) { // the inputs, with a little gap between groups
+          const gaps = inputs.reduce((a, gname, i) => a + (i && gname !== inputs[i - 1] ? 1 : 0), 0), gap = 4, step = (H - TOP - BOT - gaps * gap) / Math.max(1, n - 1);
+          let y = TOP; groups = [];
+          for (let i = 0; i < n; i++) {
+            if (i && inputs[i] !== inputs[i - 1]) y += gap;
+            ys[i] = y;
+            if (!i || inputs[i] !== inputs[i - 1]) groups.push({ name: inputs[i] || '', from: y, to: y }); else groups[groups.length - 1].to = y;
+            y += step;
+          }
+        } else { const m = Math.min(1, (n - 1) / 30), span = (H - TOP - BOT) * (0.35 + 0.65 * m), y0 = TOP + (H - TOP - BOT - span) / 2; for (let i = 0; i < n; i++) ys[i] = n > 1 ? y0 + span * i / (n - 1) : H / 2; }
+        return { x: cols[l], ys };
+      });
+      r = sizes.map((n, l) => Math.max(1.2, Math.min(6, (l === 0 ? (H - TOP - BOT) / n : pos[l].ys[1] - pos[l].ys[0] || 12) * 0.4)));
+    }
+
+    const V = {
+      set(n) {
+        net = n; pos = null; W = H = 0; links = [];
+        // each layer's share of the lines, by the square root of how many connections it has
+        const sq = net.layers.map(L => Math.sqrt(L.W.length)), tot = sq.reduce((a, b) => a + b, 0);
+        net.layers.forEach((L, l) => {
+          const k = Math.min(L.W.length, Math.round(LINES * sq[l] / tot)), idx = Uint32Array.from({ length: L.W.length }, (_, i) => i);
+          idx.sort((a, b) => Math.abs(L.W[b]) - Math.abs(L.W[a]));
+          const top = Math.abs(L.W[idx[0]]) || 1;
+          for (let q = 0; q < k; q++) { const i = idx[q]; links.push({ l, from: i % L.nin, to: Math.floor(i / L.nin), w: L.W[i] / top }); }
+        });
+      },
+      hit(x, y) {
+        if (!pos) return null;
+        let best = null, bd = 12;
+        pos.forEach((p, l) => { if (Math.abs(x - p.x) > 12) return; p.ys.forEach((py, i) => { const d = Math.hypot(x - p.x, y - py); if (d < bd) { bd = d; best = { layer: l, i }; } }); });
+        return best;
+      },
+      draw(keep, o = {}) {
+        if (!net) return;
+        layout();
+        g.clearRect(0, 0, W, H);
+        const act = (l, i) => keep && keep[l] ? Math.max(-1, Math.min(1, keep[l][i])) : 0, pick = o.pick;
+        // the lines, in buckets of colour and brightness (one stroke each)
+        const paths = Array.from({ length: 2 * BUCKETS }, () => new Path2D());
+        for (const k of links) {
+          const a = Math.abs(k.w) * (keep ? 0.12 + 0.88 * Math.abs(act(k.l, k.from)) : 0.7);
+          const b = Math.min(BUCKETS - 1, Math.floor(a * BUCKETS)); if (b < 1 && keep) continue;
+          const p = paths[(k.w > 0 ? 0 : BUCKETS) + b], A = pos[k.l], B = pos[k.l + 1];
+          p.moveTo(A.x, A.ys[k.from]); p.lineTo(B.x, B.ys[k.to]);
+        }
+        paths.forEach((p, j) => { const b = j % BUCKETS; g.strokeStyle = `rgba(${j < BUCKETS ? WARM : COOL},${0.05 + 0.16 * b})`; g.lineWidth = 0.5 + 0.35 * b; g.stroke(p); });
+        // the picked neuron's own connections, all of them, brighter
+        if (pick) {
+          for (const [l, into] of [[pick.layer - 1, true], [pick.layer, false]]) {
+            const L = net.layers[l]; if (!L) continue;
+            const m = into ? L.nin : L.n, ws = Array.from({ length: m }, (_, j) => into ? L.W[pick.i * L.nin + j] : L.W[j * L.nin + pick.i]);
+            const top = Math.max(...ws.map(Math.abs)) || 1;
+            ws.forEach((w, j) => {
+              const s = Math.abs(w) / top; if (s < 0.25) return;
+              g.strokeStyle = `rgba(${w > 0 ? WARM : COOL},${0.25 + 0.7 * s})`; g.lineWidth = 0.6 + 2 * s; g.beginPath();
+              if (into) { g.moveTo(pos[l].x, pos[l].ys[j]); g.lineTo(pos[l + 1].x, pos[l + 1].ys[pick.i]); } else { g.moveTo(pos[l].x, pos[l].ys[pick.i]); g.lineTo(pos[l + 1].x, pos[l + 1].ys[j]); }
+              g.stroke();
+            });
+          }
+        }
+        // the neurons
+        pos.forEach((p, l) => p.ys.forEach((y, i) => {
+          const a = act(l, i), m = Math.abs(a);
+          g.fillStyle = m < 0.03 ? 'rgba(120,135,150,.35)' : `rgba(${a > 0 ? '255,170,90' : '110,200,255'},${0.3 + 0.7 * m})`;
+          g.beginPath(); g.arc(p.x, y, r[l] * (0.8 + 0.5 * m), 0, 2 * Math.PI); g.fill();
+        }));
+        if (pick && pos[pick.layer]) { const p = pos[pick.layer]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.ys[pick.i], r[pick.layer] + 4, 0, 2 * Math.PI); g.stroke(); }
+        // labels: the input groups on the left, each output on the right
+        g.font = '11px system-ui'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(163,179,197,.9)'; g.textAlign = 'right';
+        let lastY = -99;
+        for (const gr of groups) { const y = (gr.from + gr.to) / 2; if (y - lastY < 11) continue; lastY = y; g.fillText(gr.name, LEFT - 8, y); }
+        g.textAlign = 'left';
+        const last = pos.length - 1;
+        outputs.forEach((name, i) => {
+          const v = keep && keep[last] ? keep[last][i] : null, t = o.out && v != null ? o.out(i, v) : '';
+          g.fillStyle = t && t.on ? '#ffd84a' : 'rgba(238,242,246,.9)';
+          g.fillText(name + (t && t.text ? ' ' + t.text : ''), pos[last].x + 10, pos[last].ys[i]);
+        });
+        g.textAlign = 'center'; g.fillStyle = 'rgba(163,179,197,.7)'; g.font = '10px system-ui';
+        pos.forEach((p, l) => g.fillText(l === 0 ? 'sees' : l === last ? 'does' : 'thinks', p.x, 6));
+      },
+    };
+    return V;
+  };
+
+  // the hunter brain's labels: each input's group (the senses' groups, merged so they read; then its memory) and
+  // each output, in plain words
+  YS.BrainView.hunterLabels = () => {
+    const eye = { 'ALE-L': 'side eye L', 'ALE-R': 'side eye R', 'PLE-L': 'back eye L', 'PLE-R': 'back eye R' };
+    const inputs = YS.SENSES.layout.map(({ group }) => group.startsWith('front') ? 'front eyes ' + group.slice(5) : eye[group.split(' ')[0]] || group);
+    for (const m of YS.HUNTER.MEMORY) inputs.push(m.startsWith('last') ? 'memory: did' : 'memory: saw');
+    const outputs = ['walk sideways', 'walk ahead', 'turn', 'look up/down', 'sneak', 'leap', 'web', 'snip', 'light', 'fan'];
+    const names = inputs.map((gr, i) => `${gr} \u00b7 ${i < YS.SENSES.size ? YS.SENSES.layout[i].name : YS.HUNTER.MEMORY[i - YS.SENSES.size].replace(/^(last|saw) /, '')}`);
+    return { inputs, outputs, names };
+  };
+  // what an output says, for its label: the numbers as they are, the yes/no ones as yes when it would
+  YS.BrainView.hunterOut = (i, v) => i < YS.HUNTER.CONT ? { text: (v >= 0 ? '+' : '') + Math.max(-1, Math.min(1, v)).toFixed(1), on: Math.abs(v) > 0.3 } : { text: v > 0 ? 'yes' : '', on: v > 0 };
+})(globalThis.YS = globalThis.YS || {});
+
 // Robot brains (brains.html): the Fly hunt's robot brains, the ones taught in the robot gym (trainer.html) and kept on
 // the home server (server.py /api/brains), shown for the player who owns them:
 //   - a card for each: its level (YS.ClimbEnv.skill: the practice level it's at, and how far on to the next), how it
@@ -4574,7 +4818,7 @@ async function show() {
     el.querySelector('.bar i').style.width = lv == null || !measured ? '0' : `${Math.round((lv - n) * 100)}%`;
     const facts = [
       ['Learned by', HOW_LEARNED(m) + (m.rounds ? ` (${plural(m.rounds, 'session')})` : '')],
-      ...(m.steps ? [['Practised', `${(m.steps / 1e6).toFixed(m.steps < 1e6 ? 2 : 1)} million choices (${mins(m.steps * ENV.DT * ENV.REPEAT)} of hunting)`]] : []),
+      ...(m.steps ? [['Practised', `${m.steps >= 1e6 ? (m.steps / 1e6).toFixed(1) + ' million' : Math.max(1, Math.round(m.steps / 1e3)) + ' thousand'} choices (${mins(m.steps * ENV.DT * ENV.REPEAT)} of hunting)`]] : []),
       ...(m.lessons ? [['Your lessons', mins(m.lessons / 10)]] : []),
       ...(m.picks ? [['Your picks', `followed ${plural(m.picks, 'pick')}`]] : []),
       ...(h ? [['With you', `${plural(h.flies, 'fly')} caught in ${mins(h.secs)}` + (h.treats ? `, ${plural(h.treats, 'treat')}` : '') + (h.drove ? `, ${mins(h.drove)} driven by you` : '')]] : []),
@@ -4584,6 +4828,7 @@ async function show() {
     for (const [k, v] of facts) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
     const row = el.querySelector('.row'), btn = (t, fn, primary) => { const x = document.createElement('button'); x.textContent = t; x.onclick = fn; if (primary) x.className = 'primary'; row.append(x); return x; };
     btn(b.name === inUse ? 'Stop hunting with it' : 'Hunt with this one', () => { YS.store.set('ys-climb-brain', b.name === inUse ? '' : b.name); YS.store.flush(); show(); YS.ui.toast(b.name === inUse ? 'The robots will use their own brain' : `${b.name} will hunt with you!`, 1300); });
+    btn('Look inside', () => openInside(b));
     if (canPick) btn('Which hunt was better?', () => openPick(b), true);
     cards.append(el);
     chart(el.querySelector('canvas'), YS.Hunter.curve.points(m));
@@ -4688,8 +4933,9 @@ function choose(which) { // 1: the first, 2: the second, 0: the same
 $('pickA').onclick = () => choose(1); $('pickB').onclick = () => choose(2); $('pickS').onclick = () => choose(0);
 $('again').onclick = () => { if (picking && !picking.chosen) play(); };
 $('pickx').onclick = () => { $('pick').hidden = true; picking = null; };
-addEventListener('keydown', e => { if (picking && e.code === 'Escape') $('pickx').onclick(); });
+addEventListener('keydown', e => { if (e.code !== 'Escape') return; if (picking) $('pickx').onclick(); if (look) $('insidex').onclick(); });
 YS.loop(dt => {
+  insideTick(dt);
   if (!picking) return;
   picking.A.tick(dt); picking.B.tick(dt);
   if (picking.A.done && picking.B.done && !picking.chosen && $('pickA').disabled) {
@@ -4698,8 +4944,72 @@ YS.loop(dt => {
   }
 });
 
+// ---- look inside: the brain view (brainview.js) of a brain, and of its snapshots as it learned (the robot gym keeps
+// them): a scrubber, and a time-lapse that blends one snapshot into the next, from random static to pathways. It is
+// shown thinking about one moment: the start of a practice hunt, with a still fly about ----
+const labels = YS.BrainView.hunterLabels(), inside = YS.BrainView($('insidecv'), labels), HOWS = { copied: 'copying', practised: 'practising', lessons: 'your lessons', picks: 'practising with your picks' };
+let look = null; // {b, nets: [{net, steps, skill, how}], x: the moment's inputs, at, playing, pick}
+function moment(net) {
+  const e = YS.ClimbEnv(), obs = e.reset(3, 0);
+  return net.sizes[0] > N_S ? YS.Hunter.mind().see(obs).slice() : obs;
+}
+async function openInside(b) {
+  const j = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!j) { YS.ui.toast('Couldn\u2019t get that brain', 1300); return; }
+  const now = YS.Brain.load(j), nets = [];
+  for (let i = 0; i < (b.ckpts || 0); i++) {
+    const c = await fetch(`/api/brains/ckpt?name=${encodeURIComponent(b.name)}&i=${i}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (c) try { nets.push({ net: YS.Brain.unsqueeze(c), steps: c.steps, skill: c.skill / 100, how: YS.Hunter.curve.HOW[c.how] }); } catch (e) { /* a snapshot of another shape */ }
+  }
+  const pts = YS.Hunter.curve.points(now.meta || {});
+  nets.push({ net: now, steps: now.meta.steps || 0, skill: pts.length ? pts[pts.length - 1].skill : null, how: null, now: true });
+  look = { b, nets, x: moment(now), at: nets.length - 1, playing: false, pick: null, shown: -1 };
+  $('insideh').textContent = `Inside ${b.name}\u2019s brain`;
+  $('scrub').max = String(nets.length - 1); $('scrub').value = String(look.at);
+  $('lapse').hidden = $('scrub').hidden = nets.length < 2;
+  $('insidenote').textContent = nets.length < 2 ? 'No snapshots of it learning yet: they come from the robot gym (teach or practise it, then keep it).' : `${nets.length - 1} snapshots of it learning. Slide, or press Watch it learn.`;
+  $('inside').hidden = false;
+}
+// the brain at a point along its snapshots (between two: a blend of both)
+function blended(at) {
+  const i = Math.floor(at), f = at - i, A = look.nets[i], B = look.nets[Math.min(i + 1, look.nets.length - 1)];
+  if (f < 1e-3 || A === B || A.net.sizes.join() !== B.net.sizes.join()) return A.net;
+  const net = YS.Brain.create({ sizes: A.net.sizes });
+  net.layers.forEach((L, l) => { for (const k of ['W', 'b']) { const P = L[k], a = A.net.layers[l][k], b = B.net.layers[l][k]; for (let q = 0; q < P.length; q++) P[q] = a[q] + (b[q] - a[q]) * f; } });
+  return net;
+}
+const big = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : n >= 1e3 ? `${Math.round(n / 1e3)} thousand` : String(n);
+function whenText(k) {
+  const s = look.nets[k];
+  if (s.now) return 'Now' + (s.skill != null ? `: level ${Math.floor(s.skill) + 1}` : '');
+  if (k === 0 && !s.steps && !s.skill) return 'The start: random';
+  return `After ${HOWS[s.how] || 'learning'}` + (s.steps ? ` (${big(s.steps)} practice choices)` : '') + (s.skill ? `: level ${Math.floor(s.skill) + 1}` : '');
+}
+let insideT = 0;
+function insideTick(dt) {
+  if (!look) return;
+  if (look.playing) {
+    look.at = Math.min(look.nets.length - 1, look.at + dt / 1.2); $('scrub').value = String(look.at);
+    if (look.at >= look.nets.length - 1) { look.playing = false; $('lapse').textContent = 'Watch it learn'; }
+  }
+  if ((insideT -= dt) > 0) return;
+  insideT = 1 / 15;
+  if (look.shown !== look.at) { look.shown = look.at; look.net = blended(look.at); inside.set(look.net); YS.ui.text('when', whenText(Math.round(look.at))); }
+  const keep = []; YS.Brain.forward(look.net, look.x.length === look.net.sizes[0] ? look.x : new Float32Array(look.net.sizes[0]), keep);
+  inside.draw(keep, { pick: look.pick, out: YS.BrainView.hunterOut });
+}
+$('scrub').oninput = () => { look.at = +$('scrub').value; look.playing = false; $('lapse').textContent = 'Watch it learn'; };
+$('lapse').onclick = () => { look.playing = !look.playing; if (look.playing && look.at >= look.nets.length - 1) look.at = 0; $('lapse').textContent = look.playing ? 'Pause' : 'Watch it learn'; };
+$('insidex').onclick = () => { $('inside').hidden = true; look = null; };
+$('insidecv').addEventListener('pointerdown', e => {
+  if (!look) return;
+  const r = $('insidecv').getBoundingClientRect(), h = inside.hit(e.clientX - r.left, e.clientY - r.top), last = look.net.sizes.length - 1;
+  look.pick = h; insideT = 0;
+  $('insidenote').textContent = !h ? '' : h.layer === 0 ? `It sees: ${labels.names[h.i]}` : h.layer === last ? `It does: ${labels.outputs[h.i]}` : `Thinking neuron ${h.i + 1} of layer ${h.layer}: its own connections are lit up.`;
+});
+
 show().catch(() => say('The arcade server didn’t answer. Try again in a moment.'));
-YS.brainsPage = { show, openPick, choose, get picking() { return picking; }, Clip };
+YS.brainsPage = { show, openPick, choose, get picking() { return picking; }, Clip, openInside, get look() { return look; } };
 }
 
 </script>

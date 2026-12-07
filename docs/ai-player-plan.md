@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1–5 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–5 started 2026-12-07): take the wheel, treats, pick the better hunt, the brain stats page and the eye view (the sense view; the rendered 8-eye view not done) are in. Phase 6 not started.
+Status: **phases 1–6 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–6 started 2026-12-07). Left for later: the rendered 8-eye view, growing brains (Net2Net) and NEAT.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -123,6 +123,14 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
 - **The eye view** (Eyes, V, in the Fly hunt): a panel drawn from the senses ten times a second, only while open: the four motion eyes all round (smudges), the front eyes' tunnel (named things with distances, depth tint), light and buzz. V cycles your spider (or the one you drive), each robot, off. Play is bit-identical with it open (harness, seed 7). The rendered 8-eye view (framebuffers) is left for later.
 - The dock now has ten buttons and wraps onto two rows.
 - **Not measured yet**: whether her picks help. They'd need a few dozen picks, then practice with and without "Follow my picks" on the every-level test.
+
+### Phase 6 as built
+- **The brain view** (`games/climb/brainview.js`, canvas 2D) in the Fly hunt: the Brain button (N), shown while a robot with a learned brain is along. Inputs in labelled groups (front eyes 1–3, depth, side and back eyes, buzz, light, body, memory), the two thinking layers, the outputs with their values (yes/no ones say "yes" when they would). Neurons glow warm or cool with their values; about 2000 of the 35,000 connections are drawn (each layer's share by the square root of its size, its strongest), warm or cool by sign, brighter while their neuron is busy, at 15 frames a second. Closed, it costs nothing: the brain isn't even asked for its layers.
+- **Slow-mo**: open, the game runs at a quarter speed, only when hunting alone (a toggle in the panel). While she drives the robot, it shows its brain resting.
+- **Tap a neuron**: an input says what it senses, an output what it does. A thinking neuron says which three things it listens to most (and whether they excite or calm it), and shows the three moments it fired hardest (a second or more apart, kept as the hunt goes on), each drawn by the eye view from the senses it had then (`YS.SpiderSenses.decode`).
+- **Snapshots and the time-lapse**: the gym keeps up to 24 snapshots of a brain as it learns, a byte a number (about 47 KB each for a 2 × 128 brain). That's its random start, after each round of copying, every 10 practice lessons and after lessons, thinned like the curve. The server keeps them with the brain (`/api/brains/ckpt`). On the brains page, "Look inside" shows the brain thinking about one moment, with a scrubber over its snapshots and "Watch it learn", which blends each into the next: random static, then pathways.
+- Not done: new neurons appearing as it grows (brains don't grow yet: Net2Net is still to come), and NEAT.
+- Human play with no robot is still bit-identical (the replay harness, seeds 3, 7 and 11).
 
 ## 1. How the Fly hunt works today
 

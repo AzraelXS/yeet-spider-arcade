@@ -166,6 +166,14 @@ exactly the game a person does:
   round (moving things as smudges), the front eyes' tunnel (each thing named, with its distance; depth tints it),
   the light eyes and the buzz. V cycles: the spider being driven, each robot, off. It only reads (no noise, no
   randomness), so play is unchanged with it open.
+- **The brain view** (brainview.js `YS.BrainView(canvas, {inputs, outputs})`, game.js; the Brain button, N, shown
+  while a robot with a learned brain is along): canvas 2D, nothing at all while closed. Inputs (grouped, labelled:
+  `YS.BrainView.hunterLabels()`), the thinking layers and the outputs; neurons glow with their values (warm plus,
+  cool minus), the strongest ~2000 connections are lines (warm excite, cool calm, brighter while their neuron is
+  busy), redrawn 15 times a second. Open, the robot's `BrainPilot.keep` gets each decision's layer values
+  (`YS.Hunter.player(net).act(senses, keep)`), and the game runs at a quarter speed (Slow-mo; hunting alone only).
+  Tap a neuron: what it sees or does, or for a thinking one, what it listens to most and its three strongest
+  moments (a second or more apart; their senses drawn by the eye view, `YS.SpiderSenses.decode(vec)`).
 - **scene.js** `YS.ClimbScene(g, sdf)`: the drawing helpers (kitchen shapes, silk, lines, shadows, the fading
   spider, `spiderOf(climber, {look, squint, eat})`), shared by the Fly hunt and the brains page's clips.
 - **senses.js** `YS.SpiderSenses(match, driver, {noise})`: what one spider can tell, the way a jumping spider can:
@@ -253,11 +261,17 @@ exactly the game a person does:
   `{player, name, brain}`, `forget`; `data/brains/<player id>/`, at most 20, numbers and a few fixed words only),
   downloaded, or opened from a file. "Use in the Fly hunt" (the `ys-climb-brain` setting) gives it to the Fly
   hunt's robots from the next visit (a recording of the hunt ends when one comes, and its lessons begin);
-  `?brain=off` turns it off for a visit. Kept brains may carry `curve`, `rounds`, `picks`.
+  `?brain=off` turns it off for a visit. Kept brains may carry `curve`, `rounds`, `picks`. **Snapshots**: as a
+  brain learns, the gym keeps up to 24 of it (`YS.Brain.squeeze`: a byte a number, each layer scaled by its
+  largest; its random start, after each round of copying, every 10 practice lessons, after lessons), sends them
+  after keeping it (`POST /api/brains/ckpt {player, name, i, ckpt}`; keeping a brain again clears its old ones) and
+  reads them back when it's opened (`GET /api/brains/ckpt?name=&i=`; the list says how many each has).
 - **The brains page** (`play/brains.html`, from `games/brains/`; in the Play menu as Robot brains): the player's
   kept brains as cards, and "Which hunt was better?": two clips of the brain at its level from the same seed with
   its own rolls (as in practice), played by the env a frame at a time and drawn with scene.js; "Watch again"
-  replays them exactly. Each pick is sent like a lesson (only with recordings on).
+  replays them exactly. Each pick is sent like a lesson (only with recordings on). "Look inside": the brain view of
+  the brain, thinking about one moment (a practice hunt's start), with a scrubber over its snapshots and "Watch it
+  learn", a time-lapse that blends each snapshot into the next.
 
 **Checking a change to the fly hunt** (`tools/`): `python3 tools/harness.py compare A.html B.html` makes
 `.harness/compare.html`, which plays one scripted session (keys, mouse, a fake game controller, seeded randomness

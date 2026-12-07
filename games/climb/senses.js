@@ -177,4 +177,20 @@
     return out;
   };
   YS.SpiderSenses.things = things;
+  // s.vec (or a recording's senses: -1..1) back into the plain parts the eye view draws: what a brain was given at
+  // some moment, as a picture (the brain view shows a neuron's best moments with it)
+  YS.SpiderSenses.decode = v => {
+    const out = { front: [], blips: [], buzz: null, light: { left: v[at.light], right: v[at.light + 1] }, depth: S.DEPTH.map((_, i) => v[at.depth + i]) };
+    for (let i = 0; i < S.FRONT_N; i++) {
+      const o = at['front' + (i + 1)]; if (v[o] < 0.5) continue;
+      let k = 0; for (let j = 1; j < S.KINDS.length; j++) if (v[o + 1 + j] > v[o + 1 + k]) k = j;
+      out.front.push({ kind: S.KINDS[k], yaw: v[o + 5] * S.FRONT_CONE, pitch: v[o + 6] * S.FRONT_CONE, dist: v[o + 7] * 100, moving: v[o + 8] > 0.5, stuck: v[o + 9] > 0.5 });
+    }
+    for (const e of S.EYES) for (let i = 0; i < S.BLIPS; i++) {
+      const o = at[`${e.name} ${i + 1}`]; if (v[o] < 0.5) continue;
+      out.blips.push({ eye: e.name, yaw: Math.atan2(v[o + 1], v[o + 2]), pitch: v[o + 3] * Math.PI / 2, far: v[o + 4], speed: v[o + 5] });
+    }
+    if (v[at.buzz] > 0) out.buzz = { loud: v[at.buzz], yaw: Math.atan2(v[at.buzz + 1], v[at.buzz + 2]), pitch: v[at.buzz + 3] * Math.PI / 2 };
+    return out;
+  };
 })(globalThis.YS = globalThis.YS || {});

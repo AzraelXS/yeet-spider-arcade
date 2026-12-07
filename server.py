@@ -33,6 +33,9 @@ only if started with --recordings on.
 
 Robot brains (the robot gym, play/trainer.html; shown on play/brains.html): GET /api/brains (yours), /api/brains/get?name=, POST /api/brains
 {name, brain} (keep one, at most BRAINS_MAX) and /api/brains/forget {name}. Kept in data/brains/<player id>/.
+Each brain may have snapshots from as it learned (the brain view's time-lapse): POST /api/brains/ckpt {name, i, ckpt}
+after keeping it (keeping a brain again clears its old ones), GET /api/brains/ckpt?name=&i=; at most CKPT_MAX each,
+the numbers squeezed to one byte each.
 
 Forgotten password: a player can give a grown-up's email (optional; one email can be on several players).
 "Forgot your password?" then emails a link that works once, for an hour. How it sends mail is in data/mail.json
@@ -72,6 +75,7 @@ RECORD_TAKE = re.compile(r'^[a-z0-9]{8,32}$')
 RECORD_WORD = re.compile(r'^[A-Za-z]{1,8}$')     # the only words a recording may hold: control names ('light', 'fan'...)
 RECORD_B64 = re.compile(r'^[A-Za-z0-9+/=]*$')
 BRAINS_MAX = 20             # learned robot brains one player can keep (each at most MAX_BODY)
+CKPT_MAX = 24               # snapshots of each brain as it learned (each about a quarter of the brain's size)
 BRAIN_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 _-]{0,19}$')
 
 
@@ -476,10 +480,60 @@ class Brains:
                 return False
             brain = dict(brain, name=name)
             brain['meta'] = dict(brain['meta'], saved=int(time.time()))
+            self._drop_ckpts(d, name)  # a new version: its snapshots come after
             with open(f + '.tmp', 'w', encoding='utf-8') as out:
                 json.dump(brain, out, separators=(',', ':'))
             os.replace(f + '.tmp', f)
         return True
+
+    @staticmethod
+    def clean_ckpt(c):
+        """a snapshot if it is one, else None: {v, sizes, q (int8 numbers, base64), scales (each layer's W and b), steps,
+        skill, how}"""
+        if not isinstance(c, dict) or set(c) != {'v', 'sizes', 'q', 'scales', 'steps', 'skill', 'how'} or c['v'] != 1:
+            return None
+        sizes = c['sizes']
+        if not (isinstance(sizes, list) and 2 <= len(sizes) <= 6 and all(isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 1024 for n in sizes)):
+            return None
+        count = sum(sizes[i] * sizes[i + 1] + sizes[i + 1] for i in range(len(sizes) - 1))
+        if not (isinstance(c['q'], str) and RECORD_B64.match(c['q']) and len(c['q']) == 4 * math.ceil(count / 3)):
+            return None
+        sc = c['scales']
+        if not (isinstance(sc, list) and len(sc) == 2 * (len(sizes) - 1) and all(
+                isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and 0 <= x <= 1e3 for x in sc)):
+            return None
+        if not all(isinstance(c[k], int) and not isinstance(c[k], bool) and 0 <= c[k] < 2 ** 53 for k in ('steps', 'skill', 'how')):
+            return None
+        return c
+
+    def put_ckpt(self, pid, name, i, c):
+        """False when there's no such brain"""
+        d = self._dir(pid)
+        with self.lock:
+            f = self._file(d, name)
+            if not os.path.exists(f):
+                return False
+            g = f[:-len('.json')] + f'.c{i}.ckpt'
+            with open(g + '.tmp', 'w', encoding='utf-8') as out:
+                json.dump(c, out, separators=(',', ':'))
+            os.replace(g + '.tmp', g)
+        return True
+
+    def get_ckpt(self, pid, name, i):
+        if not (isinstance(name, str) and BRAIN_NAME.match(name)) or not (isinstance(i, int) and 0 <= i < CKPT_MAX):
+            return None
+        try:
+            with open(self._file(self._dir(pid), name)[:-len('.json')] + f'.c{i}.ckpt', 'rb') as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def _drop_ckpts(self, d, name):
+        for i in range(CKPT_MAX):
+            try:
+                os.remove(self._file(d, name)[:-len('.json')] + f'.c{i}.ckpt')
+            except OSError:
+                pass
 
     def get(self, pid, name):
         if not (isinstance(name, str) and BRAIN_NAME.match(name)):
@@ -501,7 +555,9 @@ class Brains:
                 try:
                     with open(path, encoding='utf-8') as f:
                         b = json.load(f)
-                    out.append({'name': b['name'], 'sizes': b['sizes'], 'meta': b.get('meta', {})})
+                    stem = path[:-len('.json')]
+                    ckpts = sum(1 for i in range(CKPT_MAX) if os.path.exists(stem + f'.c{i}.ckpt'))
+                    out.append({'name': b['name'], 'sizes': b['sizes'], 'meta': b.get('meta', {}), 'ckpts': ckpts})
                 except (OSError, ValueError, KeyError):
                     pass
         return sorted(out, key=lambda b: -b['meta'].get('saved', 0))
@@ -513,6 +569,7 @@ class Brains:
                     os.remove(self._file(self._dir(pid), name))
                 except OSError:
                     pass
+                self._drop_ckpts(self._dir(pid), name)
 
 
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -902,10 +959,15 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         if path == '/api/live':
             return self.live()
-        if path in ('/api/brains', '/api/brains/get'):  # your own robot brains: the list, or one
+        if path in ('/api/brains', '/api/brains/get', '/api/brains/ckpt'):  # your own robot brains: the list, one, a snapshot
             pid = self.player_id()
             if pid is None:
                 return self.fail(401, 'Nobody is logged in.')
+            if path.endswith('/ckpt'):
+                q = parse_qs(urlsplit(self.path).query)
+                i = (q.get('i') or [''])[0]
+                body = self.brains.get_ckpt(pid, (q.get('name') or [''])[0], int(i) if i.isdigit() and len(i) < 4 else -1)
+                return self.send(200, body) if body is not None else self.fail(404, 'no such snapshot')
             if path.endswith('/get'):
                 body = self.brains.get(pid, (parse_qs(urlsplit(self.path).query).get('name') or [''])[0])
                 return self.send(200, body) if body is not None else self.fail(404, 'no such brain')
@@ -1076,7 +1138,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.fail(401, 'The password isn’t right.')
             self.db.set_email(pid, email or None)
             return self.send(200, {'ok': True, 'email': email or None})
-        if path in ('/api/brains', '/api/brains/forget'):  # keep a robot brain (replacing one of the same name), or delete one
+        if path in ('/api/brains', '/api/brains/forget', '/api/brains/ckpt'):  # keep a robot brain (replacing one of the same name), delete one, or add a snapshot
             pid = self.player_id()
             if pid is None:
                 return self.fail(401, 'Nobody is logged in.')
@@ -1088,6 +1150,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send(200, {'ok': True})
             if b.get('player') != pid:
                 return self.fail(409, 'Someone else is logged in now.')
+            if path.endswith('/ckpt'):
+                i, c = b.get('i'), self.brains.clean_ckpt(b.get('ckpt'))
+                if not (isinstance(i, int) and not isinstance(i, bool) and 0 <= i < CKPT_MAX) or c is None:
+                    return self.fail(400, 'That isn’t a snapshot.')
+                return self.send(200, {'ok': True}) if self.brains.put_ckpt(pid, name, i, c) else self.fail(404, 'no such brain')
             brain = self.brains.clean(b.get('brain'))
             if brain is None:
                 return self.fail(400, 'That isn’t a brain.')
