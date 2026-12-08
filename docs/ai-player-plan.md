@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1–9 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–9 started 2026-12-07). Left for later: the rendered 8-eye view and NEAT.
+Status: **phases 1–10 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–9 started 2026-12-07, phase 10 on 2026-12-08). Left for later: the rendered 8-eye view and NEAT.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -148,7 +148,7 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
 - **After a long fall**: a tip (once in two minutes at most) that Reset (R) goes back up to the counter; the hint says so too.
 - **Result** (scripted robot, 28 seeded hunts a level, before → after): level 4 (slow flies) – → 0.69, level 5 0.02 → 0.89, level 6 – → 0.75, level 7 0.11 → 0.82. Level 3 is unchanged (4.12 → 4.04: its flies are placed by the env). The gym is still deterministic ("Run it twice", 3 seeds).
 - **What changes for people**: this is a change to the game itself, so human play is no longer bit-identical to the build before (new replay hashes, seeds 3, 7, 11: `52791748`, `b80ed8d5`, `48a9706`). Takes recorded before it don't replay exactly any more (their flies went elsewhere), but their samples (senses and actions) still teach by copying. Kept brains still fit (the senses are the same) and should find more to catch.
-- **Not measured yet**: practice from level 3 up with the new flies. The free-fly levels still ask for 1 fly a minute to move up (`CURRICULUM`), a bit more than the scripted robot manages (0.7–0.9).
+- **Not measured yet**: practice from level 3 up with the new flies. The free-fly levels still ask for 1 fly a minute to move up (`CURRICULUM`), a bit more than the scripted robot manages (0.7–0.9). (Phase 10 measured it and lowered them.)
 
 ### Phase 9 as built: the crab walk, for people and robots
 - **People** (asked for: walking like a first-person game, to crab-walk while doing uppies): the spider keeps facing where you look as it walks. A / D (and the sticks' sideways) step sideways, S backs up; before, it turned to face whichever way it walked. Measured in the live game: holding W, S, A or D, the body stayed 0° off the look, and moved straight ahead, back, left or right. Uppies work while crab-walking. The leap still goes where you look.
@@ -157,6 +157,33 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
 - **Recordings**: frames keep it as flag 4; takes from before it replay without (exactly, as before). A new take with 642 crab-walking frames replayed exactly (250 of 250 sense samples, and the spider ended in the same place).
 - **Human play changes on purpose**: new replay hashes (seeds 3, 7, 11: `bd239491`, `69f9218d`, `2d138f47`). The harness's made-up input was written for the old walk, so it catches fewer flies now; it checks sameness, not skill.
 - **Not measured yet**: copying her new (crab) hunts, and practice from level 3 up, against brains from before.
+
+### Phase 10 as built: measured, and tuned so brains climb
+- The plan had no phase 10; this one measures practice with phase 8's flies and phase 9's crab walk, and fixes what held it back. Before it, no brain had got past level 2.
+- **The robot a brain learns from, measured** (28 seeded hunts a level, flies a minute; "steady" is the scripted robot under a brain's limits, what's copied):
+
+| level | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| scripted robot | 9.31 | 7.28 | 4.69 | 4.08 | 0.61 | 0.72 | 0.57 | 0.86 |
+| steady (what's copied) | 8.18 | 5.46 | 2.94 | 2.63 | 0.29 | 0.59 | 0.59 | 0.63 |
+| old goal to move up | 6 | 3 | **3** | **3** | **1** | **1** | **1** | – |
+| **new goal** | 6 | 3 | 1.75 | 1.5 | 0.2 | 0.35 | 0.35 | – |
+
+- **Finding 1: the goals asked more than the teacher can do.** From level 2 up, moving on needed more flies a minute than the steady robot catches. The goals are now about 60% of it (`YS.ENV.CURRICULUM`). A brain's level (its `skill`, the brains page's bar) is measured against these, so kept brains may show a higher level than before.
+- **Finding 2: practice judged it on its wobbly hunts.** Practice hunts roll the brain's actions (a wobble on every walk and look, coins for the buttons). The Fly hunt plays its likelier choices, and on hard levels that hunts about twice as well: at level 2, "Curve test" caught 0.3 flies a minute rolling and 0.65 for real; 0.88 and 2.38 at lesson 71 below. Now, once the rolled rate is halfway to the goal, every 10 lessons it also hunts its own way on 14 set hunts, and that can move it up too (the lesson's row shows "its own way: …").
+- **Tried and dropped**: a reward for creeping slowly with prey close (potential-based, like the hints). Over 80 lessons at level 2 it did worse than without (0.22 flies a minute against 1.09). Skipping level 2 (practising from level 3) didn't help either: about 0.1 at level 3 after 50 lessons. What the brain lacked there was found by measuring where flies noticed it: it walks up at about 6 cm/s, right at the run speed, and is noticed 1.6 cm away, too far to lunge (the robot leaps from about 1 cm).
+- **Result**: "Curve test" (stuck at level 2 for 0.7M decisions), from level 2 with the new rules (seed 1): up at lesson 71 (its own way 2.38), up at 87 (2.35), and on (seed 3) through levels 4, 5 and 6 at lessons 10, 28 and 41, to the whole kitchen. About 33 minutes of practice in all (200 lessons). Kept on the test server as "Phase ten top". Hunting its own way (28 hunts a level):
+
+| level | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| "Curve test" before | 9.44 | 3.67 | 0.65 | 0.38 | 0.28 | 0.23 | 0.30 | 0.29 |
+| "Phase ten top" | 8.01 | 5.01 | 3.36 | 2.15 | 1.19 | 1.45 | 1.59 | 1.70 |
+| scripted robot | 9.31 | 7.28 | 4.69 | 4.08 | 0.61 | 0.72 | 0.57 | 0.86 |
+
+  Where flies fly free (levels 4–7), it catches about twice as many as the scripted robot. It lost a little at level 0 (a quarter of practice hunts are at lower levels, which keeps most of it).
+- **Finding 3: the switches.** It had taken to tapping the light and fan switches, about 3 times a minute (no reward or cost either way, so nothing stopped it). Flipping doesn't help it: switches blocked, it caught 1.55 flies a minute at level 5 (1.51 with) and 1.39 at level 7 (1.57). In the Fly hunt that would make her lamp flicker. Now a flip costs a little in practice (`YS.ENV.FLIP`, −0.05; 40 more lessons halved its flips to about 1.3 a minute, catches the same), and in the Fly hunt a robot's brain flips a switch at most once every 30 s (`BrainPilot`; checked with a brain told to always flip: 0, 30, 60, 90 s).
+- The gym is still deterministic (Run it twice, 2 seeds, level 7, the brain). Human play is still bit-identical (the replay harness, seed 7, old build against new: same, `69f9218d`); only the gym's rewards, its level goals and a robot brain's switch flips changed.
+- **Not measured**: copying her crab-walk recordings (the home server's recordings are all from before phase 9), and practice from a freshly taught brain all the way up.
 
 ## 1. How the Fly hunt works today
 

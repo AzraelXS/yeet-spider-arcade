@@ -2545,8 +2545,8 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
-// Rewards: a fly +1, a golden one +3, a long fall with no safety line -0.5, and a little for every tenth of a second
-// it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
+// Rewards: a fly +1, a golden one +3, a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
+// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
@@ -2555,6 +2555,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
+    FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
@@ -2566,8 +2567,11 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
     ],
-    // practice (the robot gym) moves up a level when the last 40 hunts there average this many flies a minute
-    CURRICULUM: [6, 3, 3, 3, 1, 1, 1],
+    // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
+    // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
+    // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
+    // than the robot it learns from can do
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -2640,7 +2644,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
         if (a.snip) d.cutLine();
-        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; }
+        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
         if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -2943,7 +2947,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
 // Practising (RL, the robot gym): the numbers are the middle of a bell curve (its width, meta.std, is learned too),
 // the yes/no ones a coin with those odds: YS.Hunter.sample rolls an action and says how likely it was (logp).
 (function (YS) {
-  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
+  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10, FLIP_EVERY = 30;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
   const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
@@ -3096,7 +3100,9 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
-      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
+      // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
+      // would make the lamp flicker; flipping doesn't help it hunt)
+      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
     };
     // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
@@ -6832,8 +6838,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
-// Rewards: a fly +1, a golden one +3, a long fall with no safety line -0.5, and a little for every tenth of a second
-// it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
+// Rewards: a fly +1, a golden one +3, a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
+// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
@@ -6842,6 +6848,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
+    FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
@@ -6853,8 +6860,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
     ],
-    // practice (the robot gym) moves up a level when the last 40 hunts there average this many flies a minute
-    CURRICULUM: [6, 3, 3, 3, 1, 1, 1],
+    // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
+    // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
+    // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
+    // than the robot it learns from can do
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -6927,7 +6937,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
         if (a.snip) d.cutLine();
-        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; }
+        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
         if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -7230,7 +7240,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // Practising (RL, the robot gym): the numbers are the middle of a bell curve (its width, meta.std, is learned too),
 // the yes/no ones a coin with those odds: YS.Hunter.sample rolls an action and says how likely it was (logp).
 (function (YS) {
-  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
+  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10, FLIP_EVERY = 30;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
   const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
@@ -7383,7 +7393,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
-      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
+      // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
+      // would make the lamp flicker; flipping doesn't help it hunt)
+      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
     };
     // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
@@ -8214,7 +8226,7 @@ const lastSkill = () => { const p = YS.Hunter.curve.points(brain.meta || {}); re
 // ---- growing (YS.Hunter.grow, Net2Net): more neurons in each thinking layer, each starting as a copy of one already
 // there, so it hunts just as before; practice then teaches the new ones something of their own. Practice grows it by
 // itself when it's stuck: GROW_AFTER lessons at a level with no real gain there (and as long since it last grew) ----
-const GROW_AFTER = 40;
+const GROW_AFTER = 40, OWN_EVERY = 10, OWN_HUNTS = 14;
 function growBrain(json, steps, seed) {
   const net = YS.Brain.load(json), before = net.sizes.slice(1, -1).join(' × ');
   if (!YS.Hunter.grow(net, YS.HUNTER.GROW, seed)) return null;
@@ -8303,7 +8315,7 @@ async function practise(opt = {}) {
     const prefK = picks && likes ? opt.prefK ?? PREF_K : 0;
     let bcSet = joinSets([await gatherScripted(opt.bc || 20000), ...(lessons ? [(await gatherLessons()).chunks] : [])]), bcFrom = 0, levelFrom = 0, coachedAt = -1, reload = false;
     const growing = opt.grow ?? $('pgrow').checked, growAfter = opt.growAfter || GROW_AFTER;
-    let best = 0, bestAt = 0, grewAt = 0; // its best at this level (its last 40 hunts) and when, for growing when stuck
+    let best = 0, bestAt = 0, grewAt = 0, ownAt = -OWN_EVERY; // its best at this level (its last 40 hunts) and when, for growing when stuck
     let policy = brain, value = YS.Brain.save(YS.Brain.create({ sizes: [N_IN, ...VALUE, 1], seed: 7 }));
     const lastHunts = {}; // the last hunts at each level, to see when to move up
     const t$ = $('its'); t$.hidden = false;
@@ -8335,8 +8347,17 @@ async function practise(opt = {}) {
       const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
       const row = { it, level: P.level, perMin, here: perMin[P.level], starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
       // up a level, when it is good enough at this one (and has played enough hunts there to tell)
-      const need = ENV.CURRICULUM[P.level];
-      if (need !== undefined && (lastHunts[P.level] || []).length >= 20 && perMin[P.level] >= need) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; best = 0; bestAt = it; }
+      // Its practice hunts roll their actions (a wobble on every walk and look, and coin tosses for the buttons), and
+      // hunt worse than it does for real (the Fly hunt plays its likelier choices): at level 2 it caught 0.3 flies a
+      // minute rolling and 0.65 for real. So once it is halfway there, every OWN_EVERY lessons it also hunts its own
+      // way, on OWN_HUNTS set hunts, and that counts too
+      const need = ENV.CURRICULUM[P.level], enough = (lastHunts[P.level] || []).length >= 20;
+      let up = need !== undefined && enough && perMin[P.level] >= need;
+      if (need !== undefined && enough && !up && !warm && perMin[P.level] >= need / 2 && it - ownAt >= OWN_EVERY) {
+        ownAt = it; const own = await bench({ level: P.level, policy: 'brain', hunts: OWN_HUNTS });
+        row.own = own.perMin; up = own.perMin >= need;
+      }
+      if (up) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; best = 0; bestAt = it; ownAt = -OWN_EVERY; }
       // stuck, and growing is on: more neurons (it hunts just as before), and the learner starts again from the grown brain
       else if (growing && !warm && (lastHunts[P.level] || []).length >= 20 && it - Math.max(levelFrom, bestAt, grewAt) >= growAfter && YS.Hunter.canGrow(policy)) {
         policy.meta = { ...policy.meta, curve: P.meta.curve };
@@ -8364,7 +8385,7 @@ async function practise(opt = {}) {
       }
       P.hist.push(row);
       drawPractice(P.hist);
-      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level}${row.up ? ' → ' + P.level : ''}</td><td>${row.here ?? '–'}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
+      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level}${row.up ? ' → ' + P.level : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
       t$.scrollTop = t$.scrollHeight;
       const warnings = [];
       if (row.flips > 1) warnings.push('it is flipping the switches a lot');

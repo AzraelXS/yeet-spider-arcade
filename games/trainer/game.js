@@ -314,7 +314,7 @@ const lastSkill = () => { const p = YS.Hunter.curve.points(brain.meta || {}); re
 // ---- growing (YS.Hunter.grow, Net2Net): more neurons in each thinking layer, each starting as a copy of one already
 // there, so it hunts just as before; practice then teaches the new ones something of their own. Practice grows it by
 // itself when it's stuck: GROW_AFTER lessons at a level with no real gain there (and as long since it last grew) ----
-const GROW_AFTER = 40;
+const GROW_AFTER = 40, OWN_EVERY = 10, OWN_HUNTS = 14;
 function growBrain(json, steps, seed) {
   const net = YS.Brain.load(json), before = net.sizes.slice(1, -1).join(' × ');
   if (!YS.Hunter.grow(net, YS.HUNTER.GROW, seed)) return null;
@@ -403,7 +403,7 @@ async function practise(opt = {}) {
     const prefK = picks && likes ? opt.prefK ?? PREF_K : 0;
     let bcSet = joinSets([await gatherScripted(opt.bc || 20000), ...(lessons ? [(await gatherLessons()).chunks] : [])]), bcFrom = 0, levelFrom = 0, coachedAt = -1, reload = false;
     const growing = opt.grow ?? $('pgrow').checked, growAfter = opt.growAfter || GROW_AFTER;
-    let best = 0, bestAt = 0, grewAt = 0; // its best at this level (its last 40 hunts) and when, for growing when stuck
+    let best = 0, bestAt = 0, grewAt = 0, ownAt = -OWN_EVERY; // its best at this level (its last 40 hunts) and when, for growing when stuck
     let policy = brain, value = YS.Brain.save(YS.Brain.create({ sizes: [N_IN, ...VALUE, 1], seed: 7 }));
     const lastHunts = {}; // the last hunts at each level, to see when to move up
     const t$ = $('its'); t$.hidden = false;
@@ -435,8 +435,17 @@ async function practise(opt = {}) {
       const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
       const row = { it, level: P.level, perMin, here: perMin[P.level], starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
       // up a level, when it is good enough at this one (and has played enough hunts there to tell)
-      const need = ENV.CURRICULUM[P.level];
-      if (need !== undefined && (lastHunts[P.level] || []).length >= 20 && perMin[P.level] >= need) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; best = 0; bestAt = it; }
+      // Its practice hunts roll their actions (a wobble on every walk and look, and coin tosses for the buttons), and
+      // hunt worse than it does for real (the Fly hunt plays its likelier choices): at level 2 it caught 0.3 flies a
+      // minute rolling and 0.65 for real. So once it is halfway there, every OWN_EVERY lessons it also hunts its own
+      // way, on OWN_HUNTS set hunts, and that counts too
+      const need = ENV.CURRICULUM[P.level], enough = (lastHunts[P.level] || []).length >= 20;
+      let up = need !== undefined && enough && perMin[P.level] >= need;
+      if (need !== undefined && enough && !up && !warm && perMin[P.level] >= need / 2 && it - ownAt >= OWN_EVERY) {
+        ownAt = it; const own = await bench({ level: P.level, policy: 'brain', hunts: OWN_HUNTS });
+        row.own = own.perMin; up = own.perMin >= need;
+      }
+      if (up) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; best = 0; bestAt = it; ownAt = -OWN_EVERY; }
       // stuck, and growing is on: more neurons (it hunts just as before), and the learner starts again from the grown brain
       else if (growing && !warm && (lastHunts[P.level] || []).length >= 20 && it - Math.max(levelFrom, bestAt, grewAt) >= growAfter && YS.Hunter.canGrow(policy)) {
         policy.meta = { ...policy.meta, curve: P.meta.curve };
@@ -464,7 +473,7 @@ async function practise(opt = {}) {
       }
       P.hist.push(row);
       drawPractice(P.hist);
-      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level}${row.up ? ' → ' + P.level : ''}</td><td>${row.here ?? '–'}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
+      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level}${row.up ? ' → ' + P.level : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
       t$.scrollTop = t$.scrollHeight;
       const warnings = [];
       if (row.flips > 1) warnings.push('it is flipping the switches a lot');

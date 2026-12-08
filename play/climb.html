@@ -3952,7 +3952,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // Practising (RL, the robot gym): the numbers are the middle of a bell curve (its width, meta.std, is learned too),
 // the yes/no ones a coin with those odds: YS.Hunter.sample rolls an action and says how likely it was (logp).
 (function (YS) {
-  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10;
+  const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10, FLIP_EVERY = 30;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
   const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
@@ -4105,7 +4105,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
-      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= 5) { flipT = t; d.flip(k); }
+      // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
+      // would make the lamp flicker; flipping doesn't help it hunt)
+      for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
     };
     // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh

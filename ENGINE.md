@@ -218,7 +218,7 @@ exactly the game a person does:
   look yaw and pitch (a share of `YS.HUNTER.LOOK`, the most a tenth of a second can turn), and a yes/no for sneak,
   leap held, web, snip, light and fan. `decide(net, senses)` gives an env action; `target(action or recorded act)`
   what it should have said; `loss` the error. `YS.BrainPilot(driver, match, net)` plays a spider with it in the
-  live game, ten times a second, like the env. `YS.ClimbBot(match, {brain})` makes a robot friend that uses one.
+  live game, ten times a second, like the env (but a switch at most every 30 s: the room's lamp is everyone's). `YS.ClimbBot(match, {brain})` makes a robot friend that uses one.
   For practice the numbers are the middles of bell curves (their widths, `meta.std`, are learned) and the yes/no
   ones are coins: `YS.Hunter.sample(out, logStd, rnd)` rolls an action, `logp` says how likely a roll was.
   `YS.Hunter.curve.add(meta, steps, skill, how)` / `.points(meta)`: a brain's curve (`meta.curve`, flat whole
@@ -255,7 +255,8 @@ exactly the game a person does:
   is worth. Rewards are env.js's, plus small "hints" for having prey ahead, nearer and straighter, given as the
   change in that (potential-based, so they can't be farmed). For the first 30 lessons it also keeps copying the
   scripted robot a little (and, ticked, the player's lessons). It moves up a level when its last 40 hunts there average `YS.ENV.CURRICULUM[level]`
-  flies a minute. A curve for each level, a row for each lesson, and a hack watch (falls, fan rides, switch flips,
+  flies a minute (about 60% of the steady scripted robot), or, once it's halfway there, when it hunts that well its own way
+  (unrolled, as in the Fly hunt: 14 set hunts, every 10 lessons). A curve for each level, a row for each lesson, and a hack watch (falls, fan rides, switch flips,
   hints earned without catches). **How does it hunt?** benches the brain, the scripted robot and random buttons on the same seeds, or (every level) the brain against the scripted
   robot at each practice level. **Lessons from the Fly hunt** (shown with recordings): fine-tunes the open brain by
   copying its lessons: what the player did at the wheel (3 times over), what the brain did in the 2 s before each

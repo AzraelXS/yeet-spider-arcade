@@ -11,8 +11,8 @@
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
-// Rewards: a fly +1, a golden one +3, a long fall with no safety line -0.5, and a little for every tenth of a second
-// it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
+// Rewards: a fly +1, a golden one +3, a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
+// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
@@ -21,6 +21,7 @@
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
+    FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
@@ -32,8 +33,11 @@
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
     ],
-    // practice (the robot gym) moves up a level when the last 40 hunts there average this many flies a minute
-    CURRICULUM: [6, 3, 3, 3, 1, 1, 1],
+    // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
+    // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
+    // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
+    // than the robot it learns from can do
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -106,7 +110,7 @@
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
         if (a.snip) d.cutLine();
-        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; }
+        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
         if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
