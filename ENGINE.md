@@ -150,7 +150,10 @@ exactly the game a person does:
 - **driver.js** `YS.ClimbDriver(climber, match)`: one spider's controls, the only way anything plays it. Verbs:
   `look(dx, dy)` (turn the aim: "ahead", and where a leap goes), `aimDown()` / `aimUp()` (hold to power a leap,
   let go to leap), `glue()`, `cutLine()`, `flip('light' | 'fan')`, `ups.down/up/move/play` (uppies); and axes
-  `{x, y, slow, sneak}` from its pilot. A pilot is `{poll(dt), axes()}`. Feedback comes out through `say(text)` and
+  `{x, y, slow, sneak, crab}` from its pilot. A pilot is `{poll(dt), axes()}`. `crab`: the crab walk, the spider
+  keeps facing ahead (its aim) as it walks, so x steps sideways and y < 0 backs up (else it turns to face where it
+  walks). A person's hands always crab; robots do while `YS.ClimbDriver.ROBOT_CRAB` (true since phase 9). A
+  recording keeps it as flag 4 on each frame (takes from before it replay without). Feedback comes out through `say(text)` and
   `feel(kind)` (toasts, sound and rumble for a person; nothing, or a little dance, for a robot).
 - **pilot.js** `YS.HumanPilot(driver, {...})`: keys, mouse, touch, the on-screen buttons and a game controller,
   all turned into the verbs above. `pilot.drive(otherDriver)` puts the same hands on another spider's controls.

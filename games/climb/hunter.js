@@ -156,7 +156,7 @@
   // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does.
   // P.keep: set it to an array and each decision fills it with every layer's values (the brain view); P.n counts them
   YS.BrainPilot = function (d, match, net, opt = {}) {
-    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
+    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
     P.poll = dt => {
       t += dt;

@@ -23,7 +23,7 @@
 
   YS.BotPilot = function (d, match, opt = {}) {
     const sp = d.sp, rnd = opt.rnd || Math.random, lv = LEVELS[opt.level] || LEVELS.normal;
-    const A = { x: 0, y: 0, slow: false, sneak: false };
+    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB };
     const B = { mode: 'wander', senses: null, plan: null, axes: () => A, level: opt.level || 'normal' };
     let fix = null; // fixating: the front eyes' readings of a still fly, averaged ({sum, n, at})
     // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame

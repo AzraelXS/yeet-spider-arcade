@@ -90,6 +90,7 @@
         x: clamp(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + stickV[0] + pad.move[0], -1, 1),
         y: clamp(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + stickV[1] + pad.move[1], -1, 1),
         slow: sneakKey, sneak: sneakKey || pad.sneak || stickL > 0 && stickL < 0.55,
+        crab: true, // it faces where you look as it walks: A / D (and the sticks) step sideways, S backs up
       };
     };
     return P;

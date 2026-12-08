@@ -101,7 +101,7 @@
       did = fresh();
       if (a) {
         const mv = a.move || [0, 0];
-        const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak };
+        const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
         d.pilot = { poll() {}, axes: () => axes }; cur.lk = a.look || cur.lk;
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();

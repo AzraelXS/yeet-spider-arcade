@@ -64,7 +64,7 @@
     R.end = () => {
       if (!R.on || !cur) return;
       const a = axes || { x: 0, y: 0, slow: false, sneak: false }, ev = [...cur.pre, ...cur.poll];
-      const f = [cur.q, a.x, a.y, (a.slow ? 1 : 0) | (a.sneak ? 2 : 0)];
+      const f = [cur.q, a.x, a.y, (a.slow ? 1 : 0) | (a.sneak ? 2 : 0) | (a.crab ? 4 : 0)];
       if (ev.length) f.push(cur.pre, cur.poll);
       frames.push(f); cur = null; axes = null;
       ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0; if (d.charge >= 0) acc.leap = 1;
@@ -191,7 +191,7 @@
         for (const p of parts) for (const f of p.frames) {
           const [q, x, y, fl, pre = [], poll = []] = f;
           pre.forEach(apply);
-          axes = { x, y, slow: !!(fl & 1), sneak: !!(fl & 2) }; pollEv = poll;
+          axes = { x, y, slow: !!(fl & 1), sneak: !!(fl & 2), crab: !!(fl & 4) }; pollEv = poll; // (crab: takes since the crab walk)
           match.step(q / 1e5); n++;
           t += q / 1e5;
           if (t >= nextS) { nextS += SAMPLE; fresh.push(YS.SpiderSenses(match, me, { noise: 0 }).vec); }

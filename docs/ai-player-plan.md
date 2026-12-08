@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1–8 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–8 started 2026-12-07). Left for later: the rendered 8-eye view and NEAT.
+Status: **phases 1–9 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–9 started 2026-12-07). Left for later: the rendered 8-eye view and NEAT.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -149,6 +149,14 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
 - **Result** (scripted robot, 28 seeded hunts a level, before → after): level 4 (slow flies) – → 0.69, level 5 0.02 → 0.89, level 6 – → 0.75, level 7 0.11 → 0.82. Level 3 is unchanged (4.12 → 4.04: its flies are placed by the env). The gym is still deterministic ("Run it twice", 3 seeds).
 - **What changes for people**: this is a change to the game itself, so human play is no longer bit-identical to the build before (new replay hashes, seeds 3, 7, 11: `52791748`, `b80ed8d5`, `48a9706`). Takes recorded before it don't replay exactly any more (their flies went elsewhere), but their samples (senses and actions) still teach by copying. Kept brains still fit (the senses are the same) and should find more to catch.
 - **Not measured yet**: practice from level 3 up with the new flies. The free-fly levels still ask for 1 fly a minute to move up (`CURRICULUM`), a bit more than the scripted robot manages (0.7–0.9).
+
+### Phase 9 as built: the crab walk, for people and robots
+- **People** (asked for: walking like a first-person game, to crab-walk while doing uppies): the spider keeps facing where you look as it walks. A / D (and the sticks' sideways) step sideways, S backs up; before, it turned to face whichever way it walked. Measured in the live game: holding W, S, A or D, the body stayed 0° off the look, and moved straight ahead, back, left or right. Uppies work while crab-walking. The leap still goes where you look.
+- **Robots too** (`YS.ClimbDriver.ROBOT_CRAB`, on): the brain's and the scripted robot's axes say `crab`, so they face where they look, as a jumping spider keeps its big front eyes on its prey. Above all, her recorded hunts are crab walks now, and a brain copying them should move as she did. Walking, a robot in the live game stayed 0° off its aim (20 samples). The brain's inputs and outputs are unchanged: a kept brain still fits.
+- **Measured** (on the same seeds, crab off → on, 6 hunts each, single page): scripted robot level 3 3.93 → 5.02, level 5 1.01 → 0.88; a kept brain ("Curve test") level 2 0.19 → 0.75, level 3 0.47 → 0.39. With the gym's workers (28 hunts, against phase 8): level 3 4.04 → 4.08, level 5 0.89 → 0.72, level 7 0.82 → 0.86. About the same: it neither helps nor hurts the scripted robot much, and kept brains still hunt. The gym is still deterministic (Run it twice, 2 seeds).
+- **Recordings**: frames keep it as flag 4; takes from before it replay without (exactly, as before). A new take with 642 crab-walking frames replayed exactly (250 of 250 sense samples, and the spider ended in the same place).
+- **Human play changes on purpose**: new replay hashes (seeds 3, 7, 11: `bd239491`, `69f9218d`, `2d138f47`). The harness's made-up input was written for the old walk, so it catches fewer flies now; it checks sameness, not skill.
+- **Not measured yet**: copying her new (crab) hunts, and practice from level 3 up, against brains from before.
 
 ## 1. How the Fly hunt works today
 

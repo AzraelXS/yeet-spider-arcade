@@ -1392,7 +1392,8 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       return { pts, end: p, n: [0, 1, 0], t: secs, kind: 'none' };
     };
 
-    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector} ----
+    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector, face: a world
+    // direction to face while walking (crab walk: sideways, or backwards, still facing it), else where it walks} ----
     function stick(dt, inp) {
       const want = mul(flat(inp.move, C.n), T.SPEED);
       C.v = lerp(flat(C.v, C.n), want, damp(T.ACCEL, dt));
@@ -1405,7 +1406,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
         if (C.lineLen() > T.LINE && C.lineLen() > was) { C.p = before; C.v = [0, 0, 0]; C.full = true; return; }
       }
       C.p = s.p; C.n = s.n; C.v = q(C.v);
-      if (len(inp.move) > 0.05) face(C.v, 10, dt);
+      if (len(inp.move) > 0.05) face(inp.face || C.v, 10, dt);
     }
     function face(dir, rate, dt) {
       const d = flat(dir, C.up); if (len(d) < 0.1) return;
@@ -2347,12 +2348,13 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       D.inp = D.input(D.pilot ? D.pilot.axes() : null);
       D.sneaking = D.inp.sneak && sp.state === 'stick';
     };
-    // what the climber is told: the axes along the aim's "ahead", carried onto the surface underfoot
+    // what the climber is told: the axes along the aim's "ahead", carried onto the surface underfoot. a.crab (a
+    // person's hands, pilot.js): it keeps facing ahead as it walks, so sideways is a crab walk and back is backwards
     D.input = a => {
       const ax = a ? a.x : 0, ay = a ? a.y : 0;
       const h = turn(aim.up, sp.n, aim.h)(aim.h), right = cross(h, sp.n);
       let move = add(mul(h, ay), mul(right, ax)); const l = len(move); if (l > 1) move = mul(move, 1 / l);
-      return { move: D.charge >= 0 || (a && a.slow) ? mul(move, 0.3) : move, sneak: !!(a && a.sneak), reel: ay, swing: mul(cross(aim.h, aim.up), ax) };
+      return { move: D.charge >= 0 || (a && a.slow) ? mul(move, 0.3) : move, sneak: !!(a && a.sneak), reel: ay, swing: mul(cross(aim.h, aim.up), ax), face: a && a.crab ? h : null };
     };
     // after it has moved: the aim rolls with the spider over edges, "ahead" kept along the surface
     D.after = dt => {
@@ -2363,6 +2365,10 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     return D;
   };
   YS.ClimbDriver.GESTURES = GESTURES;
+  // robots crab-walk too (their pilots' axes say crab): facing where they look, as a jumping spider keeps its big
+  // front eyes on its prey, and as a person's spider now walks (so a brain copying her hunts moves as she did).
+  // Off: robots face where they walk, as before phase 9 (to compare)
+  YS.ClimbDriver.ROBOT_CRAB = true;
 })(globalThis.YS = globalThis.YS || {});
 
 // climb · bots: robot spiders. A robot sees only through its senses (senses.js: eight eyes, leg hairs, its own body)
@@ -2390,7 +2396,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
 
   YS.BotPilot = function (d, match, opt = {}) {
     const sp = d.sp, rnd = opt.rnd || Math.random, lv = LEVELS[opt.level] || LEVELS.normal;
-    const A = { x: 0, y: 0, slow: false, sneak: false };
+    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB };
     const B = { mode: 'wander', senses: null, plan: null, axes: () => A, level: opt.level || 'normal' };
     let fix = null; // fixating: the front eyes' readings of a still fly, averaged ({sum, n, at})
     // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
@@ -2629,7 +2635,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
       did = fresh();
       if (a) {
         const mv = a.move || [0, 0];
-        const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak };
+        const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
         d.pilot = { poll() {}, axes: () => axes }; cur.lk = a.look || cur.lk;
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
@@ -3079,7 +3085,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
   // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does.
   // P.keep: set it to an array and each decision fills it with every layer's values (the brain view); P.n counts them
   YS.BrainPilot = function (d, match, net, opt = {}) {
-    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
+    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
     P.poll = dt => {
       t += dt;
@@ -5673,7 +5679,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return { pts, end: p, n: [0, 1, 0], t: secs, kind: 'none' };
     };
 
-    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector} ----
+    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector, face: a world
+    // direction to face while walking (crab walk: sideways, or backwards, still facing it), else where it walks} ----
     function stick(dt, inp) {
       const want = mul(flat(inp.move, C.n), T.SPEED);
       C.v = lerp(flat(C.v, C.n), want, damp(T.ACCEL, dt));
@@ -5686,7 +5693,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (C.lineLen() > T.LINE && C.lineLen() > was) { C.p = before; C.v = [0, 0, 0]; C.full = true; return; }
       }
       C.p = s.p; C.n = s.n; C.v = q(C.v);
-      if (len(inp.move) > 0.05) face(C.v, 10, dt);
+      if (len(inp.move) > 0.05) face(inp.face || C.v, 10, dt);
     }
     function face(dir, rate, dt) {
       const d = flat(dir, C.up); if (len(d) < 0.1) return;
@@ -6628,12 +6635,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
       D.inp = D.input(D.pilot ? D.pilot.axes() : null);
       D.sneaking = D.inp.sneak && sp.state === 'stick';
     };
-    // what the climber is told: the axes along the aim's "ahead", carried onto the surface underfoot
+    // what the climber is told: the axes along the aim's "ahead", carried onto the surface underfoot. a.crab (a
+    // person's hands, pilot.js): it keeps facing ahead as it walks, so sideways is a crab walk and back is backwards
     D.input = a => {
       const ax = a ? a.x : 0, ay = a ? a.y : 0;
       const h = turn(aim.up, sp.n, aim.h)(aim.h), right = cross(h, sp.n);
       let move = add(mul(h, ay), mul(right, ax)); const l = len(move); if (l > 1) move = mul(move, 1 / l);
-      return { move: D.charge >= 0 || (a && a.slow) ? mul(move, 0.3) : move, sneak: !!(a && a.sneak), reel: ay, swing: mul(cross(aim.h, aim.up), ax) };
+      return { move: D.charge >= 0 || (a && a.slow) ? mul(move, 0.3) : move, sneak: !!(a && a.sneak), reel: ay, swing: mul(cross(aim.h, aim.up), ax), face: a && a.crab ? h : null };
     };
     // after it has moved: the aim rolls with the spider over edges, "ahead" kept along the surface
     D.after = dt => {
@@ -6644,6 +6652,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
     return D;
   };
   YS.ClimbDriver.GESTURES = GESTURES;
+  // robots crab-walk too (their pilots' axes say crab): facing where they look, as a jumping spider keeps its big
+  // front eyes on its prey, and as a person's spider now walks (so a brain copying her hunts moves as she did).
+  // Off: robots face where they walk, as before phase 9 (to compare)
+  YS.ClimbDriver.ROBOT_CRAB = true;
 })(globalThis.YS = globalThis.YS || {});
 
 // climb · bots: robot spiders. A robot sees only through its senses (senses.js: eight eyes, leg hairs, its own body)
@@ -6671,7 +6683,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
   YS.BotPilot = function (d, match, opt = {}) {
     const sp = d.sp, rnd = opt.rnd || Math.random, lv = LEVELS[opt.level] || LEVELS.normal;
-    const A = { x: 0, y: 0, slow: false, sneak: false };
+    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB };
     const B = { mode: 'wander', senses: null, plan: null, axes: () => A, level: opt.level || 'normal' };
     let fix = null; // fixating: the front eyes' readings of a still fly, averaged ({sum, n, at})
     // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
@@ -6910,7 +6922,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       did = fresh();
       if (a) {
         const mv = a.move || [0, 0];
-        const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak };
+        const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
         d.pilot = { poll() {}, axes: () => axes }; cur.lk = a.look || cur.lk;
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
@@ -7360,7 +7372,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does.
   // P.keep: set it to an array and each decision fills it with every layer's values (the brain view); P.n counts them
   YS.BrainPilot = function (d, match, net, opt = {}) {
-    const A = { x: 0, y: 0, slow: false, sneak: false }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
+    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
     P.poll = dt => {
       t += dt;
@@ -7741,7 +7753,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     R.end = () => {
       if (!R.on || !cur) return;
       const a = axes || { x: 0, y: 0, slow: false, sneak: false }, ev = [...cur.pre, ...cur.poll];
-      const f = [cur.q, a.x, a.y, (a.slow ? 1 : 0) | (a.sneak ? 2 : 0)];
+      const f = [cur.q, a.x, a.y, (a.slow ? 1 : 0) | (a.sneak ? 2 : 0) | (a.crab ? 4 : 0)];
       if (ev.length) f.push(cur.pre, cur.poll);
       frames.push(f); cur = null; axes = null;
       ev.forEach(tally); acc.x += a.x; acc.y += a.y; acc.n++; acc.sneak = acc.sneak || d.sneaking ? 1 : 0; if (d.charge >= 0) acc.leap = 1;
@@ -7868,7 +7880,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         for (const p of parts) for (const f of p.frames) {
           const [q, x, y, fl, pre = [], poll = []] = f;
           pre.forEach(apply);
-          axes = { x, y, slow: !!(fl & 1), sneak: !!(fl & 2) }; pollEv = poll;
+          axes = { x, y, slow: !!(fl & 1), sneak: !!(fl & 2), crab: !!(fl & 4) }; pollEv = poll; // (crab: takes since the crab walk)
           match.step(q / 1e5); n++;
           t += q / 1e5;
           if (t >= nextS) { nextS += SAMPLE; fresh.push(YS.SpiderSenses(match, me, { noise: 0 }).vec); }

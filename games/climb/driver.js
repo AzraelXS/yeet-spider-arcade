@@ -98,12 +98,13 @@
       D.inp = D.input(D.pilot ? D.pilot.axes() : null);
       D.sneaking = D.inp.sneak && sp.state === 'stick';
     };
-    // what the climber is told: the axes along the aim's "ahead", carried onto the surface underfoot
+    // what the climber is told: the axes along the aim's "ahead", carried onto the surface underfoot. a.crab (a
+    // person's hands, pilot.js): it keeps facing ahead as it walks, so sideways is a crab walk and back is backwards
     D.input = a => {
       const ax = a ? a.x : 0, ay = a ? a.y : 0;
       const h = turn(aim.up, sp.n, aim.h)(aim.h), right = cross(h, sp.n);
       let move = add(mul(h, ay), mul(right, ax)); const l = len(move); if (l > 1) move = mul(move, 1 / l);
-      return { move: D.charge >= 0 || (a && a.slow) ? mul(move, 0.3) : move, sneak: !!(a && a.sneak), reel: ay, swing: mul(cross(aim.h, aim.up), ax) };
+      return { move: D.charge >= 0 || (a && a.slow) ? mul(move, 0.3) : move, sneak: !!(a && a.sneak), reel: ay, swing: mul(cross(aim.h, aim.up), ax), face: a && a.crab ? h : null };
     };
     // after it has moved: the aim rolls with the spider over edges, "ahead" kept along the surface
     D.after = dt => {
@@ -114,4 +115,8 @@
     return D;
   };
   YS.ClimbDriver.GESTURES = GESTURES;
+  // robots crab-walk too (their pilots' axes say crab): facing where they look, as a jumping spider keeps its big
+  // front eyes on its prey, and as a person's spider now walks (so a brain copying her hunts moves as she did).
+  // Off: robots face where they walk, as before phase 9 (to compare)
+  YS.ClimbDriver.ROBOT_CRAB = true;
 })(globalThis.YS = globalThis.YS || {});

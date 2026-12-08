@@ -152,7 +152,8 @@
       return { pts, end: p, n: [0, 1, 0], t: secs, kind: 'none' };
     };
 
-    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector} ----
+    // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector, face: a world
+    // direction to face while walking (crab walk: sideways, or backwards, still facing it), else where it walks} ----
     function stick(dt, inp) {
       const want = mul(flat(inp.move, C.n), T.SPEED);
       C.v = lerp(flat(C.v, C.n), want, damp(T.ACCEL, dt));
@@ -165,7 +166,7 @@
         if (C.lineLen() > T.LINE && C.lineLen() > was) { C.p = before; C.v = [0, 0, 0]; C.full = true; return; }
       }
       C.p = s.p; C.n = s.n; C.v = q(C.v);
-      if (len(inp.move) > 0.05) face(C.v, 10, dt);
+      if (len(inp.move) > 0.05) face(inp.face || C.v, 10, dt);
     }
     function face(dir, rate, dt) {
       const d = flat(dir, C.up); if (len(d) < 0.1) return;
