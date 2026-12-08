@@ -86,7 +86,7 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
   <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="recdot" hidden title="This hunt is being recorded so the robot gym can learn from it (the grown-up’s switch in the Wardrobe)">Recording for the robot gym</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
-<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back), T tosses it a treat and H sends it home. V shows what a spider's eyes see, and N shows a learned robot's brain thinking. M mutes. Esc frees the mouse.</div>
+<div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything, Shift to sneak up. Hold Space (or click) to aim, release to leap. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back), T tosses it a treat and H sends it home. V shows what a spider's eyes see, and N shows a learned robot's brain thinking. R takes you back up to the counter. M mutes. Esc frees the mouse.</div>
 <div id="freed" hidden>Mouse is steering the camera. Press Esc to free it for the buttons.</div>
 <div id="tags" aria-hidden="true"></div>
 <div id="ptr" hidden aria-hidden="true"></div>
@@ -2212,11 +2212,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
     box(65.3, 127.6, Z - 0.6 - D, 67.3, 127.8, Z - 0.6, C.blue), box(66.2, 126.7, Z - 0.6 - D, 66.4, 128.7, Z - 0.6, C.blue), // and a fan
   ];
 
-  // flies are drawn to the window, as real ones are: they land on the glass and its frame, and buzz about in front of it
+  // flies are drawn to the window, as real ones are: they land on its sill (not the glass: a spider on the glass, in
+  // its frame, hardly ever caught one there) and buzz about in front of it
   // ...and to the lamp, while it is on (lamp: fan.js says when), twice as much as to the window: they land on the
   // shade and the bulb, and circle under it
   const lures = [
-    { land: { min: [-60, 110, Z - 6], max: [40, 190, Z - 1] }, air: { min: [-55, 118, Z - 40], max: [35, 185, Z - 15] } },
+    { land: { min: [-66, 106, Z - 12], max: [46, 109, Z - 3] }, air: { min: [-55, 112, Z - 40], max: [35, 160, Z - 15] } },
     { lamp: true, weight: 2, land: { min: [-19, 154, 31], max: [19, 176, 69] }, air: { min: [-28, 118, 22], max: [28, 146, 78] } },
   ];
 
@@ -2558,7 +2559,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
     COUNT: 10, SCALE: 1.5 * L, CRUISE: 30, FLEE: 45, CATCH: 0.62 * L,
     SPOOK_RUN: 5.5 * L, SPOOK_WALK: 2.6 * L, SPOOK_SNEAK: 1.3 * L, SPOOK_AIR: 2.2 * L, REACT: 0.2, // how close the spider gets before it is noticed
     GOLD: 0.15, RESPAWN: 4, PERCH: [14, 20], // seconds a landed fly stays put: [at least, plus up to]
-    LURE_LAND: 0.45, LURE_AIR: 0.35,         // how often a landing, and a wander, is at a lure (the window, the lamp) when there is one
+    LURE_LAND: 0.3, LURE_AIR: 0.25,          // how often a landing, and a wander, is at a lure (the window, the lamp) when there is one
+    NEAR_LAND: 0.6, NEAR: [15, 70],           // how often a landing is near a spider (any one), and how near: somewhere to hunt wherever it is
+    TOP: 200, STUCK: 2.5,                     // no landing up by the ceiling (but at a lure); seconds getting no nearer before giving up on a goal
   };
   const PAINT = ['#d9dde5.chrome', '#7fd0ff.chrome', '#ff8a50.metal', '#c9a0ff.pearl', '#9dff8a.metal', '#d9dde5.chrome.glitter'];
   const ROOM = { min: [-200, 8, -150], max: [200, 230, 150] }; // where they fly: the kitchen, off its walls
@@ -2579,31 +2582,48 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return on[on.length - 1];
     };
     const busy = p => !!(near.busy && near.busy(p));
-    const openSpot = (far, minD = 12, box = ROOM) => { for (let i = 0; i < 60; i++) { const p = inBox(box); if (sdf.solid(p).d > minD && (!far || len(sub(p, far)) > 70)) return p; } return [0, 120, 0]; };
-    const wander = () => { const l = lure('LURE_AIR'); return l ? openSpot(null, 12, l.air) : openSpot(); };
-    function landSpot() { // a point on some surface with room above it
-      const l = lure('LURE_LAND');
+    // can a fly at a get to b in a straight line? (a goal it can't see would hold it against whatever is in the way:
+    // under the table, flies once spent a third of their time pressed against its underside)
+    const sees = (a, b) => !a || sdf.march(a, b, 1.5) >= len(sub(b, a)) - 2;
+    const openSpot = (far, minD = 12, box = ROOM, from = null) => {
+      for (let i = 0; i < 60; i++) { const p = inBox(box); if (sdf.solid(p).d > minD && (!far || len(sub(p, far)) > 70) && (i > 40 || sees(from, p))) return p; }
+      return [0, 120, 0];
+    };
+    const wander = from => { const l = lure('LURE_AIR'); return l ? openSpot(null, 12, l.air, from) : openSpot(null, 12, ROOM, from); };
+    let spiders0 = []; // the spiders, as update() last had them (flies land near them: somewhere to hunt wherever one is)
+    const nearBox = () => {
+      if (!spiders0.length || rnd() >= F.NEAR_LAND) return null;
+      const s = spiders0[Math.floor(rnd() * spiders0.length)], r = F.NEAR[1], c = s.p;
+      return { min: [c[0] - r, Math.max(0, c[1] - 30), c[2] - r], max: [c[0] + r, c[1] + 30, c[2] + r], from: c };
+    };
+    function landSpot(from) { // a point on some surface with room above it, that a spider can walk up to and pounce on
+      const l = lure('LURE_LAND'), nb = l ? null : nearBox();
       for (let i = 0; i < 40; i++) {
-        let p = inBox(l ? l.land : ROOM), e;
+        let p = inBox(l ? l.land : nb || ROOM), e;
         for (let k = 0; k < 6; k++) { e = sdf.solid(p); p = sub(p, mul(e.n, e.d)); }
         const at = add(p, mul(e.n, 0.12 * L)), clear = sdf.solid(add(p, mul(e.n, 4)));
-        if (clear.d > 3.5 && Math.abs(sdf.solid(at).d - 0.12 * L) < 0.02 * L && !busy(at)) return { p: at, n: e.n };
+        if (!(clear.d > 3.5 && Math.abs(sdf.solid(at).d - 0.12 * L) < 0.02 * L && !busy(at))) continue;
+        if (!l && (e.n[1] < -0.3 || at[1] > F.TOP)) continue; // not upside down (under the table), nor up by the ceiling
+        if (nb && len(sub(at, nb.from)) < F.NEAR[0]) continue; // near, not on top of it
+        if (i < 30 && !sees(from, at)) continue;
+        return { p: at, n: e.n };
       }
       return null;
     }
     function spawn(fl, far) {
       const gold = rnd() < F.GOLD;
       Object.assign(fl, {
-        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: wander(), spot: null, timer: 0, alarm: -1, gold,
+        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: null, spot: null, best: Infinity, stuckT: 0, timer: 0, alarm: -1, gold,
         paint: gold ? '#ffcf4a.chrome.glitter' : PAINT[Math.floor(rnd() * PAINT.length)], seed: rnd() * 100, up: [0, 1, 0], fwd: [0, 0, 1],
       });
     }
     for (let i = 0; i < F.COUNT; i++) { const fl = {}; spawn(fl); list.push(fl); }
+    const newGoal = fl => { fl.goal = wander(fl.p); fl.best = Infinity; fl.stuckT = 0; };
 
     const along = (s, p) => { const ab = sub(s.b, s.a); return clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); };
     const strandAt = p => { for (const s of sdf.strands) if (len(sub(p, lerp(s.a, s.b, along(s, p)))) < 0.3 * L) return s; return null; };
     const stick = (fl, s) => { fl.state = 'stuck'; fl.strand = s; fl.st = along(s, fl.p); fl.spot = null; }; // st: how far along it
-    const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? FLEE : 3 * V * pace); fl.goal = wander(); fl.alarm = -1; };
+    const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? FLEE : 3 * V * pace); newGoal(fl); fl.alarm = -1; };
 
     const reachOf = s => s.air ? F.SPOOK_AIR : s.speed > 0.6 * YS.CLIMB.SPEED ? F.SPOOK_RUN : s.sneak || s.speed < 0.3 * V ? F.SPOOK_SNEAK : F.SPOOK_WALK;
     const eatenBy = (fl, spiders) => { const s = spiders.find(s => s.id === fl.by); if (s) fl.p = s.mouth; };
@@ -2613,7 +2633,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const ev = [];
     function update(dt, spiders, t) {
       ev.length = 0;
-      const me = spiders[0];
+      const me = spiders[0]; spiders0 = spiders;
       for (const fl of list) {
         if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
         if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
@@ -2629,6 +2649,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (fl.state === 'land') { fl.timer -= dt; if (fl.timer <= 0 || busy(fl.p)) takeOff(fl); continue; }
         // flying: head for the goal with a wobble, keep off surfaces unless landing
         fl.flee = Math.max(0, (fl.flee || 0) - dt);
+        if (!fl.goal) newGoal(fl);
         const goal = fl.spot ? fl.spot.p : fl.goal, toG = sub(goal, fl.p), dg = len(toG);
         const wob = [Math.sin(t * 3.1 + fl.seed), Math.sin(t * 4.3 + fl.seed * 2) * 0.7, Math.cos(t * 2.7 + fl.seed)];
         const speed = fl.flee > 0 ? FLEE : fl.spot ? Math.min(CRUISE, V + dg * 2) : CRUISE;
@@ -2638,12 +2659,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
         fl.p = add(fl.p, mul(fl.v, dt));
         const s2 = sdf.solid(fl.p); if (s2.d < 0.1 * L) fl.p = add(fl.p, mul(s2.n, 0.1 * L - s2.d));
         const hit = near.knock && near.knock(fl.p);
-        if (hit) { fl.v = hit; fl.flee = 1.2; fl.spot = null; fl.goal = wander(); }  // batted away by a fan blade
+        if (hit) { fl.v = hit; fl.flee = 1.2; fl.spot = null; newGoal(fl); }  // batted away by a fan blade
         const web = strandAt(fl.p);
         if (web) { stick(fl, web); continue; }
         if (fl.spot && dg < 0.25 * L) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = F.PERCH[0] + rnd() * F.PERCH[1]; fl.spot = null; continue; }
-        if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / CRUISE; } if (!fl.spot) fl.goal = wander(); }
-        if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; fl.goal = wander(); } // couldn't get there: try elsewhere
+        if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(fl.p); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / CRUISE; } if (!fl.spot) newGoal(fl); }
+        if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; newGoal(fl); } // couldn't get there: try elsewhere
+        // getting no nearer (something in the way after all): give up on it and go somewhere else
+        if (fl.spot || dg < fl.best - 2) { fl.best = dg; fl.stuckT = 0; } else if ((fl.stuckT += dt) > F.STUCK && !fl.flee) newGoal(fl); // (a landing has its own time limit)
         if (len(fl.v) > 0.5 * V) fl.fwd = norm(fl.v);
         fl.up = norm(lerp(fl.up, [0, 1, 0], damp(4, dt)));
       }
@@ -2717,7 +2740,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     function adopt() {
       for (const fl of list) {
         if (fl.to) fl.p = fl.to; fl.alarm = -1; fl.flee = 0; fl.spot = null; fl.hold = 0;
-        if (fl.state === 'fly') fl.goal = wander();
+        if (fl.state === 'fly') newGoal(fl);
         else if (fl.state === 'land') fl.timer = 3 + rnd() * 6;
         else if (fl.state === 'stuck') { const s = strandAt(fl.p); if (s) stick(fl, s); else takeOff(fl); }
         else { fl.state = 'gone'; fl.timer = F.RESPAWN / 2; }
@@ -4966,7 +4989,18 @@ else startBots();
 // the recording badge: on while this hunt is being recorded for the robot gym, and why it stopped
 let recWas = false;
 const recWhy = { brain: 'Recording stopped: a robot with a brain came (it keeps its own lessons instead)', wheel: 'Recording stopped: you took a robot\u2019s wheel', crew: 'Recording stopped: someone came to play' };
+// a long fall with no safety line: say once in a while that Reset (R) puts the spider back up on the counter
+let fallY = null, fallTipT = -999;
+function fallTip() {
+  const s = me.sp;
+  if (s.state === 'air' && !s.line) { if (fallY == null) fallY = s.p[1]; }
+  else if (s.state !== 'air') {
+    if (fallY != null && fallY - s.p[1] > 40 && !drivenBot && performance.now() / 1000 - fallTipT > 120) { fallTipT = performance.now() / 1000; YS.ui.toast('Long way down! Reset (R) takes you back up to the counter', 2600); }
+    fallY = null;
+  }
+}
 function hud() {
+  fallTip();
   const D = driven, sp = D.sp, hang = sp.hanging(), li = sp.line, u = sp.up[1]; // the spider being driven
   YS.ui.text('status', (drivenBot ? `\u{1F3AE} ${drivenBot.name}: ` : '') + (hang ? 'Hanging: forward climbs, back lets line out, sides swing' : sp.state === 'air' ? (li ? 'Leaping, line out' : 'Leaping, no line!') : sp.full ? 'Line is at full length'
     : D.charge >= 0 ? (onTarget ? 'On target!' : 'Aiming') : D.eatT > 0 ? 'Crunch crunch' : !drivenBot && crew.riding() ? `Riding on ${crew.riding()}`
@@ -5110,7 +5144,7 @@ YS.loop(dt => {
   brainTick(dt);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan.';
+if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.';
 YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, home, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }
 

@@ -107,11 +107,12 @@
     box(65.3, 127.6, Z - 0.6 - D, 67.3, 127.8, Z - 0.6, C.blue), box(66.2, 126.7, Z - 0.6 - D, 66.4, 128.7, Z - 0.6, C.blue), // and a fan
   ];
 
-  // flies are drawn to the window, as real ones are: they land on the glass and its frame, and buzz about in front of it
+  // flies are drawn to the window, as real ones are: they land on its sill (not the glass: a spider on the glass, in
+  // its frame, hardly ever caught one there) and buzz about in front of it
   // ...and to the lamp, while it is on (lamp: fan.js says when), twice as much as to the window: they land on the
   // shade and the bulb, and circle under it
   const lures = [
-    { land: { min: [-60, 110, Z - 6], max: [40, 190, Z - 1] }, air: { min: [-55, 118, Z - 40], max: [35, 185, Z - 15] } },
+    { land: { min: [-66, 106, Z - 12], max: [46, 109, Z - 3] }, air: { min: [-55, 112, Z - 40], max: [35, 160, Z - 15] } },
     { lamp: true, weight: 2, land: { min: [-19, 154, 31], max: [19, 176, 69] }, air: { min: [-28, 118, 22], max: [28, 146, 78] } },
   ];
 

@@ -1,6 +1,6 @@
 # AI spider for the Fly hunt: what's there now, and a phased plan
 
-Status: **phases 1–7 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–7 started 2026-12-07). Left for later: the rendered 8-eye view and NEAT.
+Status: **phases 1–8 built** (approved 2026-12-06 with the recommendations in section 4; phases 2–8 started 2026-12-07). Left for later: the rendered 8-eye view and NEAT.
 
 ### Phase 1 as built
 - `games/climb/driver.js` holds one spider's controls as verbs (look, power up, leap, glue, snip, flip, uppies, walk axes), the same verbs for a person and a robot. `pilot.js` turns keys, mouse, touch, buttons and a game controller into them. `match.js` steps any number of drivers with no page. `senses.js` gives the eight-eye senses as a 117-number vector with a named layout (`YS.SENSES.layout`). `bots.js` is the scripted hunter. `ENGINE.md` covers all of it.
@@ -139,6 +139,16 @@ So the copied brain is far better than random and gets to 73% of the scripted ro
 - **Seen**: the brains page's time-lapse fades new neurons in, ringed green; the curve marks each growing with a green +; the card says how many times it grew. Snapshots keep their growings when thinned.
 - **Not measured yet**: whether growing helps it past a level it was stuck on. That needs long practice runs, grown against not.
 - Also: a **Home** button (H) sends the nearest robot home (Robot now stops at two), and recordings are easier to find: a red "Recording for the robot gym" dot in the Fly hunt (and why it stopped), and how-to notes in the gym and the Wardrobe. A recording replays exactly with robots going home in it (203 of 203 sense samples). Human play is still bit-identical (seeds 3, 7, 11).
+
+### Phase 8 as built: flies a spider can catch
+- Why: practice stalled where the flies fly free (level 4 up). Measured, the scripted robot caught **0.02 flies a minute at level 5** (flies, lamp off) and 0.11 in the whole kitchen, against 4.1 with flies sitting nearby (level 3). In the live game it's the same for a person: flies far off, under the table, on the window glass.
+- **Trapped under the table**: a fly flew straight at a random goal; one below the table with its goal above stayed pressed against the underside for good. With the lamp off, flies spent **39% of their time flying under the table** (24% with it on). Now a fly only picks goals and landing spots it can see (`sdf.march`), and gives up on one it gets no nearer to for 2.5 s: 3% (2%).
+- **Landing where a spider can pounce**: never upside down, nor above 2 m (but at the lamp). The window's flies land on its sill, not the glass: from the sill the scripted robot caught a fly on the glass 1 time in 6, on the sill 5 in 6 (the worktop: 6 in 6). Lures draw fewer (a landing 30%, a wander 25%, from 45% and 35%).
+- **Somewhere to hunt wherever you are**: 60% of the other landings are 15–70 cm from a spider (any spider: robots and other players too). On the floor after a fall, one or two flies sat within a metre all the time. Tried on the same 10 hunts at level 5: 40% gave 0.13 flies a minute, 60% 0.89, 80% 1.34; 60% keeps the window and lamp worth visiting.
+- **After a long fall**: a tip (once in two minutes at most) that Reset (R) goes back up to the counter; the hint says so too.
+- **Result** (scripted robot, 28 seeded hunts a level, before → after): level 4 (slow flies) – → 0.69, level 5 0.02 → 0.89, level 6 – → 0.75, level 7 0.11 → 0.82. Level 3 is unchanged (4.12 → 4.04: its flies are placed by the env). The gym is still deterministic ("Run it twice", 3 seeds).
+- **What changes for people**: this is a change to the game itself, so human play is no longer bit-identical to the build before (new replay hashes, seeds 3, 7, 11: `52791748`, `b80ed8d5`, `48a9706`). Takes recorded before it don't replay exactly any more (their flies went elsewhere), but their samples (senses and actions) still teach by copying. Kept brains still fit (the senses are the same) and should find more to catch.
+- **Not measured yet**: practice from level 3 up with the new flies. The free-fly levels still ask for 1 fly a minute to move up (`CURRICULUM`), a bit more than the scripted robot manages (0.7–0.9).
 
 ## 1. How the Fly hunt works today
 
