@@ -1359,8 +1359,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const p = ptrs.get(e.pointerId); if (!p) return;
       ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
       const tapped = Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350;
-      // a quick tap by the left edge on a touch screen calls up the zoom slider instead of tapping the game
-      if (slider && p.touch && tapped && p.x0 < slider.reach()) slider.show();
+      // a quick tap by the left edge, level with where the slider sits, on a touch screen calls up the zoom slider instead of tapping the game
+      if (slider && p.touch && tapped && p.x0 < slider.reach() && slider.near(el.getBoundingClientRect().top + p.y0)) slider.show();
       else if (h.tap && !p.claimed && tapped) h.tap(p);
       if (h.up) h.up(p);
     };
@@ -1391,7 +1391,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const step = k => e => { e.preventDefault(); read(); if (cur !== null) goTo(cur * k); wake(); };
     box.querySelector('.zin').addEventListener('click', step(0.8));
     box.querySelector('.zout').addEventListener('click', step(1.25));
-    return { show, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
+    const near = y => { const r = box.getBoundingClientRect(); return y > r.top - 24 && y < r.bottom + 24; };
+    return { show, near, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
   };
   // velocity of a dragged point from a short history (for flicks / throws)
   YS.FlickTracker = function (windowMs = 110) {

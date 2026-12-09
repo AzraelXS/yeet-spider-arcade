@@ -47,6 +47,8 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
 @media (max-width:420px){h1{font-size:18px}.card{gap:10px;padding:6px 10px}button{font-size:14px;padding:0 4px}}
 
 h1,#status{text-shadow:0 1px 6px rgba(0,0,0,.8)}
+/* the zoom slider sits high on the left, just under the top bar, out of the way of the left thumb on the walk stick */
+:root{--zoom-h:min(200px,30vh);--zoom-top:calc(max(112px,env(safe-area-inset-top) + 100px) + min(100px,15vh))}
 #leap,#glue,#cut,#uppies{touch-action:none;user-select:none;-webkit-user-select:none}
 button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px solid currentColor;border-radius:5px;padding:0 5px}
 @media (pointer:coarse){button kbd{display:none}}
@@ -1242,8 +1244,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const p = ptrs.get(e.pointerId); if (!p) return;
       ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
       const tapped = Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350;
-      // a quick tap by the left edge on a touch screen calls up the zoom slider instead of tapping the game
-      if (slider && p.touch && tapped && p.x0 < slider.reach()) slider.show();
+      // a quick tap by the left edge, level with where the slider sits, on a touch screen calls up the zoom slider instead of tapping the game
+      if (slider && p.touch && tapped && p.x0 < slider.reach() && slider.near(el.getBoundingClientRect().top + p.y0)) slider.show();
       else if (h.tap && !p.claimed && tapped) h.tap(p);
       if (h.up) h.up(p);
     };
@@ -1274,7 +1276,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const step = k => e => { e.preventDefault(); read(); if (cur !== null) goTo(cur * k); wake(); };
     box.querySelector('.zin').addEventListener('click', step(0.8));
     box.querySelector('.zout').addEventListener('click', step(1.25));
-    return { show, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
+    const near = y => { const r = box.getBoundingClientRect(); return y > r.top - 24 && y < r.bottom + 24; };
+    return { show, near, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
   };
   // velocity of a dragged point from a short history (for flicks / throws)
   YS.FlickTracker = function (windowMs = 110) {
