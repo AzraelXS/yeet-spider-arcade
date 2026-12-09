@@ -241,7 +241,15 @@ exactly the game a person does:
   a second, with two more numbers on each action, who steered (`[WHO]`: 1 its brain, 2 the player at the wheel)
   and whether a treat landed (`[TREAT]`). **Picks** (the brains page, same opt-in): a take of two clips' samples
   (`bot: 1`, `end: 'pick'`, `pick: [which, the first clip's n]`; which: 1 the first, 2 the second, 0 the same).
-- **The robot gym** (`play/trainer.html`, from `games/trainer/`; not in the Play menu): runs envs in Web Workers
+- **The robot gym** (`play/trainer.html`, from `games/trainer/`; not in the Play menu). On top, **Train a robot**:
+  the player's kept brains, each with Train and Hunt with it, and Make a new brain. Train (`YS.gym.trainSimple`)
+  does the steps in order: a new brain is taught by copying (the scripted robot, plus the player's hunts when
+  recordings are on); a kept one, if it's the brain hunting in the Fly hunt, first learns from the lessons it hasn't
+  had yet (a take doesn't say which brain it taught; each brain's are listed in `YS.store` `ys-gym-lessons`). Then it
+  practises from its measured level
+  for 50, 200 or 400 lessons (about 10, 30 or 60 min), keeping itself every 25 lessons and when it stops. Its chart
+  is its level (`YS.ClimbEnv.skill`) over minutes, one named band per level.
+  Everything below sits under **Advanced**: it runs envs in Web Workers
   (made from the page's own `/*WORKER*/` text, see `build.py`), with a level, the scripted robot or random buttons,
   and counts (flies a minute, falls, flings, switch flips...). "Run it twice" plays one seed in two workers and
   compares a hash of every observation and reward. **Teach a brain by copying** (behaviour cloning): the steady

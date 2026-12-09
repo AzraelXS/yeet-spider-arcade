@@ -38,12 +38,57 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
 #blist li b{min-width:110px}#blist li span{color:var(--dim);font-size:13px;flex:1}
 #blist li.inuse{outline:1px solid var(--acc)}
 #blist button{min-height:36px;font-size:14px}
+/* the simple part: a brain list with Train / Hunt with it, then the advanced knobs folded away */
+#simple fieldset{display:grid;gap:12px;align-items:stretch}
+#simple .steps{margin:0;padding-left:20px;color:var(--dim);line-height:1.6}
+#simple .steps b{color:var(--ink)}
+#mine{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#mine li{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--panel);border-radius:12px;padding:10px 12px}
+#mine li.inuse{outline:2px solid var(--acc)}
+#mine li b{font-size:18px;min-width:120px}
+#mine li span{color:var(--dim);font-size:14px;flex:1;min-width:160px}
+#mine li button{min-height:44px}
+#mine .empty{color:var(--dim);background:none;padding:4px 0}
+.newrow{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}
+#sout{font-size:16px;line-height:1.5;white-space:pre-wrap;min-height:1.5em}
+#sout.done{color:var(--glow)}
+canvas#scurve{position:static;width:100%;height:260px;background:var(--panel);border-radius:10px;touch-action:auto}
+#sclimb{display:grid;gap:6px}#sclimb[hidden]{display:none}
+#sclimb p{margin:0;color:var(--dim);font-size:14px;line-height:1.5}
+#sstop{justify-self:start}
+details#adv{margin-top:26px}
+details#adv>summary{cursor:pointer;color:var(--dim);font-size:15px;padding:8px 0 14px;list-style-position:inside}
+details#adv>summary:hover{color:var(--ink)}
 </style>
 </head>
 <body>
 <main>
   <h1>Robot <b>gym</b></h1>
-  <p class="lead">Fly hunt robots practise here: no screen, just their spider senses, as fast as this computer goes. Everything runs in this browser; nothing leaves the machine.</p>
+  <p class="lead">Robot spiders learn to hunt here, as fast as this computer goes. Everything runs in this browser and on the home arcade; nothing leaves the house.</p>
+  <section id="simple">
+    <fieldset>
+      <legend>Train a robot</legend>
+      <ol class="steps">
+        <li><b>Train</b> a brain: it copies the scripted robot, then practises on its own and gets better. It keeps itself when it stops.</li>
+        <li><b>Hunt with it</b>: in the Fly hunt, press Robot (B) and that brain comes along.</li>
+        <li><b>Teach it while you play</b> (with “Teach the robot spiders” switched on in your player box): Drive (G) to show it how, Treat (T) when it does well. The next Train learns from those.</li>
+      </ol>
+      <ul id="mine"></ul>
+      <div class="newrow">
+        <label>New brain's name <input id="snew" maxlength="20" placeholder="Bitey" autocomplete="off"></label>
+        <button id="snewgo">Make a new brain</button>
+        <label>Each Train takes <select id="slong"><option value="50">about 10 minutes</option><option value="200" selected>about half an hour</option><option value="400">about an hour</option></select></label>
+      </div>
+      <div id="sout" role="status"></div>
+      <div id="sclimb" hidden>
+        <p>How far it has got. Each band is a level, from one still fly at the bottom to the whole kitchen at the top. The line climbs inside a band as it catches more flies there, and jumps into the next band when it’s good enough to move up. The hollow dot is where it started.</p>
+        <canvas id="scurve" aria-label="Its level over the minutes it has practised"></canvas>
+      </div>
+      <button id="sstop" hidden>Stop now (it keeps what it learned)</button>
+    </fieldset>
+  </section>
+  <details id="adv">
+  <summary>Advanced: every knob in the gym</summary>
   <fieldset>
     <legend>Practice</legend>
     <label>Level <select id="level"></select></label>
@@ -119,6 +164,7 @@ label.file{cursor:pointer}label.file input{font-size:13px;min-height:0;padding:6
     <button id="check">Run it twice</button>
     <div id="checked" role="status"></div>
   </fieldset>
+  </details>
 </main>
 <script type="text/plain" id="worker">
 /*WORKER*/
