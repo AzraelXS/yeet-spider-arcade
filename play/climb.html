@@ -2628,6 +2628,21 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
     const along = (s, p) => { const ab = sub(s.b, s.a); return clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); };
     const strandAt = p => { for (const s of sdf.strands) if (len(sub(p, lerp(s.a, s.b, along(s, p)))) < 0.3 * L) return s; return null; };
+    // the first strand a flying fly's move p0 -> p1 passes through, and where on the move: {s, p} or null. (Checking only
+    // where it ends up let a fly skip over silk: it moves about half a centimetre a frame, more than a strand is thick)
+    function strandOn(p0, p1) {
+      const d1 = sub(p1, p0), a = dot(d1, d1);
+      if (a < 1e-9) { const s = strandAt(p1); return s && { s, p: p1 }; }
+      let best = null;
+      for (const s of sdf.strands) { // closest points of two segments: u along the move, w along the strand
+        const d2 = sub(s.b, s.a), r = sub(p0, s.a), e = dot(d2, d2), f = dot(d2, r), b = dot(d1, d2), c = dot(d1, r), den = a * e - b * b;
+        let u = den > 1e-9 ? clamp((b * f - c * e) / den, 0, 1) : 0, w = (b * u + f) / e;
+        if (w < 0) { w = 0; u = clamp(-c / a, 0, 1); } else if (w > 1) { w = 1; u = clamp((b - c) / a, 0, 1); }
+        const q = add(p0, mul(d1, u));
+        if (len(sub(q, add(s.a, mul(d2, w)))) < 0.3 * L && (!best || u < best.u)) best = { s, p: q, u };
+      }
+      return best;
+    }
     const stick = (fl, s) => { fl.state = 'stuck'; fl.strand = s; fl.st = along(s, fl.p); fl.spot = null; }; // st: how far along it
     const takeOff = (fl, away) => { fl.state = 'fly'; fl.spot = null; fl.v = mul(norm(add(fl.up, away || [0, 0, 0])), away ? FLEE : 3 * V * pace); newGoal(fl); fl.alarm = -1; };
 
@@ -2662,12 +2677,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
         fl.v = lerp(fl.v, add(mul(toG, speed / (dg || 1)), mul(wob, 1.6 * V * (fl.spot ? clamp(dg / 14, 0, 1) : 1))), damp(fl.flee > 0 ? 1.5 : 3, dt));
         const e = sdf.solid(fl.p);
         if (!(fl.spot && dg < 20) && e.d < 8) fl.v = add(fl.v, mul(e.n, (8 - e.d) * 30 * dt));
+        const was = fl.p;
         fl.p = add(fl.p, mul(fl.v, dt));
         const s2 = sdf.solid(fl.p); if (s2.d < 0.1 * L) fl.p = add(fl.p, mul(s2.n, 0.1 * L - s2.d));
         const hit = near.knock && near.knock(fl.p);
         if (hit) { fl.v = hit; fl.flee = 1.2; fl.spot = null; newGoal(fl); }  // batted away by a fan blade
-        const web = strandAt(fl.p);
-        if (web) { stick(fl, web); continue; }
+        const web = strandOn(was, fl.p);
+        if (web) { fl.p = web.p; stick(fl, web.s); continue; }
         if (fl.spot && dg < 0.25 * L) { fl.state = 'land'; fl.p = fl.spot.p; fl.up = fl.spot.n; fl.timer = F.PERCH[0] + rnd() * F.PERCH[1]; fl.spot = null; continue; }
         if (!fl.spot && dg < 7) { if (rnd() < 0.75) { fl.spot = landSpot(fl.p); fl.spotT = fl.spot && 3 + 1.5 * len(sub(fl.spot.p, fl.p)) / CRUISE; } if (!fl.spot) newGoal(fl); }
         if (fl.spot && (fl.spotT -= dt) < 0) { fl.spot = null; newGoal(fl); } // couldn't get there: try elsewhere
