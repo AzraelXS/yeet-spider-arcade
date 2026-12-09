@@ -2620,7 +2620,7 @@ details#adv>summary:hover{color:var(--ink)}
   const T = YS.CLIMB, L = T.L;
   const E = YS.ENV = {
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
-    DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
+    DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half (hunter.js's BrainPilot has a copy)
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
     // extra for a fly caught by a leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
     // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leapt. A bonus alone made them leap at
@@ -3173,8 +3173,15 @@ details#adv>summary:hover{color:var(--ink)}
     const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99, hiT = -99, hiN = 0, pouncing = false;
     const K = YS.ClimbPounce(d); // the pounce instinct: the brain says leap, this aims and powers it
+    // the energy meter it practised with (env.js: drains over DRAIN, a fly brings back MEAL, a golden one GOLD_MEAL), so
+    // its hunger sense reads as it did there (without one, the senses use the time since it ate, out of 60 s: a brain
+    // that pounced in practice didn't in the Fly hunt). Here it only feels hungry: it never runs out
+    const E = YS.ENV || { DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1 }; // (the Fly hunt's page has no env.js: its numbers, keep them the same)
+    d.energy = 1; let ate = d.caught || 0;
     P.poll = dt => {
       t += dt;
+      d.energy = Math.max(0, d.energy - E.DRAIN * dt);
+      if ((d.caught || 0) > ate) { d.energy = Math.min(1, d.energy + ((d.caught || 0) - ate >= 3 ? E.GOLD_MEAL : E.MEAL)); ate = d.caught || 0; } // (a golden fly counts 3)
       if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); }
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
@@ -6961,7 +6968,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const T = YS.CLIMB, L = T.L;
   const E = YS.ENV = {
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
-    DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
+    DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half (hunter.js's BrainPilot has a copy)
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
     // extra for a fly caught by a leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
     // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leapt. A bonus alone made them leap at
@@ -7514,8 +7521,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
     let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99, hiT = -99, hiN = 0, pouncing = false;
     const K = YS.ClimbPounce(d); // the pounce instinct: the brain says leap, this aims and powers it
+    // the energy meter it practised with (env.js: drains over DRAIN, a fly brings back MEAL, a golden one GOLD_MEAL), so
+    // its hunger sense reads as it did there (without one, the senses use the time since it ate, out of 60 s: a brain
+    // that pounced in practice didn't in the Fly hunt). Here it only feels hungry: it never runs out
+    const E = YS.ENV || { DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1 }; // (the Fly hunt's page has no env.js: its numbers, keep them the same)
+    d.energy = 1; let ate = d.caught || 0;
     P.poll = dt => {
       t += dt;
+      d.energy = Math.max(0, d.energy - E.DRAIN * dt);
+      if ((d.caught || 0) > ate) { d.energy = Math.min(1, d.energy + ((d.caught || 0) - ate >= 3 ? E.GOLD_MEAL : E.MEAL)); ate = d.caught || 0; } // (a golden fly counts 3)
       if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); }
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;

@@ -19,7 +19,7 @@
   const T = YS.CLIMB, L = T.L;
   const E = YS.ENV = {
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
-    DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
+    DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half (hunter.js's BrainPilot has a copy)
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
     // extra for a fly caught by a leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
     // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leapt. A bonus alone made them leap at
