@@ -158,27 +158,34 @@
   const HELLO = [0, 1, 0, 5]; // driver.js GESTURES: Uppies!, Hi there!, Uppies!, Ta-da!
   YS.BrainPilot = function (d, match, net, opt = {}) {
     const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99, hiT = -99, hiN = 0;
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99, hiT = -99, hiN = 0, pouncing = false;
+    const K = YS.ClimbPounce(d); // the pounce instinct: the brain says leap, this aims and powers it
     P.poll = dt => {
       t += dt;
+      if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); }
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
       const s = YS.SpiderSenses(match, d, {}), a = P.action = me.act(s.vec, P.keep); P.n++;
+      // pouncing: the instinct has the aim and the leap until it lets go (the brain still thinks, so its memory goes on)
+      if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
       // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
       // would make the lamp flicker; flipping doesn't help it hunt)
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
-      if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+      if (a.leap && d.charge < 0) { // a leap: at a fly in reach, the pounce instinct aims and powers it; else as held
+        const prey = YS.ClimbPounce.prey(s);
+        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else d.aimDown();
+      } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)
       const pal = d.charge < 0 && s.front.find(f => f.kind === 'spider' && f.dist < 30);
       if (pal && t - hiT > 20) { hiT = t; d.ups.play(HELLO[hiN++ % HELLO.length]); }
     };
     // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
-    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; };
+    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; pouncing = false; };
     return P;
   };
 })(globalThis.YS = globalThis.YS || {});

@@ -11,7 +11,7 @@
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
-// Rewards: a fly +1, a golden one +3 (and POUNCE more for one caught by a leap: 0, see below), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
+// Rewards: a fly +1, a golden one +3, +0.5 more for one caught by a pounce (a leap, or just after it lands), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
 // tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
@@ -22,10 +22,10 @@
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
     // extra for a fly caught by a leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
-    // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leap. Measured: +0.5 over 30 lessons
-    // made it leap more but hardly ever catch that way, and it caught far fewer (see docs/ai-player-plan.md). So 0,
-    // kept so pounces are counted (info.pounces) and the gym can try sizes (practise({pounce}))
-    POUNCE: 0, POUNCE_AFTER: 0.5,
+    // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leapt. A bonus alone made them leap at
+    // random and catch less; with the pounce instinct (bots.js YS.ClimbPounce: the brain says when, it aims) +0.5 over
+    // 30 lessons gave 0.6-3.3 leaps a minute, three in four catching, and as many flies or more (docs/ai-player-plan.md)
+    POUNCE: 0.5, POUNCE_AFTER: 0.5,
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
@@ -47,7 +47,7 @@
 
   YS.ClimbEnv = function (opt = {}) {
     const env = { match: null, d: null, rnd: null, level: 0, seed: 0, steps: 0, t: 0, energy: 1, info: null };
-    let flipT = 0, fallFrom = null, inAir = false, leapt = false, landedT = 0, lv = E.LEVELS[0];
+    let flipT = 0, fallFrom = null, inAir = false, leapt = false, landedT = 0, lv = E.LEVELS[0], K = null, pouncing = false;
     const meals = []; // flies caught this decision ({gold, pounce})
 
     // a fly sitting still on the counter (or wherever the spider is), some way off in front-ish: practice levels
@@ -76,7 +76,7 @@
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
-      d.energy = 1; d.sinceAte = 0;
+      d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
       env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
@@ -111,12 +111,18 @@
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
-        d.pilot = { poll() {}, axes: () => axes }; cur.lk = a.look || cur.lk;
+        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
+        // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
+        if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
         if (a.snip) d.cutLine();
         for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
-        if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+        if (pouncing) { /* the instinct lets go */ }
+        else if (a.leap && d.charge < 0) {
+          const prey = YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
+          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else d.aimDown();
+        } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
     };

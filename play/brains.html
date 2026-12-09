@@ -3633,14 +3633,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
 
-  YS.BotPilot = function (d, match, opt = {}) {
-    const sp = d.sp, rnd = opt.rnd || Math.random, lv = LEVELS[opt.level] || LEVELS.normal;
-    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB };
-    const B = { mode: 'wander', senses: null, plan: null, axes: () => A, level: opt.level || 'normal' };
-    let fix = null; // fixating: the front eyes' readings of a still fly, averaged ({sum, n, at})
-    // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, lostT = 0, hiT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null;
-
+  // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
+  // instinct, not learned) a brain robot's too: its brain says when to leap, this aims and powers it (hunter.js, env.js).
+  //   const k = YS.ClimbPounce(driver)
+  //   k.start(prey) -> true if it found a leap that lands on prey (a senses.front entry): it aims, puts out a safety
+  //                    line and starts powering up       k.steer(prey or null, secs since last)  each decision while it powers up
+  //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
+  YS.ClimbPounce = function (d) {
+    const sp = d.sp;
+    let fix = null, plan = null, lostT = 0; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
     // a leap that passes through `at` (world): pitch of the aim and power, checked against the real flight (sp.predict:
     // the arc a person sees while aiming). For each pitch, the launch direction u is known (leapV), and a flight
     // p(t) = s u t - g t²/2 ŷ meets the target where w u - z ŷ = r (w = s t, z = g t²/2): least squares in w, z
@@ -3665,30 +3666,62 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       return null;
     }
-    // turn the aim by `yaw` (radians, + right) and set its pitch
-    const turnBy = yaw => d.look(yaw, 0);
     const pitchTo = p => d.look(0, d.aim.pitch - p);
-    // a bearing the senses gave (from the body) as a turn of the aim
-    const aimTurn = (s, yaw) => yaw - s.body.aimYaw;
     // turn the aim to point (along the surface) straight at a place the front eyes have put a fly
     const aimAt = at => {
       const h = flat(sub(at, sp.p), d.aim.up); if (len(h) < 0.05) return;
       const hn = norm(h), a = d.aim;
       d.look(-Math.atan2(dot(cross(a.h, hn), a.up), dot(a.h, hn)), 0);
     };
+    // average the front eyes' readings of a still fly (a new fly, or one that has moved, starts it again)
+    function fixate(prey) {
+      if (!fix || len(sub(prey.at, fix.at)) > 1.5) fix = { sum: [0, 0, 0], n: 0, at: prey.at };
+      fix.sum = add(fix.sum, prey.at); fix.n++; fix.at = mul(fix.sum, 1 / fix.n);
+      return fix.at;
+    }
+    return {
+      leapFor, aimAt, pitchTo, fixate,
+      get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
+      start(prey) {
+        const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at);
+        if (!c) return false;
+        aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
+        if (!sp.line) d.glue(); // a safety line first, as real ones do
+        d.aimDown();
+        return true;
+      },
+      steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
+        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
+        else if ((lostT += dt) > 0.4) plan = { power: d.power() };
+      },
+      poll(dt) { if (d.charge >= 0 && plan && d.power() + dt / (2 * T.CHARGE) >= plan.power) { d.aimUp(); plan = null; } }, // let go (on the nearest frame)
+    };
+  };
+  // prey worth going after: a fly sitting still (or stuck in silk), or one flying close by
+  YS.ClimbPounce.prey = s => s.front.find(f => PREY.includes(f.kind) && (!f.moving || f.stuck || f.dist < 25));
+  YS.ClimbPounce.REACH = POUNCE;
+
+  YS.BotPilot = function (d, match, opt = {}) {
+    const sp = d.sp, rnd = opt.rnd || Math.random, lv = LEVELS[opt.level] || LEVELS.normal;
+    const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB };
+    const K = YS.ClimbPounce(d); // its pounce (and its fixing a still fly with the front eyes)
+    const B = { mode: 'wander', senses: null, axes: () => A, level: opt.level || 'normal', get plan() { return K.plan; }, set plan(v) { K.plan = v; } };
+    // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null;
+
+    // turn the aim by `yaw` (radians, + right) and set its pitch
+    const turnBy = yaw => d.look(yaw, 0);
+    const { pitchTo, aimAt, fixate } = K;
+    // a bearing the senses gave (from the body) as a turn of the aim
+    const aimTurn = (s, yaw) => yaw - s.body.aimYaw;
 
     function think() {
       const s = B.senses = YS.SpiderSenses(match, d, { noise: lv.noise, rnd });
       A.x = A.y = 0; A.slow = A.sneak = false;
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
-      // prey worth going after: a fly sitting still (or stuck in silk), or one flying close by
-      const prey = s.front.find(f => PREY.includes(f.kind) && (!f.moving || f.stuck || f.dist < 25));
-      if (d.charge >= 0) { // aiming: keep the leap on it, let go when the power is right (in poll)
-        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { aimAt(at); pitchTo(c.pitch); B.plan = c; lostT = 0; } }
-        else if ((lostT += 1 / lv.hz) > 0.4) B.plan = { power: d.power() }; // lost it: go anyway
-        return;
-      }
+      const prey = YS.ClimbPounce.prey(s);
+      if (d.charge >= 0) { K.steer(prey, 1 / lv.hz); return; } // aiming: keep the leap on it, let go when the power is right (in poll)
       if (sp.line && !sp.line.taut) d.cutLine(); // landed with a line out: snip it, no silk left lying about
       // a friend in front: wave hello now and then
       const pal = s.front.find(f => f.kind === 'spider' && f.dist < 30);
@@ -3696,14 +3729,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (prey) {
         memo = { at: prey.at, t };
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
-        if (prey.dist < POUNCE && !prey.moving && (!fix || fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
-        const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at);
-        if (c) {
-          B.mode = 'pounce'; aimAt(at); pitchTo(c.pitch); B.plan = c; lostT = 0;
-          if (!sp.line) d.glue(); // a safety line first, as real ones do
-          d.aimDown();
-          return;
-        }
+        if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
+        if (K.start(prey)) { B.mode = 'pounce'; return; }
         B.mode = 'stalk';
         turnBy(aimTurn(s, prey.yaw));
         A.y = prey.dist < 8 ? 0.35 : 0.55; A.sneak = prey.dist < 8; // under a run, which flies notice from further off
@@ -3733,17 +3760,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (len(sub(sp.p, lastP)) > 3) { lastP = sp.p.slice(); stuckT = 0; }
       else if ((stuckT += 1 / lv.hz) > 6) { stuckT = 0; turnBy(Math.PI * (0.5 + rnd())); pitchTo(0.5); if (!sp.line) d.glue(); d.aimDown(); B.plan = { power: 0.5 + 0.4 * rnd() }; }
     }
-    // average the front eyes' readings of a still fly (a new fly, or one that has moved, starts it again)
-    function fixate(prey) {
-      if (!fix || len(sub(prey.at, fix.at)) > 1.5) fix = { sum: [0, 0, 0], n: 0, at: prey.at };
-      fix.sum = add(fix.sum, prey.at); fix.n++; fix.at = mul(fix.sum, 1 / fix.n);
-      return fix.at;
-    }
     const maybePause = () => { if (rnd() < 0.012) still = lv.still * (1 + 2 * rnd()); };
 
     B.poll = dt => {
       t += dt;
-      if (d.charge >= 0 && B.plan && d.power() + dt / (2 * T.CHARGE) >= B.plan.power) { d.aimUp(); B.plan = null; } // let go (on the nearest frame)
+      K.poll(dt);
       if (t < next) return;
       next = t + 1 / lv.hz;
       think();
@@ -3784,7 +3805,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
-// Rewards: a fly +1, a golden one +3 (and POUNCE more for one caught by a leap: 0, see below), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
+// Rewards: a fly +1, a golden one +3, +0.5 more for one caught by a pounce (a leap, or just after it lands), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
 // tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
@@ -3795,10 +3816,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
     // extra for a fly caught by a leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
-    // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leap. Measured: +0.5 over 30 lessons
-    // made it leap more but hardly ever catch that way, and it caught far fewer (see docs/ai-player-plan.md). So 0,
-    // kept so pounces are counted (info.pounces) and the gym can try sizes (practise({pounce}))
-    POUNCE: 0, POUNCE_AFTER: 0.5,
+    // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leapt. A bonus alone made them leap at
+    // random and catch less; with the pounce instinct (bots.js YS.ClimbPounce: the brain says when, it aims) +0.5 over
+    // 30 lessons gave 0.6-3.3 leaps a minute, three in four catching, and as many flies or more (docs/ai-player-plan.md)
+    POUNCE: 0.5, POUNCE_AFTER: 0.5,
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
@@ -3820,7 +3841,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
   YS.ClimbEnv = function (opt = {}) {
     const env = { match: null, d: null, rnd: null, level: 0, seed: 0, steps: 0, t: 0, energy: 1, info: null };
-    let flipT = 0, fallFrom = null, inAir = false, leapt = false, landedT = 0, lv = E.LEVELS[0];
+    let flipT = 0, fallFrom = null, inAir = false, leapt = false, landedT = 0, lv = E.LEVELS[0], K = null, pouncing = false;
     const meals = []; // flies caught this decision ({gold, pounce})
 
     // a fly sitting still on the counter (or wherever the spider is), some way off in front-ish: practice levels
@@ -3849,7 +3870,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
-      d.energy = 1; d.sinceAte = 0;
+      d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
       env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
@@ -3884,12 +3905,18 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
-        d.pilot = { poll() {}, axes: () => axes }; cur.lk = a.look || cur.lk;
+        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
+        // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
+        if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames
         if (a.glue) d.glue();
         if (a.snip) d.cutLine();
         for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
-        if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+        if (pouncing) { /* the instinct lets go */ }
+        else if (a.leap && d.charge < 0) {
+          const prey = YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
+          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else d.aimDown();
+        } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
     };
@@ -4337,27 +4364,34 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const HELLO = [0, 1, 0, 5]; // driver.js GESTURES: Uppies!, Hi there!, Uppies!, Ta-da!
   YS.BrainPilot = function (d, match, net, opt = {}) {
     const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99, hiT = -99, hiN = 0;
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99, hiT = -99, hiN = 0, pouncing = false;
+    const K = YS.ClimbPounce(d); // the pounce instinct: the brain says leap, this aims and powers it
     P.poll = dt => {
       t += dt;
+      if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); }
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
       const s = YS.SpiderSenses(match, d, {}), a = P.action = me.act(s.vec, P.keep); P.n++;
+      // pouncing: the instinct has the aim and the leap until it lets go (the brain still thinks, so its memory goes on)
+      if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
       // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
       // would make the lamp flicker; flipping doesn't help it hunt)
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
-      if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+      if (a.leap && d.charge < 0) { // a leap: at a fly in reach, the pounce instinct aims and powers it; else as held
+        const prey = YS.ClimbPounce.prey(s);
+        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else d.aimDown();
+      } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)
       const pal = d.charge < 0 && s.front.find(f => f.kind === 'spider' && f.dist < 30);
       if (pal && t - hiT > 20) { hiT = t; d.ups.play(HELLO[hiN++ % HELLO.length]); }
     };
     // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
-    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; };
+    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; pouncing = false; };
     return P;
   };
 })(globalThis.YS = globalThis.YS || {});
