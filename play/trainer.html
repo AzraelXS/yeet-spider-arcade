@@ -167,7 +167,7 @@ details#adv>summary:hover{color:var(--ink)}
   <fieldset id="lessons" hidden>
     <legend>Lessons from the Fly hunt</legend>
     <p class="wide note">With recordings on, a brain's robot in the Fly hunt keeps lessons: when you take its wheel (Drive, G) it watches what you do, and a treat (T) tells it the last couple of seconds were good. Open that brain below, then:</p>
-    <label>Rounds <input id="lepochs" type="number" min="1" max="20" value="3"></label>
+    <label>Rounds <input id="lepochs" type="number" min="1" max="20" value="1"></label>
     <button id="lgo" disabled>Learn from my lessons</button>
     <div class="wide" id="lessonsout" role="status"></div>
   </fieldset>
@@ -8119,11 +8119,14 @@ async function gatherMine() {
   return out;
 }
 // lessons from the Fly hunt: a robot friend's tenths, each marked with who steered it and whether a treat landed.
-// The examples: what the player did at the wheel (copied 3 times over), what the brain did in the 2 s before a treat
-// (twice), and what it did the rest of the time (once: so learning the rest doesn't wipe out how it already hunts).
-// Treats come at most one every 10 s, so the moments they credit stay a small share. -> {chunks, her, treats, treated, secs}
+// The examples: what the player did at the wheel (copied 3 times over), what the robot did in the 2 s before a treat
+// (twice), and the rest of the time (once: so learning the rest doesn't wipe out how it already hunts). Treats come at
+// most one every 10 s, so the moments they credit stay a small share. With `self` (the brain about to learn), the rest
+// of the time is what that brain would do there, not what the robot did: a take doesn't say which brain was hunting,
+// and copying another (an older, weaker one) is what wrecked a top brain (level 7.99 to 2.93 on 2 min of lessons:
+// docs/ai-player-plan.md). -> {chunks, her, treats, treated, secs, takes}
 const WHO = YS.ClimbLessons.WHO, TREAT = YS.ClimbLessons.TREAT, TREAT_BACK = 20;
-async function gatherLessons(only) { // only(take id): which lesson takes to use (all, without it)
+async function gatherLessons(only, self) { // only(take id): which lesson takes to use (all, without it)
   const chunks = [], takes = []; let her = 0, treats = 0, treated = 0, secs = 0;
   for (const parts of (await readTakes()).filter(ps => ps.length && ps[0].bot && !ps[0].pick && (!only || only(ps[0].take)))) { // (not picks)
     takes.push(parts[0].take);
@@ -8136,7 +8139,7 @@ async function gatherLessons(only) { // only(take id): which lesson takes to use
     const obs = new Float32Array(m * N_IN), tgt = new Float32Array(m * N_OUT), mind = YS.Hunter.mind();
     let o = 0;
     for (let i = 0; i < n; i++) {
-      const x = mind.see(senses[i]), t = YS.Hunter.target(acts[i + 1]);
+      const x = mind.see(senses[i]), t = self && reps[i] === 1 ? itself(self, x) : YS.Hunter.target(acts[i + 1]);
       for (let r = 0; r < reps[i]; r++, o++) { obs.set(x, o * N_IN); tgt.set(t, o * N_OUT); }
       mind.did(acts[i + 1]);
     }
@@ -8144,23 +8147,40 @@ async function gatherLessons(only) { // only(take id): which lesson takes to use
   }
   return { chunks, her, treats, treated, secs, takes };
 }
+// what a brain would say for these inputs, as a target to copy (the numbers, and the odds of each yes/no)
+function itself(net, x) {
+  const o = YS.Brain.forward(net, x), t = new Float32Array(N_OUT);
+  for (let i = 0; i < N_OUT; i++) t[i] = i < H.CONT ? Math.max(-1, Math.min(1, o[i])) : 1 / (1 + Math.exp(-o[i]));
+  return t;
+}
+// Learning from lessons can make a brain worse (a few minutes of driving against millions of practised decisions), so
+// it is measured before and after, and if it got worse the brain stays as it was (kept: false)
 async function learnLessons(opt = {}) {
   if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Open the brain that went to the Fly hunt first (below, under Brains).');
   $('lgo').disabled = true;
   try {
     say('lessonsout', 'Reading the lessons…');
-    const L = await gatherLessons(opt.only), set = joinSets([L.chunks]);
+    const L = await gatherLessons(opt.only, YS.Brain.load(brain)), set = joinSets([L.chunks]);
     if (!L.her && !L.treats) throw new Error(L.secs ? `${Math.round(L.secs / 60)} min of lessons, but no driving or treats in them yet.` : 'No lessons yet: in the Fly hunt (recordings on), bring the brain’s robot, drive it or give it treats.');
     const head = `${(L.secs / 60).toFixed(1)} min of lessons: ${(L.her / 10).toFixed(0)} s at the wheel, ${L.treats} treats (${(L.treated / 10).toFixed(0)} s of good moments before them).`;
+    say('lessonsout', head + ' Measuring how it hunts first…');
+    const before = await measure(), was = brain, wasName = brainName;
     say('lessonsout', head + ` Learning from ${set.n} examples…`);
-    const meta = brain.meta, r = await trainIn(set, { epochs: opt.epochs || Math.max(1, +$('lepochs').value || 3), init: brain, seed: 3, lr: opt.lr || 3e-4, from: 'lessons', batch: 64 });
+    // gently: a few minutes of lessons against millions of practised decisions. 3 rounds at 3e-4 took a top brain from level
+    // 7.99 to 1.93 (even copying itself between her moments); 1 round at 1e-4 left it at 7.99
+    const meta = brain.meta, r = await trainIn(set, { epochs: opt.epochs || Math.max(1, +$('lepochs').value || 1), init: brain, seed: 3, lr: opt.lr || 1e-4, from: 'lessons', batch: 64 });
     brain = r.brain; brain.meta = { ...brain.meta, std: meta.std, level: meta.level, steps: meta.steps, lessons: (meta.lessons || 0) + L.her + L.treated };
     brainName = null; brainReady();
     say('lessonsout', head + '\nIt learned from them. Measuring its level…');
-    await grow('lessons');
+    const after = await grow('lessons');
+    if (after.skill < before.skill - 0.05) { // worse: back to how it was
+      brain = was; brainName = wasName; brainReady();
+      say('lessonsout', head + `\nThey made it hunt worse (level ${before.skill.toFixed(2)} to ${after.skill.toFixed(2)}), so it stays as it was.`);
+      return { ...L, n: set.n, heads: r.heads, kept: false, before: before.skill, after: after.skill };
+    }
     snapshot(brain, 'lessons', lastSkill(), brain.meta.steps);
     say('lessonsout', head + `\nIt learned from them: it now measures level ${YS.Hunter.curve.points(brain.meta).pop().skill.toFixed(2)}. Try it below, keep it under a name, and pick it for the Fly hunt again.`);
-    return { ...L, n: set.n, heads: r.heads };
+    return { ...L, n: set.n, heads: r.heads, kept: true, before: before.skill, after: after.skill };
   } catch (e) { say('lessonsout', e.message || String(e)); throw e; } finally { $('lgo').disabled = !brain; }
 }
 $('lgo').onclick = () => learnLessons().catch(() => {});
@@ -8650,7 +8670,8 @@ async function trainSimple(name, b) {
         sout(`Step 1 of 2: ${name} looks for new lessons from the Fly hunt (your driving and treats)…`);
         const had = new Set(lessonsDone()[name] || []);
         await learnLessons({ only: t => !had.has(t) }).then(L => {
-          learned = `First it learned from your new lessons: ${Math.round(L.her / 10)} s of driving and ${L.treats} treats.\n`;
+          learned = L.kept ? `First it learned from your new lessons: ${Math.round(L.her / 10)} s of driving and ${L.treats} treats.\n`
+            : `It tried your new lessons (${Math.round(L.her / 10)} s of driving, ${L.treats} treats), but they made it hunt worse, so it kept its old self.\n`;
           lessonsDone({ [name]: [...had, ...L.takes] });
         }).catch(() => {});
       }
