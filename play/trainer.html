@@ -8378,6 +8378,7 @@ async function practise(opt = {}) {
       const rate = hs => { const s = hs.reduce((a, h) => a + h.secs, 0); return s ? hs.reduce((a, h) => a + h.caught, 0) / s * 60 : 0; };
       const perMin = {}; for (const k in lastHunts) perMin[k] = +rate(lastHunts[k]).toFixed(2);
       if ((lastHunts[P.level] || []).length >= 20 && (perMin[P.level] || 0) > best * 1.1 + 0.05) { best = perMin[P.level]; bestAt = it; }
+      // (kept even for a brain that hunts better than the robot: measured, it helps that brain too; see docs/ai-player-plan.md, after phase 10)
       const bcWeight = Math.max(0, 1 - (it - bcFrom) / (opt.bcLessons || 30)) * 0.5;
       const fresh = it === 1 || reload; reload = false;
       const L = await ask(learner, { t: 'learn', policy: fresh ? policy : undefined, value: fresh ? value : undefined, data: rolls, bc: bcSet || undefined, bcWeight, warm, clip: 0.2, epochs: 4, batch: 512, lr: opt.lr || 3e-4, lrV: 1e-3, ent: 0.003, maxKl: 0.03, seed: it },
