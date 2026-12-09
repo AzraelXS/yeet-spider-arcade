@@ -183,8 +183,8 @@
       // would make the lamp flicker; flipping doesn't help it hunt)
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) { // a leap: at a fly in reach, the pounce instinct aims and powers it; else as held
-        const prey = YS.ClimbPounce.prey(s);
-        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else d.aimDown();
+        const prey = YS.ClimbPounce.prey(s); // (prey in reach but no leap lands on it: no leap, rather than a wild one)
+        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown();
       } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)

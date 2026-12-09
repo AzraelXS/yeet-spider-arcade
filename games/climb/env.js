@@ -121,7 +121,7 @@
         if (pouncing) { /* the instinct lets go */ }
         else if (a.leap && d.charge < 0) {
           const prey = YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
-          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else d.aimDown();
+          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown(); // (as hunter.js)
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;

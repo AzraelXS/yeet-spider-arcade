@@ -1300,7 +1300,9 @@ details#adv>summary:hover{color:var(--ink)}
   const T = YS.CLIMB = {
     SIZE, L, TAU, V, RIDE: 0.68 * SIZE, SPEED: 10.5, ACCEL: 12 / TAU, GRAV: 154, DT: 1 / 120, MAXV: 315, // cm, cm/s
     LEAP_MIN: 9 * V, LEAP_MAX: 26 * V, CHARGE: 0.9, // leap speed and seconds to full power
-    LINE: 240, CATCH: 3 * L, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
+    LINE: 240, CATCH: 15, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
+    // (CATCH: 15 cm, past the robots' 12 cm pounce reach, so a leap down at a fly lands on it and only a long fall is
+    // saved. It was 3 L, from the 10 cm spider's days: 2.6 cm at this size, which stopped leaps short of flies below)
     STRANDS: 34, SILK: 0.05 * L,                    // strands kept, and their thickness
   };
   const STEP = 1.1 * SIZE / T.SPEED; // seconds a foot takes to step: the legs keep pace with the walk
@@ -2722,7 +2724,7 @@ details#adv>summary:hover{color:var(--ink)}
         if (pouncing) { /* the instinct lets go */ }
         else if (a.leap && d.charge < 0) {
           const prey = YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
-          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else d.aimDown();
+          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown(); // (as hunter.js)
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -3196,8 +3198,8 @@ details#adv>summary:hover{color:var(--ink)}
       // would make the lamp flicker; flipping doesn't help it hunt)
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) { // a leap: at a fly in reach, the pounce instinct aims and powers it; else as held
-        const prey = YS.ClimbPounce.prey(s);
-        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else d.aimDown();
+        const prey = YS.ClimbPounce.prey(s); // (prey in reach but no leap lands on it: no leap, rather than a wild one)
+        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown();
       } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)
@@ -5648,7 +5650,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const T = YS.CLIMB = {
     SIZE, L, TAU, V, RIDE: 0.68 * SIZE, SPEED: 10.5, ACCEL: 12 / TAU, GRAV: 154, DT: 1 / 120, MAXV: 315, // cm, cm/s
     LEAP_MIN: 9 * V, LEAP_MAX: 26 * V, CHARGE: 0.9, // leap speed and seconds to full power
-    LINE: 240, CATCH: 3 * L, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
+    LINE: 240, CATCH: 15, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
+    // (CATCH: 15 cm, past the robots' 12 cm pounce reach, so a leap down at a fly lands on it and only a long fall is
+    // saved. It was 3 L, from the 10 cm spider's days: 2.6 cm at this size, which stopped leaps short of flies below)
     STRANDS: 34, SILK: 0.05 * L,                    // strands kept, and their thickness
   };
   const STEP = 1.1 * SIZE / T.SPEED; // seconds a foot takes to step: the legs keep pace with the walk
@@ -7070,7 +7074,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (pouncing) { /* the instinct lets go */ }
         else if (a.leap && d.charge < 0) {
           const prey = YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
-          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else d.aimDown();
+          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown(); // (as hunter.js)
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -7544,8 +7548,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       // would make the lamp flicker; flipping doesn't help it hunt)
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) { // a leap: at a fly in reach, the pounce instinct aims and powers it; else as held
-        const prey = YS.ClimbPounce.prey(s);
-        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else d.aimDown();
+        const prey = YS.ClimbPounce.prey(s); // (prey in reach but no leap lands on it: no leap, rather than a wild one)
+        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown();
       } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)

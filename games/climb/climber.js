@@ -14,7 +14,9 @@
   const T = YS.CLIMB = {
     SIZE, L, TAU, V, RIDE: 0.68 * SIZE, SPEED: 10.5, ACCEL: 12 / TAU, GRAV: 154, DT: 1 / 120, MAXV: 315, // cm, cm/s
     LEAP_MIN: 9 * V, LEAP_MAX: 26 * V, CHARGE: 0.9, // leap speed and seconds to full power
-    LINE: 240, CATCH: 3 * L, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
+    LINE: 240, CATCH: 15, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
+    // (CATCH: 15 cm, past the robots' 12 cm pounce reach, so a leap down at a fly lands on it and only a long fall is
+    // saved. It was 3 L, from the 10 cm spider's days: 2.6 cm at this size, which stopped leaps short of flies below)
     STRANDS: 34, SILK: 0.05 * L,                    // strands kept, and their thickness
   };
   const STEP = 1.1 * SIZE / T.SPEED; // seconds a foot takes to step: the legs keep pace with the walk
