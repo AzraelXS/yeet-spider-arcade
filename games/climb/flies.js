@@ -75,6 +75,14 @@
     const newGoal = fl => { fl.goal = wander(fl.p); fl.best = Infinity; fl.stuckT = 0; };
 
     const along = (s, p) => { const ab = sub(s.b, s.a); return clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); };
+    // how near a spider came to p this frame: along its move from s.from to s.p (a fast swing on the line or a leap goes
+    // further in a frame than a fly can be caught across: it used to pass right through). A jump of more than 8 cm in a
+    // frame is a spider put somewhere (a reset), not a move
+    function nearest(s, p) {
+      const a = s.from || s.p, ab = sub(s.p, a), l2 = dot(ab, ab);
+      if (l2 < 1e-9 || l2 > 64) return len(sub(p, s.p));
+      return len(sub(p, add(a, mul(ab, clamp(dot(sub(p, a), ab) / l2, 0, 1)))));
+    }
     const strandAt = p => { for (const s of sdf.strands) if (len(sub(p, lerp(s.a, s.b, along(s, p)))) < 0.3 * L) return s; return null; };
     // the first strand a flying fly's move p0 -> p1 passes through, and where on the move: {s, p} or null. (Checking only
     // where it ends up let a fly skip over silk: it moves about half a centimetre a frame, more than a strand is thick)
@@ -106,7 +114,7 @@
       for (const fl of list) {
         if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
         if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
-        const k = spiders.findIndex(s => !s.remote && len(sub(fl.p, s.p)) < F.CATCH);
+        const k = spiders.findIndex(s => !s.remote && nearest(s, fl.p) < F.CATCH);
         if (k >= 0) { fl.state = 'eaten'; fl.by = spiders[k].id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl, k }); continue; }
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
@@ -194,7 +202,7 @@
         if (fl.state === 'gone') continue;
         if (fl.state === 'eaten') { const m = mine.find(s => s.id === fl.by); if (m) fl.p = m.mouth; else if (fl.to) fl.p = lerp(fl.p, fl.to, damp(14, dt)); fl.timer = Math.max(0.2, (fl.timer || 0.9) - dt); continue; }
         if (fl.to) { fl.to = add(fl.to, mul(fl.v, dt)); fl.p = lerp(add(fl.p, mul(fl.v, dt)), fl.to, damp(8, dt)); }
-        const k = mine.findIndex(s => len(sub(fl.p, s.p)) < F.CATCH);
+        const k = mine.findIndex(s => nearest(s, fl.p) < F.CATCH);
         if (k >= 0) { fl.state = 'eaten'; fl.by = mine[k].id; fl.timer = 0.9; fl.hold = 1.5; ev.push({ type: 'eat', fly: fl, i, k }); }
       }
       return ev;

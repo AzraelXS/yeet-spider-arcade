@@ -219,7 +219,7 @@ exactly the game a person does:
   leap held, web, snip, light and fan. `decide(net, senses)` gives an env action; `target(action or recorded act)`
   what it should have said; `loss` the error. `YS.BrainPilot(driver, match, net)` plays a spider with it in the
   live game, ten times a second, like the env (but a switch at most every 30 s: the room's lamp is everyone's). Its leap has an instinct (`YS.ClimbPounce`, bots.js, the scripted robot's
-  pounce): pressed with a still fly in reach, the pounce aims, powers and lets go by itself (the env does the same). One reflex is not learned: with another spider
+  pounce): pressed with a still fly in reach (or 6–45 cm below: a swing on the safety line, through it or onto the surface near it), the pounce aims, powers and lets go by itself (the env does the same). One reflex is not learned: with another spider
   right in front it says hello with its front legs (uppies, a wave, uppies, ta-da), at most every 20 s, as the scripted robot does. `YS.ClimbBot(match, {brain})` makes a robot friend that uses one.
   For practice the numbers are the middles of bell curves (their widths, `meta.std`, are learned) and the yes/no
   ones are coins: `YS.Hunter.sample(out, logStd, rnd)` rolls an action, `logp` says how likely a roll was.

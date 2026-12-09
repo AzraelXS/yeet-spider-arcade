@@ -2378,14 +2378,26 @@ gl_FragColor=vec4(col,uAlpha);}`;
     };
     C.leap = v => { C.state = 'air'; C.v = v.slice(); C.airT = 0; C.y0 = C.p[1]; C.f = len(flat(v, C.up)) > 0.5 * V ? norm(flat(v, C.up)) : C.f; landT = 0; C.land = null; };
     const touching = (e, v, t) => e.d < T.RIDE + 0.03 * L && (dot(v, e.n) < 0.5 * V && t > 0.15 * TAU || dot(v, e.n) < -V);
-    // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}
-    C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5) => {
-      const pts = [p], dt = 1 / 60, li = C.line, room = li ? T.LINE - fixedLen() : 0;
+    // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}. o.anchor: as if a line were
+    // glued there (not the line it has); o.swing: when the line catches, keep going, swinging on it (as air() does, but
+    // not reeling, nor bending the line round corners), to where it lands
+    C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5, o = {}) => {
+      const pts = [p], dt = 1 / 60, li = C.line, at = o.anchor || (li && tail()), room = o.anchor ? T.LINE : li ? T.LINE - fixedLen() : 0;
+      let held = 0; // the line's length from `at` once it has caught (o.swing)
       for (let t = dt; t < secs; t += dt) {
-        v = add(v, [0, -T.GRAV * dt, 0]); p = add(p, mul(v, dt)); pts.push(p);
+        v = add(v, [0, -T.GRAV * dt, 0]);
+        if (held) {
+          const d = sub(p, at), l = len(d) || 1e-6, dir = mul(d, 1 / l), over = l - held;
+          if (over > 0) v = sub(v, mul(dir, Math.max(0, 70 / (TAU * TAU) * over + 13 / TAU * dot(v, dir)) * dt));
+          v = mul(v, Math.exp(-0.3 * dt));
+        }
+        p = add(p, mul(v, dt)); pts.push(p);
         const e = sdf.smooth(p);
         if (touching(e, v, airT + t)) return { pts, end: p, n: e.n, t, kind: 'land' };
-        if (li && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, tail())) > room)) return { pts, end: p, n: [0, 1, 0], t, kind: 'catch' };
+        if (at && !held && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, at)) > room)) {
+          if (!o.swing) return { pts, end: p, n: [0, 1, 0], t, kind: 'catch' };
+          held = Math.min(room, len(sub(p, at)));
+        }
       }
       return { pts, end: p, n: [0, 1, 0], t: secs, kind: 'none' };
     };
@@ -2627,6 +2639,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const newGoal = fl => { fl.goal = wander(fl.p); fl.best = Infinity; fl.stuckT = 0; };
 
     const along = (s, p) => { const ab = sub(s.b, s.a); return clamp(dot(sub(p, s.a), ab) / dot(ab, ab), 0, 1); };
+    // how near a spider came to p this frame: along its move from s.from to s.p (a fast swing on the line or a leap goes
+    // further in a frame than a fly can be caught across: it used to pass right through). A jump of more than 8 cm in a
+    // frame is a spider put somewhere (a reset), not a move
+    function nearest(s, p) {
+      const a = s.from || s.p, ab = sub(s.p, a), l2 = dot(ab, ab);
+      if (l2 < 1e-9 || l2 > 64) return len(sub(p, s.p));
+      return len(sub(p, add(a, mul(ab, clamp(dot(sub(p, a), ab) / l2, 0, 1)))));
+    }
     const strandAt = p => { for (const s of sdf.strands) if (len(sub(p, lerp(s.a, s.b, along(s, p)))) < 0.3 * L) return s; return null; };
     // the first strand a flying fly's move p0 -> p1 passes through, and where on the move: {s, p} or null. (Checking only
     // where it ends up let a fly skip over silk: it moves about half a centimetre a frame, more than a strand is thick)
@@ -2658,7 +2678,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (const fl of list) {
         if (fl.state === 'gone') { fl.timer -= dt; if (fl.timer <= 0) spawn(fl, me.p); continue; }
         if (fl.state === 'eaten') { eatenBy(fl, spiders); fl.timer -= dt; if (fl.timer <= 0) { fl.state = 'gone'; fl.timer = F.RESPAWN; } continue; }
-        const k = spiders.findIndex(s => !s.remote && len(sub(fl.p, s.p)) < F.CATCH);
+        const k = spiders.findIndex(s => !s.remote && nearest(s, fl.p) < F.CATCH);
         if (k >= 0) { fl.state = 'eaten'; fl.by = spiders[k].id; fl.timer = 0.9; ev.push({ type: 'eat', fly: fl, k }); continue; }
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
@@ -2746,7 +2766,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (fl.state === 'gone') continue;
         if (fl.state === 'eaten') { const m = mine.find(s => s.id === fl.by); if (m) fl.p = m.mouth; else if (fl.to) fl.p = lerp(fl.p, fl.to, damp(14, dt)); fl.timer = Math.max(0.2, (fl.timer || 0.9) - dt); continue; }
         if (fl.to) { fl.to = add(fl.to, mul(fl.v, dt)); fl.p = lerp(add(fl.p, mul(fl.v, dt)), fl.to, damp(8, dt)); }
-        const k = mine.findIndex(s => len(sub(fl.p, s.p)) < F.CATCH);
+        const k = mine.findIndex(s => nearest(s, fl.p) < F.CATCH);
         if (k >= 0) { fl.state = 'eaten'; fl.by = mine[k].id; fl.timer = 0.9; fl.hold = 1.5; ev.push({ type: 'eat', fly: fl, i, k }); }
       }
       return ev;
@@ -3223,7 +3243,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     M.add = d => { d.key = d.key || (M.drivers.length ? 'bot-' + ++made : 'me'); M.drivers.push(d); return d; };
     M.remove = d => { const i = M.drivers.indexOf(d); if (i >= 0) M.drivers.splice(i, 1); };
     // what the flies need to know about one of this page's spiders
-    M.prey = d => { const sp = d.sp; return { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
+    // (from: where it was at the start of this frame, so a fly it swings or leaps right through is caught: flies.js)
+    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
 
     // ---- spiders on spiders: what each of this page's spiders can climb, and riding on what it stands on ----
     const BODY_K = 0.25 * L, RIDE_REACH = 1.6, byKey = k => M.drivers.find(d => d.key === k);
@@ -3252,7 +3273,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // ---- one frame ----
     M.step = dt => {
       const ds = M.drivers, me = ds[0], crew = M.crew;
-      for (const d of ds) d.before(dt);
+      for (const d of ds) { d.fromP = d.sp.p; d.before(dt); }
       // the fan: standing on it, a spider goes round with it, until it pulls harder than the feet can grip. Its blades
       // cut the silk they sweep through (this page's strands here; the others' on their own pages)
       const onFan = ds.map(d => fan.under(d.sp));
@@ -3652,6 +3673,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8; // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
   // instinct, not learned) a brain robot's too: its brain says when to leap, this aims and powers it (hunter.js, env.js).
@@ -3661,7 +3683,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
-    let fix = null, plan = null, lostT = 0; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
+    let fix = null, plan = null, lostT = 0, tried = null; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
+    // a flight as it will go: with the safety line it glues first (start), which catches it after a drop and swings it
+    const flight = (dir, power, secs) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true });
     // a leap that passes through `at` (world): pitch of the aim and power, checked against the real flight (sp.predict:
     // the arc a person sees while aiming). For each pitch, the launch direction u is known (leapV), and a flight
     // p(t) = s u t - g t²/2 ŷ meets the target where w u - z ŷ = r (w = s t, z = g t²/2): least squares in w, z
@@ -3681,10 +3705,48 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       best.sort((a, b) => a.when - b.when);
       for (const c of best.slice(0, 5)) {
-        const fl = sp.predict(sp.p, sp.leapV(c.dir, c.power));
+        const fl = flight(c.dir, c.power);
         if (fl.pts.some(q => len(sub(q, at)) < 0.9 * F.CATCH) || len(sub(fl.end, at)) < 0.9 * F.CATCH) return c;
       }
       return null;
+    }
+    // a swing: for a fly well below (on a wall under it, say), out on the line and back in, through the fly or onto the
+    // surface near it (within SWING_LAND: then an ordinary pounce or a sneak, from there; a swing through it needs more aim than a
+    // robot letting go on a frame has, and one to a fly off to the side, a sideways swing just so). The line
+    // catches after a drop of CLIMB.CATCH and swings it back to the wall about a line's length below the take-off, so what
+    // matters is how far out it is by then: for a few directions (toward the fly along the surface, or that mirrored to
+    // leap up and away) and pitches, the leap's power is searched for the flight that passes nearest the fly (each flown
+    // as it will go, line and all). Costly (some 90 flights), so not again until the spider or the fly has moved
+    function swingFor(at) {
+      const r = sub(at, sp.p), up = d.aim.up;
+      if (r[1] > -SWING_BELOW || len(r) > SWING_REACH) return null;
+      if (tried && len(sub(tried.p, sp.p)) < 1.5 && len(sub(tried.at, at)) < 1.5) return null;
+      tried = { p: sp.p, at };
+      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, g = flat([0, -1, 0], up);
+      const gn = len(g) > 0.2 ? norm(g) : null, away = gn ? norm(sub(hn, mul(gn, 2 * dot(hn, gn)))) : null; // (on a floor: no up and away)
+      // how near a flight gets: through it (m: nearest it passes) or, landing, beside it (score: through counts first)
+      const near = (dir, power) => {
+        const fl = flight(dir, power, 1.6); let m = Infinity, k = -1;
+        fl.pts.forEach((q, i) => { const e = len(sub(q, at)); if (e < m) { m = e; k = i; } });
+        const beside = fl.kind === 'land' ? len(sub(fl.end, at)) : Infinity;
+        return { m, k: m < 0.8 * F.CATCH ? k : fl.pts.length - 1, score: m < 0.8 * F.CATCH ? m - 100 : Math.min(m, beside), beside };
+      };
+      let best = null;
+      for (const [head, back] of [[hn, false], ...(away ? [[away, true]] : [])]) for (const pitch of [0.3, 0.7, 1.0, 1.3]) {
+        const dir = add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch)));
+        let lo = 0, hi = 1, bp = 0, b = { score: Infinity };
+        const look = pw => { const n = near(dir, pw); if (n.score < b.score) { b = n; bp = pw; } return n.score; };
+        for (let i = 0; i <= 6; i++) look(i / 6);
+        lo = Math.max(0, bp - 1 / 6); hi = Math.min(1, bp + 1 / 6);
+        for (let i = 0; i < 5; i++) { // golden-section on the power around the best of the coarse look
+          const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo);
+          if (look(a1) < look(a2)) hi = a2; else lo = a1;
+        }
+        const ok = b.m < 0.8 * F.CATCH || b.beside < SWING_LAND;
+        if (ok && (!best || b.score < best.score - 1e-6 || Math.abs(b.score - best.score) < 1e-6 && b.k < best.k)) best = { pitch, power: bp, dir, back, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score };
+      }
+      if (best) tried = null;
+      return best;
     }
     const pitchTo = p => d.look(0, d.aim.pitch - p);
     // turn the aim to point (along the surface) straight at a place the front eyes have put a fly
@@ -3693,6 +3755,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const hn = norm(h), a = d.aim;
       d.look(-Math.atan2(dot(cross(a.h, hn), a.up), dot(a.h, hn)), 0);
     };
+    // turn the aim (along the surface) to the way a leap direction goes
+    const aimAlong = dir => { const h = flat(dir, d.aim.up); if (len(h) > 0.05) aimAt(add(sp.p, mul(norm(h), 10))); };
     // average the front eyes' readings of a still fly (a new fly, or one that has moved, starts it again)
     function fixate(prey) {
       if (!fix || len(sub(prey.at, fix.at)) > 1.5) fix = { sum: [0, 0, 0], n: 0, at: prey.at };
@@ -3700,17 +3764,18 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return fix.at;
     }
     return {
-      leapFor, aimAt, pitchTo, fixate,
+      leapFor, swingFor, aimAt, pitchTo, fixate,
       get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
       start(prey) {
-        const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at);
+        const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at) || !prey.moving && swingFor(at);
         if (!c) return false;
-        aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
+        if (c.back) { aimAlong(c.dir); } else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
         if (!sp.line) d.glue(); // a safety line first, as real ones do
         d.aimDown();
         return true;
       },
       steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
+        if (plan && plan.swing) return; // (a swing was worked out once, for a still fly: it holds)
         if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
         else if ((lostT += dt) > 0.4) plan = { power: d.power() };
       },

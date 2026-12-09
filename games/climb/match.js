@@ -34,7 +34,8 @@
     M.add = d => { d.key = d.key || (M.drivers.length ? 'bot-' + ++made : 'me'); M.drivers.push(d); return d; };
     M.remove = d => { const i = M.drivers.indexOf(d); if (i >= 0) M.drivers.splice(i, 1); };
     // what the flies need to know about one of this page's spiders
-    M.prey = d => { const sp = d.sp; return { p: sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
+    // (from: where it was at the start of this frame, so a fly it swings or leaps right through is caught: flies.js)
+    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
 
     // ---- spiders on spiders: what each of this page's spiders can climb, and riding on what it stands on ----
     const BODY_K = 0.25 * L, RIDE_REACH = 1.6, byKey = k => M.drivers.find(d => d.key === k);
@@ -63,7 +64,7 @@
     // ---- one frame ----
     M.step = dt => {
       const ds = M.drivers, me = ds[0], crew = M.crew;
-      for (const d of ds) d.before(dt);
+      for (const d of ds) { d.fromP = d.sp.p; d.before(dt); }
       // the fan: standing on it, a spider goes round with it, until it pulls harder than the feet can grip. Its blades
       // cut the silk they sweep through (this page's strands here; the others' on their own pages)
       const onFan = ds.map(d => fan.under(d.sp));

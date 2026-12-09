@@ -20,6 +20,7 @@
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8; // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
   // instinct, not learned) a brain robot's too: its brain says when to leap, this aims and powers it (hunter.js, env.js).
@@ -29,7 +30,9 @@
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
-    let fix = null, plan = null, lostT = 0; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
+    let fix = null, plan = null, lostT = 0, tried = null; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
+    // a flight as it will go: with the safety line it glues first (start), which catches it after a drop and swings it
+    const flight = (dir, power, secs) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true });
     // a leap that passes through `at` (world): pitch of the aim and power, checked against the real flight (sp.predict:
     // the arc a person sees while aiming). For each pitch, the launch direction u is known (leapV), and a flight
     // p(t) = s u t - g t²/2 ŷ meets the target where w u - z ŷ = r (w = s t, z = g t²/2): least squares in w, z
@@ -49,10 +52,48 @@
       }
       best.sort((a, b) => a.when - b.when);
       for (const c of best.slice(0, 5)) {
-        const fl = sp.predict(sp.p, sp.leapV(c.dir, c.power));
+        const fl = flight(c.dir, c.power);
         if (fl.pts.some(q => len(sub(q, at)) < 0.9 * F.CATCH) || len(sub(fl.end, at)) < 0.9 * F.CATCH) return c;
       }
       return null;
+    }
+    // a swing: for a fly well below (on a wall under it, say), out on the line and back in, through the fly or onto the
+    // surface near it (within SWING_LAND: then an ordinary pounce or a sneak, from there; a swing through it needs more aim than a
+    // robot letting go on a frame has, and one to a fly off to the side, a sideways swing just so). The line
+    // catches after a drop of CLIMB.CATCH and swings it back to the wall about a line's length below the take-off, so what
+    // matters is how far out it is by then: for a few directions (toward the fly along the surface, or that mirrored to
+    // leap up and away) and pitches, the leap's power is searched for the flight that passes nearest the fly (each flown
+    // as it will go, line and all). Costly (some 90 flights), so not again until the spider or the fly has moved
+    function swingFor(at) {
+      const r = sub(at, sp.p), up = d.aim.up;
+      if (r[1] > -SWING_BELOW || len(r) > SWING_REACH) return null;
+      if (tried && len(sub(tried.p, sp.p)) < 1.5 && len(sub(tried.at, at)) < 1.5) return null;
+      tried = { p: sp.p, at };
+      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, g = flat([0, -1, 0], up);
+      const gn = len(g) > 0.2 ? norm(g) : null, away = gn ? norm(sub(hn, mul(gn, 2 * dot(hn, gn)))) : null; // (on a floor: no up and away)
+      // how near a flight gets: through it (m: nearest it passes) or, landing, beside it (score: through counts first)
+      const near = (dir, power) => {
+        const fl = flight(dir, power, 1.6); let m = Infinity, k = -1;
+        fl.pts.forEach((q, i) => { const e = len(sub(q, at)); if (e < m) { m = e; k = i; } });
+        const beside = fl.kind === 'land' ? len(sub(fl.end, at)) : Infinity;
+        return { m, k: m < 0.8 * F.CATCH ? k : fl.pts.length - 1, score: m < 0.8 * F.CATCH ? m - 100 : Math.min(m, beside), beside };
+      };
+      let best = null;
+      for (const [head, back] of [[hn, false], ...(away ? [[away, true]] : [])]) for (const pitch of [0.3, 0.7, 1.0, 1.3]) {
+        const dir = add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch)));
+        let lo = 0, hi = 1, bp = 0, b = { score: Infinity };
+        const look = pw => { const n = near(dir, pw); if (n.score < b.score) { b = n; bp = pw; } return n.score; };
+        for (let i = 0; i <= 6; i++) look(i / 6);
+        lo = Math.max(0, bp - 1 / 6); hi = Math.min(1, bp + 1 / 6);
+        for (let i = 0; i < 5; i++) { // golden-section on the power around the best of the coarse look
+          const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo);
+          if (look(a1) < look(a2)) hi = a2; else lo = a1;
+        }
+        const ok = b.m < 0.8 * F.CATCH || b.beside < SWING_LAND;
+        if (ok && (!best || b.score < best.score - 1e-6 || Math.abs(b.score - best.score) < 1e-6 && b.k < best.k)) best = { pitch, power: bp, dir, back, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score };
+      }
+      if (best) tried = null;
+      return best;
     }
     const pitchTo = p => d.look(0, d.aim.pitch - p);
     // turn the aim to point (along the surface) straight at a place the front eyes have put a fly
@@ -61,6 +102,8 @@
       const hn = norm(h), a = d.aim;
       d.look(-Math.atan2(dot(cross(a.h, hn), a.up), dot(a.h, hn)), 0);
     };
+    // turn the aim (along the surface) to the way a leap direction goes
+    const aimAlong = dir => { const h = flat(dir, d.aim.up); if (len(h) > 0.05) aimAt(add(sp.p, mul(norm(h), 10))); };
     // average the front eyes' readings of a still fly (a new fly, or one that has moved, starts it again)
     function fixate(prey) {
       if (!fix || len(sub(prey.at, fix.at)) > 1.5) fix = { sum: [0, 0, 0], n: 0, at: prey.at };
@@ -68,17 +111,18 @@
       return fix.at;
     }
     return {
-      leapFor, aimAt, pitchTo, fixate,
+      leapFor, swingFor, aimAt, pitchTo, fixate,
       get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
       start(prey) {
-        const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at);
+        const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at) || !prey.moving && swingFor(at);
         if (!c) return false;
-        aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
+        if (c.back) { aimAlong(c.dir); } else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
         if (!sp.line) d.glue(); // a safety line first, as real ones do
         d.aimDown();
         return true;
       },
       steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
+        if (plan && plan.swing) return; // (a swing was worked out once, for a still fly: it holds)
         if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
         else if ((lostT += dt) > 0.4) plan = { power: d.power() };
       },
