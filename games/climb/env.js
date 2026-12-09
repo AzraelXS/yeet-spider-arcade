@@ -11,7 +11,7 @@
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
-// Rewards: a fly +1, a golden one +3, a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
+// Rewards: a fly +1, a golden one +3 (and POUNCE more for one caught by a leap: 0, see below), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
 // tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
@@ -21,6 +21,11 @@
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
+    // extra for a fly caught by a leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
+    // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leap. Measured: +0.5 over 30 lessons
+    // made it leap more but hardly ever catch that way, and it caught far fewer (see docs/ai-player-plan.md). So 0,
+    // kept so pounces are counted (info.pounces) and the gym can try sizes (practise({pounce}))
+    POUNCE: 0, POUNCE_AFTER: 0.5,
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
@@ -42,8 +47,8 @@
 
   YS.ClimbEnv = function (opt = {}) {
     const env = { match: null, d: null, rnd: null, level: 0, seed: 0, steps: 0, t: 0, energy: 1, info: null };
-    let flipT = 0, fallFrom = null, inAir = false, lv = E.LEVELS[0];
-    const meals = []; // flies caught this decision (true: a golden one)
+    let flipT = 0, fallFrom = null, inAir = false, leapt = false, landedT = 0, lv = E.LEVELS[0];
+    const meals = []; // flies caught this decision ({gold, pounce})
 
     // a fly sitting still on the counter (or wherever the spider is), some way off in front-ish: practice levels
     function perch(fl, calm, wary) {
@@ -72,9 +77,9 @@
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
       d.energy = 1; d.sinceAte = 0;
-      env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false;
-      env.info = { caught: 0, gold: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
-      d.feel = (kind, x) => { if (kind === 'leap') env.info.leaps++; else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push(!!x.gold); };
+      env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
+      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
+      d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
       watch(d);
       return env.observe();
     };
@@ -127,10 +132,11 @@
         if (!inAir) { inAir = true; fallFrom = y0; }
         if (sp.line) fallFrom = null;
       } else if (inAir) {
-        inAir = false;
+        inAir = false; landedT = 0;
         if (fallFrom !== null && fallFrom - sp.p[1] > E.FALL_CM) { cur.reward += E.FALL; info.falls++; }
         fallFrom = null;
       }
+      if (leapt && sp.state !== 'air' && (landedT += E.DT) > E.POUNCE_AFTER) leapt = false; // a pounce lasts the leap and a moment after
       d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
       if (d.charge >= 0) did.leap = true;
       cur.frames++;
@@ -143,8 +149,9 @@
       info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
       did = null; cur = null;
       env.t += E.DT * E.REPEAT; env.steps++; info.steps = env.steps;
-      for (const gold of meals) {
+      for (const { gold, pounce } of meals) {
         reward += gold ? E.GOLD : E.CATCH; info.caught++; if (gold) info.gold++;
+        if (pounce) { reward += E.POUNCE; info.pounces++; }
         d.energy = Math.min(1, d.energy + (gold ? E.GOLD_MEAL : E.MEAL));
       }
       // practice levels: an eaten fly comes back as another sitting one, near the spider

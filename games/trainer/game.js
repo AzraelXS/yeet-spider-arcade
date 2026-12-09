@@ -92,7 +92,7 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
         out.sort((a, b) => a.seed - b.seed);
         ok({ level, policy, hunts: out.length, perMin: +(sum('caught') / secs * 60).toFixed(2), minutes: +(secs / out.length / 60).toFixed(2),
           starved: +(out.filter(h => h.starved).length / out.length).toFixed(2), reward: +(sum('reward') / out.length).toFixed(2),
-          gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), each: out });
+          gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), pounces: sum('pounces'), each: out });
       };
       w.onerror = e => { ws.forEach(x => x.terminate()); no(e.message); };
       w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy, sample }));
@@ -412,7 +412,7 @@ async function practise(opt = {}) {
     const t0 = performance.now();
     for (let it = 1; it <= iters && !P.stop; it++) {
       const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
-      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pref: prefK ? likes.model : undefined, prefK })));
+      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, pref: prefK ? likes.model : undefined, prefK })));
       const hunts = rolls.flatMap(r => r.hunts), n = rolls.reduce((a, r) => a + r.n, 0);
       P.steps += warm ? 0 : n;
       for (const h of hunts) (lastHunts[h.level] = lastHunts[h.level] || []).push(h);
@@ -435,7 +435,7 @@ async function practise(opt = {}) {
       // the hack watch: what it is getting for things that aren't catching flies
       const mins = hunts.reduce((a, h) => a + h.secs, 0) / 60 || 1, sum = k => hunts.reduce((a, h) => a + h[k], 0);
       const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
-      const row = { it, level: P.level, perMin, here: perMin[P.level], starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
+      const row = { it, level: P.level, perMin, here: perMin[P.level], starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, leaps: sum('leaps') / mins, pounces: sum('pounces') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
       // up a level, when it is good enough at this one (and has played enough hunts there to tell)
       // Its practice hunts roll their actions (a wobble on every walk and look, and coin tosses for the buttons), and
       // hunt worse than it does for real (the Fly hunt plays its likelier choices): at level 2 it caught 0.3 flies a

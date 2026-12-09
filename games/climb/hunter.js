@@ -155,15 +155,16 @@
   // a learned brain playing a spider in the live game: every tenth of a second it looks (its senses) and decides;
   // between, it holds the walk, spreads the turn over the tenth, and presses buttons once, as the env does.
   // P.keep: set it to an array and each decision fills it with every layer's values (the brain view); P.n counts them
+  const HELLO = [0, 1, 0, 5]; // driver.js GESTURES: Uppies!, Hi there!, Uppies!, Ta-da!
   YS.BrainPilot = function (d, match, net, opt = {}) {
     const A = { x: 0, y: 0, slow: false, sneak: false, crab: YS.ClimbDriver.ROBOT_CRAB }, P = { mode: 'learned', axes: () => A, net, action: null, keep: null, n: 0 }, me = YS.Hunter.player(net, opt);
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99;
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / HZ, look = [0, 0], flipT = -99, hiT = -99, hiN = 0;
     P.poll = dt => {
       t += dt;
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
-      const a = P.action = me.act(YS.SpiderSenses(match, d, {}).vec, P.keep); P.n++;
+      const s = YS.SpiderSenses(match, d, {}), a = P.action = me.act(s.vec, P.keep); P.n++;
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
@@ -171,6 +172,10 @@
       // would make the lamp flicker; flipping doesn't help it hunt)
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
       if (a.leap && d.charge < 0) d.aimDown(); else if (!a.leap && d.charge >= 0) d.aimUp();
+      // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
+      // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)
+      const pal = d.charge < 0 && s.front.find(f => f.kind === 'spider' && f.dist < 30);
+      if (pal && t - hiT > 20) { hiT = t; d.ups.play(HELLO[hiN++ % HELLO.length]); }
     };
     // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
     P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; };
