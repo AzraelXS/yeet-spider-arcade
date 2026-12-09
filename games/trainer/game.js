@@ -14,7 +14,7 @@ const $ = id => document.getElementById(id), ENV = YS.ENV, H = YS.HUNTER, N_IN =
 let brain = null; // the brain being taught or tried (YS.Brain.save form), and its name once kept
 const withBrain = m => m.policy === 'brain' ? { ...m, brain } : m;
 const blob = URL.createObjectURL(new Blob([$('worker').textContent], { type: 'text/javascript' }));
-ENV.LEVELS.forEach((l, i) => $('level').append(new Option(`${i}: ${l.name}`, i)));
+ENV.LEVELS.forEach((l, i) => $('level').append(new Option(`${i + 1}: ${l.name}`, i))); // (levels are counted from 1 on screen, 0 in code)
 $('level').value = String(ENV.LEVELS.length - 1);
 $('workers').value = String(Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
 
@@ -403,7 +403,7 @@ function drawPractice(hist) {
     const pts = hist.map((h, i) => [i, h.perMin[L]]).filter(p => p[1] !== undefined); if (!pts.length) continue;
     g.strokeStyle = g.fillStyle = COLS[L]; g.lineWidth = 2; g.beginPath();
     pts.forEach(([i, v], k) => { k ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); }); g.stroke();
-    g.fillText('level ' + L, 200 + 70 * L, 14);
+    g.fillText('level ' + (L + 1), 200 + 70 * L, 14);
   }
   for (const [i, h] of hist.entries()) if (h.up) { g.strokeStyle = '#ffffff55'; g.beginPath(); g.moveTo(x(i), 20); g.lineTo(x(i), Hh - 20); g.stroke(); }
 }
@@ -475,7 +475,7 @@ async function practise(opt = {}) {
         if (g) {
           policy = g.brain; P.meta.curve = policy.meta.curve; P.policy = brain = policy; brainReady();
           grewAt = it; reload = true; row.grew = policy.sizes.slice(1, -1).join('\u00d7');
-          out(`Lesson ${it}: no better at level ${P.level} for ${growAfter} lessons. ${g.text}`);
+          out(`Lesson ${it}: no better at level ${P.level + 1} for ${growAfter} lessons. ${g.text}`);
         }
       }
       // stuck (a level it has been at for a while, hardly catching anything there): trying alone, it can't find a
@@ -485,7 +485,7 @@ async function practise(opt = {}) {
       // (opt.coach: tried, and so far it hasn't helped: see docs/ai-player-plan.md, phase 4)
       else if (opt.coach && it - levelFrom >= (opt.stuck || 30) && it - coachedAt >= (opt.stuck || 30) && (perMin[P.level] || 0) < (need || 1) / 3) {
         coachedAt = it; row.coached = true;
-        out(`Lesson ${it}: stuck at level ${P.level}. The robot coaches it there…`);
+        out(`Lesson ${it}: stuck at level ${P.level + 1}. The robot coaches it there…`);
         const levels = [P.level, P.level, P.level, ...Array.from({ length: P.level }, (_, k) => k)];
         const set = joinSets([await gatherScripted(opt.coachN || 30000, { t: 'coach', brain: policy, levels }, it)]);
         bcSet = joinSets([await gatherScripted(opt.coachN || 30000, { t: 'coach', brain: policy, levels }, it + 7)]);
@@ -495,7 +495,7 @@ async function practise(opt = {}) {
       }
       P.hist.push(row);
       drawPractice(P.hist);
-      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level}${row.up ? ' → ' + P.level : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
+      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level + 1}${row.up ? ' → ' + (P.level + 1) : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
       t$.scrollTop = t$.scrollHeight;
       const warnings = [];
       if (row.flips > 1) warnings.push('it is flipping the switches a lot');
@@ -505,7 +505,7 @@ async function practise(opt = {}) {
       if (prefK && Math.abs(row.liked) > 2 * Math.max(0.5, row.here || 0)) warnings.push(`your picks give it ${row.liked.toFixed(2)} a minute, more than its flies`);
       $('hackwatch').className = 'wide' + (warnings.length ? ' bad' : ''); $('hackwatch').textContent = 'Hack watch: ' + (warnings.length ? warnings.join('; ') + '.' : 'nothing odd (falls, fan rides, switch flips and hints without catches all low).');
       const secs = (performance.now() - t0) / 1000;
-      out(`Lesson ${it}: level ${P.level}, ${row.here ?? '–'} flies a minute there (its last 40 hunts).${prefK ? ` Your picks: ${row.liked.toFixed(2)} a minute.` : ''} ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
+      out(`Lesson ${it}: level ${P.level + 1}, ${row.here ?? '–'} flies a minute there (its last 40 hunts).${prefK ? ` Your picks: ${row.liked.toFixed(2)} a minute.` : ''} ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
       if (opt.onLesson) opt.onLesson(row);
     }
     if (P.hist.length % CKPT_EVERY) snapshot(brain, prefK ? 'picks' : 'practised', lastSkill(), P.steps);
@@ -516,7 +516,7 @@ async function practise(opt = {}) {
   }
 }
 $('pgo').onclick = () => practise().catch(e => say('practiceout', 'It stopped: ' + (e.message || e)));
-ENV.LEVELS.forEach((l, i) => $('plevel').append(new Option(`${i}: ${l.name}`, i)));
+ENV.LEVELS.forEach((l, i) => $('plevel').append(new Option(`${i + 1}: ${l.name}`, i)));
 
 // every level, the brain against the scripted robot, on the same seeds
 async function suite(hunts = Math.max(1, +$('hunts').value || 28)) {
@@ -527,7 +527,7 @@ async function suite(hunts = Math.max(1, +$('hunts').value || 28)) {
     for (let L = 0; L < ENV.LEVELS.length; L++) {
       const b = await bench({ level: L, policy: 'brain', hunts }), s = await bench({ level: L, policy: 'scripted', hunts });
       rows.push({ level: L, brain: b, scripted: s });
-      t.insertAdjacentHTML('beforeend', `<tr><td>${L}: ${ENV.LEVELS[L].name}</td><td>${b.perMin}</td><td>${s.perMin}</td><td>${pc(b.starved)}</td><td>${pc(s.starved)}</td><td>${b.falls}</td></tr>`);
+      t.insertAdjacentHTML('beforeend', `<tr><td>${L + 1}: ${ENV.LEVELS[L].name}</td><td>${b.perMin}</td><td>${s.perMin}</td><td>${pc(b.starved)}</td><td>${pc(s.starved)}</td><td>${b.falls}</td></tr>`);
     }
   } finally { $('suitego').disabled = !brain; }
   return rows;
@@ -577,7 +577,7 @@ async function listBrains() {
     li.innerHTML = `<b></b><span></span>`;
     li.querySelector('b').textContent = b.name;
     const pts = YS.Hunter.curve.points(m), lv = pts.length ? pts[pts.length - 1].skill : null;
-    li.querySelector('span').textContent = `${b.sizes.slice(1, -1).join(' × ')}${lv != null ? ` · measured: level ${lv.toFixed(2)}` : ''} · ${m.from === 'practice' ? `practised to level ${m.level ?? '?'} (${((m.steps || 0) / 1e6).toFixed(2)}M decisions)` : m.from === 'lessons' ? 'learned from your lessons' : 'learned from ' + (m.from === 'mine' ? 'your hunts' : m.from === 'both' ? 'you and the scripted robot' : 'the scripted robot') + ` (${m.examples || '?'} examples)`}${m.lessons ? ` · ${Math.round(m.lessons / 10)} s of lessons` : ''}${b.ckpts ? ` · ${b.ckpts} snapshots` : ''}${b.name === inUse ? ' · hunts in the Fly hunt' : ''}`;
+    li.querySelector('span').textContent = `${b.sizes.slice(1, -1).join(' × ')}${lv != null ? ` · measured: level ${(lv + 1).toFixed(2)}` : ''} · ${m.from === 'practice' ? `practised to level ${m.level != null ? m.level + 1 : '?'} (${((m.steps || 0) / 1e6).toFixed(2)}M decisions)` : m.from === 'lessons' ? 'learned from your lessons' : 'learned from ' + (m.from === 'mine' ? 'your hunts' : m.from === 'both' ? 'you and the scripted robot' : 'the scripted robot') + ` (${m.examples || '?'} examples)`}${m.lessons ? ` · ${Math.round(m.lessons / 10)} s of lessons` : ''}${b.ckpts ? ` · ${b.ckpts} snapshots` : ''}${b.name === inUse ? ' · hunts in the Fly hunt' : ''}`;
     const btn = (label, fn) => { const x = document.createElement('button'); x.textContent = label; x.onclick = fn; li.append(x); };
     btn('Open', async () => { await openBrain(b); say('bnote', `${b.name} is open: try it, or give it to the robots.`); });
     btn(b.name === inUse ? 'Stop using' : 'Use in the Fly hunt', () => { huntWith(b.name === inUse ? '' : b.name); say('bnote', b.name === inUse ? 'The Fly hunt’s robots are back to the scripted brain.' : `The Fly hunt’s robots will hunt with ${b.name}’s brain (from the next visit).`); });
@@ -620,7 +620,7 @@ let training = null; // the name of the brain being trained
 const sout = (t, done) => { $('sout').textContent = t; $('sout').className = done ? 'done' : ''; };
 const levelOf = m => { const p = YS.Hunter.curve.points(m || {}); return p.length ? p[p.length - 1].skill : null; };
 const TOP = ENV.LEVELS.length - 1;
-const levelText = sk => sk == null ? 'not measured yet' : `level ${Math.min(TOP, Math.floor(sk))} of ${TOP}: ${ENV.LEVELS[Math.min(TOP, Math.floor(sk))].name}`;
+const levelText = sk => sk == null ? 'not measured yet' : `level ${Math.min(TOP, Math.floor(sk)) + 1} of ${TOP + 1}: ${ENV.LEVELS[Math.min(TOP, Math.floor(sk))].name}`;
 // its level as it practises, for people: one band per level (named), the minutes along the bottom, a line that climbs
 // inside a band as it catches more of that level's goal and steps up a band when it moves up. pts: [{m, sk, up}]
 function drawClimb(pts) {
@@ -636,7 +636,7 @@ function drawClimb(pts) {
     g.fillStyle = k <= reached ? 'rgba(89,255,235,.07)' : k % 2 ? 'rgba(255,255,255,.025)' : 'rgba(255,255,255,0)';
     g.fillRect(L, y(k + 1), W - L - R, bh);
     if (k) { g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(L, Math.round(y(k)), W - L - R, 1); }
-    g.fillStyle = '#a3b3c5'; g.textAlign = 'right'; g.fillText('level ' + k, L - 6, y(k + 0.5));
+    g.fillStyle = '#a3b3c5'; g.textAlign = 'right'; g.fillText('level ' + (k + 1), L - 6, y(k + 0.5));
     g.textAlign = 'left'; g.fillStyle = 'rgba(163,179,197,.55)'; g.fillText(ENV.LEVELS[k].name, L + 8, y(k + 0.5));
   }
   g.textAlign = 'center'; g.textBaseline = 'top'; g.fillStyle = '#a3b3c5';
