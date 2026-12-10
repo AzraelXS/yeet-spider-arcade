@@ -202,7 +202,7 @@ exactly the game a person does:
   `step` is made of, so it plays the same). `YS.ClimbEnv.skill(level, perMin)`: a brain's level as one number (2.5:
   halfway through level 2, by its flies a minute there against the curriculum's bar). Actions are a person's controls (`move`, `look`, `sneak`, `leap` held, presses
   `glue`, `snip`, `light`, `fan`). An energy meter (robots only) drains and refills with catches; rewards and the
-  practice levels (one still fly, flies that notice late or sooner (`wary`), ... the whole kitchen, flies on the walls: below a spider high on a wall, feeling footsteps within 15 cm (`feel`), for swings) and the
+  practice levels (one still fly, flies that notice late or sooner (`wary`), ... the whole kitchen, a fly on the wall (one, straight under the spider), flies on the walls: below a spider high on a wall, feeling footsteps within 15 cm (`feel`), for swings) and the
   curriculum's bar for each are in `YS.ENV`. `YS.ClimbEnv.scripted(env, level,
   {steady})` lets the scripted robot play it, for baselines (steady: under a brain's limits, turning at most
   `LOOK` a decision and letting go of a leap only as a decision starts, so a brain can copy it).

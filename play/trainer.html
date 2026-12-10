@@ -2758,15 +2758,19 @@ details#adv>summary:hover{color:var(--ink)}
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
       // the spider starts high on a wall with flies sitting below it, which feel footsteps through the wall (any spider
       // moving on it within `feel` cm, sneaking or not: out of a pounce's reach). From above, a swing on the safety line
-      // gets them (bots.js swingFor); eaten ones come back on that wall round about the spider, above it or below
+      // gets them (bots.js swingFor); eaten ones come back on that wall round about the spider, above it or below.
+      // First, a stepping stone: one fly straight under the spider (within `under` cm to the side, about what a swing
+      // can do), and back straight under it when eaten, so pressing leap where it is works: a brain learns that a fly
+      // below on a wall is a swing's, then (the next level) to get above one itself
+      { name: 'a fly on the wall', flies: 1, wall: [18, 35], under: 1, feel: 15, light: 'any' },
       { name: 'flies on the walls', flies: 3, wall: [15, 40], feel: 15, light: 'any' },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
     // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
     // than the robot it learns from can do. The whole kitchen's (0.6: the scripted robot 1.0) moves it on to the walls'
-    // (0.45: the scripted robot 0.78, swinging down onto them)
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.45],
+    // (a fly on the wall 0.75: the scripted robot 1.24, and 0.22 just pressing leap every 2 s; the flies on them 0.45: the scripted robot 0.78, swinging down onto them)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.75, 0.45],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -2802,13 +2806,15 @@ details#adv>summary:hover{color:var(--ink)}
       return null;
     }
     // a fly sitting on the spider's wall: below it to start (lv.wall: [near, far] cm down), then anywhere round about it,
-    // above or below, out of its feel. Only the wall it is on, not too near the floor or the ceiling
+    // above or below, out of its feel (lv.under: straight under it, start and after, when there's room below). Only the
+    // wall it is on, not too near the floor or the ceiling
     function wallPerch(fl, start) {
       const d = env.d, sp = d.sp, M = env.match, r = env.rnd, n = sp.up, [lo, hi] = lv.wall;
       if (Math.abs(n[1]) > 0.3) return false; // (not on a wall just now: it comes back when the spider is)
       const down = norm(flat([0, -1, 0], n)), side = cross(n, down);
-      for (let i = 0; i < 30; i++) {
-        const dy = start ? lo + r() * (hi - lo) : -30 + r() * 75, dx = (start ? 12 : 30) * (r() * 2 - 1);
+      for (let i = 0; i < 40; i++) {
+        const under = lv.under && i < 30, below = start || under;
+        const dy = below ? lo + r() * (hi - lo) : -30 + r() * 75, dx = (under ? lv.under : start ? 12 : 30) * (r() * 2 - 1);
         const s = M.sdf.onSurface(add(add(add(sp.p, mul(down, dy)), mul(side, dx)), mul(n, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (dot(s.n, n) < 0.95 || Math.abs(dot(sub(s.p, sp.p), n)) > 2 || at[1] < 15 || at[1] > 225 || len(sub(at, sp.p)) < lv.feel + 3) continue;
@@ -7265,15 +7271,19 @@ gl_FragColor=vec4(col,uAlpha);}`;
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
       // the spider starts high on a wall with flies sitting below it, which feel footsteps through the wall (any spider
       // moving on it within `feel` cm, sneaking or not: out of a pounce's reach). From above, a swing on the safety line
-      // gets them (bots.js swingFor); eaten ones come back on that wall round about the spider, above it or below
+      // gets them (bots.js swingFor); eaten ones come back on that wall round about the spider, above it or below.
+      // First, a stepping stone: one fly straight under the spider (within `under` cm to the side, about what a swing
+      // can do), and back straight under it when eaten, so pressing leap where it is works: a brain learns that a fly
+      // below on a wall is a swing's, then (the next level) to get above one itself
+      { name: 'a fly on the wall', flies: 1, wall: [18, 35], under: 1, feel: 15, light: 'any' },
       { name: 'flies on the walls', flies: 3, wall: [15, 40], feel: 15, light: 'any' },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
     // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
     // than the robot it learns from can do. The whole kitchen's (0.6: the scripted robot 1.0) moves it on to the walls'
-    // (0.45: the scripted robot 0.78, swinging down onto them)
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.45],
+    // (a fly on the wall 0.75: the scripted robot 1.24, and 0.22 just pressing leap every 2 s; the flies on them 0.45: the scripted robot 0.78, swinging down onto them)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.75, 0.45],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -7309,13 +7319,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return null;
     }
     // a fly sitting on the spider's wall: below it to start (lv.wall: [near, far] cm down), then anywhere round about it,
-    // above or below, out of its feel. Only the wall it is on, not too near the floor or the ceiling
+    // above or below, out of its feel (lv.under: straight under it, start and after, when there's room below). Only the
+    // wall it is on, not too near the floor or the ceiling
     function wallPerch(fl, start) {
       const d = env.d, sp = d.sp, M = env.match, r = env.rnd, n = sp.up, [lo, hi] = lv.wall;
       if (Math.abs(n[1]) > 0.3) return false; // (not on a wall just now: it comes back when the spider is)
       const down = norm(flat([0, -1, 0], n)), side = cross(n, down);
-      for (let i = 0; i < 30; i++) {
-        const dy = start ? lo + r() * (hi - lo) : -30 + r() * 75, dx = (start ? 12 : 30) * (r() * 2 - 1);
+      for (let i = 0; i < 40; i++) {
+        const under = lv.under && i < 30, below = start || under;
+        const dy = below ? lo + r() * (hi - lo) : -30 + r() * 75, dx = (under ? lv.under : start ? 12 : 30) * (r() * 2 - 1);
         const s = M.sdf.onSurface(add(add(add(sp.p, mul(down, dy)), mul(side, dx)), mul(n, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (dot(s.n, n) < 0.95 || Math.abs(dot(sub(s.p, sp.p), n)) > 2 || at[1] < 15 || at[1] > 225 || len(sub(at, sp.p)) < lv.feel + 3) continue;
@@ -8486,7 +8498,7 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
 
 // ---- teaching a brain by copying ----
 const workerCount = () => Math.max(1, Math.min(32, +$('workers').value || 1));
-const LEVELS = [0, 1, 2, 3, 0, 2, 3, 4, 5, 6, 7, 8, 8]; // the scripted robot is at its best on the easy ones: more of those (and the walls twice: a swing is a few moments in a long wait)
+const LEVELS = [0, 1, 2, 3, 0, 2, 3, 4, 5, 6, 7, 8, 9, 9]; // the scripted robot is at its best on the easy ones: more of those (and the walls twice: a swing is a few moments in a long wait)
 // the scripted robot hunting, in every worker at once: -> [{obs, tgt, n}], one per worker (each covers every level)
 function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
   const W = workerCount(), each = Math.ceil(total / W);
