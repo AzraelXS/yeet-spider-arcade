@@ -26,6 +26,7 @@
     // random and catch less; with the pounce instinct (bots.js YS.ClimbPounce: the brain says when, it aims) +0.5 over
     // 30 lessons gave 0.6-3.3 leaps a minute, three in four catching, and as many flies or more (docs/ai-player-plan.md)
     POUNCE: 0.5, POUNCE_AFTER: 0.5,
+    WALL_BACK: 2, // s: a fly frightened off the walls' levels comes back to the wall after this long flying
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
@@ -50,8 +51,9 @@
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
     // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
     // than the robot it learns from can do. The whole kitchen's (0.6: the scripted robot 1.0) moves it on to the walls'
-    // (a fly on the wall 0.75: the scripted robot 1.24, and 0.22 just pressing leap every 2 s; the flies on them 0.45: the scripted robot 0.78, swinging down onto them)
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.75, 0.45],
+    // (a fly on the wall 1.2: the steady scripted robot 2.06, and 0.22 just pressing leap every 2 s; the flies on them
+    // 0.95: the robot 1.57, swinging down onto them. Both with frightened flies coming back, WALL_BACK)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -209,6 +211,13 @@
       // practice levels: an eaten fly comes back as another sitting one, near the spider
       if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
       if (lv.wall) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') wallPerch(fl, false) || park(fl);
+      // and a fly frightened off one comes back to it after a couple of seconds' flying (else a spooked fly is gone for
+      // good, somewhere about the kitchen, and a hunt is one try: a brain walking down at it, as it had learned to
+      // elsewhere, spooked it in its first seconds and had nothing to learn from for the rest of the hunt)
+      if (lv.wall) for (const fl of M.flies.list.slice(0, lv.flies)) {
+        fl.awayT = fl.state === 'fly' ? (fl.awayT || 0) + E.DT * E.REPEAT : 0;
+        if (fl.awayT > E.WALL_BACK) { fl.awayT = 0; wallPerch(fl, false); }
+      }
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;
       return { obs: env.observe(), reward, done, info };

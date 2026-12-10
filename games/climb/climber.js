@@ -17,7 +17,7 @@
     LINE: 240, CATCH: 15, REEL: 5 * V, SWING: 63, // line length, fall below take-off before it catches, climb speed, swing push
     // (CATCH: 15 cm, past the robots' 12 cm pounce reach, so a leap down at a fly lands on it and only a long fall is
     // saved. It was 3 L, from the 10 cm spider's days: 2.6 cm at this size, which stopped leaps short of flies below)
-    STRANDS: 34, SILK: 0.05 * L,                    // strands kept, and their thickness
+    STRANDS: 34, SILK: 0.05 * L,                    // strands kept (each spider's: then its oldest go), and their thickness
   };
   const STEP = 1.1 * SIZE / T.SPEED; // seconds a foot takes to step: the legs keep pace with the walk
   // rotate v about unit axis a
@@ -111,8 +111,8 @@
         const s = { type: 'cap', a: q[i - 1], b: q[i], r: T.SILK, id: (C.rnd || Math.random)().toString(36).slice(2, 10), web: C.web === undefined ? YS.look.current.web : C.web, mine: true, maker: C };
         sdf.strands.push(s); if (C.onWeb) C.onWeb('add', s);
       }
-      const mine = sdf.strands.filter(s => s.mine);
-      while (mine.length > T.STRANDS) unweb(mine.shift());
+      const mine = sdf.strands.filter(s => s.mine && s.maker === C); // (each spider its own: a robot's don't take away yours)
+      while (mine.length > T.STRANDS) unweb(mine.shift()); // the oldest go first
       return 'strand';
     };
     // strands are this spider's (mine: true) or, playing together, someone else's; any of them can be walked on and snipped
