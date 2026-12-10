@@ -217,8 +217,9 @@
   // the scripted robot (bots.js) playing the env, for baselines next to a learned brain: after reset, call this, then
   // env.step(null) (it plays through the driver itself, as in the live game). steady: it plays under a brain's (and a
   // person's) limits, so a brain can copy it: its aim turns at most LOOK in a decision (spread over it, as the env
-  // does; what it hasn't reached when it next thinks, it decides again), and it lets go of a leap only as a decision
-  // starts, when its planned power is nearest
+  // does; what it hasn't reached when it next thinks, it decides again). Its pounces aim, and let go, as the pounce
+  // instinct says, on the frame, as a brain's do (pressing leap at a fly hands the leap to the instinct, which lets go at the
+  // power it planned: a swing onto a wall fly has millimetres to spare, and a decision late missed it)
   YS.ClimbEnv.scripted = (env, level, opt = {}) => {
     const d = env.d, mine = d.feel;
     if (!opt.steady) {
@@ -226,20 +227,19 @@
       d.feel = (k, x) => { mine(k, x); its(k, x); };
       return p;
     }
-    const px = Object.create(d), want = [0, 0], step = E.LOOK / E.REPEAT, half = E.DT * E.REPEAT / 2 / T.CHARGE;
-    let t = 0, next = 0, letGo = false;
-    px.look = (x, y) => { want[0] += x; want[1] += y; };
-    px.aimUp = () => { letGo = true; };
+    const px = Object.create(d), want = [0, 0], step = E.LOOK / E.REPEAT;
+    let t = 0, next = 0;
+    px.look = (x, y) => { if (d.charge >= 0) d.look(x, y); else { want[0] += x; want[1] += y; } }; // (charging: the instinct's)
+    px.aimDown = () => { if (want[0] || want[1]) { d.look(want[0], want[1]); want[0] = want[1] = 0; } d.aimDown(); }; // (pressing leap: its aim, at once)
     const p = YS.BotPilot(px, env.match, { level, rnd: env.rnd }), its = px.feel;
     d.feel = (k, x) => { mine(k, x); if (its) its(k, x); };
     d.pilot = {
       axes: p.axes, bot: p,
       poll(dt) {
         t += dt;
-        if (t >= next) { // a decision starts: let go if the plan says (now or within half a decision); the old turn is dropped
+        if (t >= next) { // a decision starts: the old turn is dropped
           next = t + E.DT * E.REPEAT - 1e-9;
-          if (d.charge >= 0 && (letGo || (p.plan && d.power() + half >= p.plan.power))) { d.aimUp(); p.plan = null; }
-          letGo = false; want[0] = want[1] = 0;
+          want[0] = want[1] = 0;
         }
         p.poll(dt);
         const k = [Math.max(-step, Math.min(step, want[0])), Math.max(-step, Math.min(step, want[1]))];
