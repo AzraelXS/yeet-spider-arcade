@@ -20,7 +20,7 @@
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
-  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2, LINE_FOR = 8; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
   // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
@@ -29,6 +29,7 @@
   //   k.start(prey) -> true if it found a leap that lands on prey (a senses.front entry): it aims, puts out a safety
   //                    line and starts powering up       k.steer(prey or null, secs since last)  each decision while it powers up
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
+  //   k.wallWay(prey), k.lineUp(prey), k.line(prey, dt), k.lining: getting above a still fly on a wall, for a swing
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
     let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
@@ -120,8 +121,45 @@
       fix.sum = add(fix.sum, prey.at); fix.n++; fix.at = mul(fix.sum, 1 / fix.n);
       return fix.at;
     }
-    return {
-      leapFor, swingFor, aimAt, pitchTo, fixate,
+    // on a wall, a still fly below: get straight above it, crabbing across (and up, first, if near enough for it to
+    // feel the footsteps), then swing down onto it (a swing only comes back straight under where it took off). Where
+    // it is: the front eyes' readings averaged all along (fixate), a single one wobbles more than the swing has to
+    // spare. Each decision: null (not a fly for this), or { mode, x, y }: the walk (axes) for this decision; mode
+    // 'swing' when it has started the swing. The scripted robot's way, and a brain robot's instinct (lineUp below)
+    function wallWay(prey) {
+      if (!prey || prey.moving || Math.abs(sp.up[1]) >= 0.5 || prey.at[1] >= sp.p[1] - SWING_BELOW) return null;
+      const at = fixate(prey), r = sub(at, sp.p), n = fix.n;
+      const across = norm(cross([0, 1, 0], sp.up)), aside = dot(r, across), upWall = norm(flat([0, 1, 0], sp.up));
+      const h = d.aim.h, right = cross(h, sp.n), walk = (mode, w) => ({ mode, y: dot(w, h), x: dot(w, right) });
+      aimAt(at);
+      if (len(r) < 18) return walk('get above it', mul(upWall, 0.6)); // (out of its feel first)
+      if (Math.abs(aside) > 0.4) return walk('get above it', mul(across, Math.sign(aside) * 0.6 * clamp(Math.abs(aside) / 3, 0.15, 1))); // (slower as it lines up)
+      if (n < Math.min(12, Math.max(3, Math.round(len(r) / 3)))) return { mode: 'fixate', x: 0, y: 0 }; // (a still look, longer the further)
+      if (k.start(prey)) return { mode: 'swing', x: 0, y: 0 };
+      return walk('above it', mul(upWall, 0.25)); // no swing from here: a little further up, and look again
+    }
+    let lining = null; // a brain's press it is lining up for: { t } (secs at it)
+    const k = {
+      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay,
+      // the lining-up instinct (hunter.js, env.js): a brain pressing leap at a still fly below on its wall, in a swing's
+      // reach, that no swing gets to from where it is, hands its legs and aim to this until it swings (then the pounce
+      // has it), loses the fly, or LINE_FOR s go by. The brain learns when to go for a wall fly; this does the footwork,
+      // as the pounce does the aiming. k.lineUp(prey) on the press: null if not one for it, else this decision's
+      // { mode, x, y } (mode 'swing': it swung at once). k.line(prey, dt) each decision while k.lining: the same, or
+      // null (done: swinging, or given up: the brain has it back)
+      lineUp(prey) {
+        if (prey && sp.line && !sp.line.taut && sp.state !== 'air') d.cutLine(); // (a line left out from the last one: no swing gets anywhere on it)
+        const g = prey && !prey.moving && prey.dist <= SWING_REACH && wallWay(prey);
+        if (g && g.mode !== 'swing') lining = { t: 0 };
+        return g || null;
+      },
+      get lining() { return !!lining; },
+      line(prey, dt) {
+        if (lining && sp.line && !sp.line.taut && sp.state !== 'air') d.cutLine();
+        const g = lining && (lining.t += dt) <= LINE_FOR && wallWay(prey);
+        if (!g || g.mode === 'swing') { lining = null; return null; }
+        return g;
+      },
       get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
       // out on a swing it let go: leave the line alone (climbing it, or walking) until it lands
       get swinging() { if (sp.state !== 'air') swung = null; return !!swung; },
@@ -144,10 +182,21 @@
         else if (swung && swung.clampAt && sp.state === 'air' && sp.line && !sp.line.taut && sp.lineLen() + 0.5 * len(sp.v) * dt >= swung.clampAt) d.glue();
       },
     };
+    return k;
   };
   // prey worth going after: a fly sitting still (or stuck in silk), or one flying close by
   YS.ClimbPounce.prey = s => s.front.find(f => PREY.includes(f.kind) && (!f.moving || f.stuck || f.dist < 25));
   YS.ClimbPounce.REACH = POUNCE;
+  // a leap press the instinct couldn't make a pounce of (hunter.js, env.js): a plain leap, as held, unless the prey is in a
+  // pounce's reach (a wild leap at it would only spook it), or sits still below on the spider's wall, in a swing's reach
+  // but not straight under it (a swing can't get there, and a leap off the wall is a fall: a brain trying leap on a wall
+  // learnt that leap there means falling, so never learnt to line up first)
+  YS.ClimbPounce.wild = (d, prey) => {
+    if (!prey) return true;
+    if (prey.dist < POUNCE) return false;
+    const r = sub(prey.at, d.sp.p);
+    return !(Math.abs(d.aim.up[1]) < 0.5 && !prey.moving && r[1] <= 2 && len(r) <= SWING_REACH);
+  };
 
   YS.BotPilot = function (d, match, opt = {}) {
     const sp = d.sp, rnd = opt.rnd || Math.random, lv = LEVELS[opt.level] || LEVELS.normal;
@@ -165,7 +214,7 @@
 
     function think() {
       const s = B.senses = YS.SpiderSenses(match, d, { noise: lv.noise, rnd });
-      A.x = A.y = 0; A.slow = A.sneak = false;
+      A.x = A.y = 0; A.slow = A.sneak = false; B.lining = false;
       if (K.swinging) { B.mode = 'swinging'; return; }
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
@@ -177,20 +226,10 @@
       if (pal && t - hiT > 25) { hiT = t; d.ups.play(1); }
       if (prey) {
         memo = { at: prey.at, t };
-        // on a wall, a still fly below: get straight above it, crabbing across (and up, first, if near enough for it to
-        // feel the footsteps), then swing down onto it (the pounce's swing only comes back straight under). Where it is:
-        // the front eyes' readings averaged all along (fixate), a single one wobbles more than the swing has to spare
-        if (Math.abs(sp.up[1]) < 0.5 && !prey.moving && prey.at[1] < sp.p[1] - SWING_BELOW) {
-          const at = fixate(prey), r = sub(at, sp.p), n = K.fix.n;
-          const across = norm(cross([0, 1, 0], sp.up)), aside = dot(r, across), upWall = norm(flat([0, 1, 0], sp.up));
-          const h = d.aim.h, right = cross(h, sp.n), walk = w => { A.y = dot(w, h); A.x = dot(w, right); };
-          aimAt(at);
-          if (len(r) < 18) { B.mode = 'get above it'; walk(mul(upWall, 0.6)); return; } // (out of its feel first)
-          if (Math.abs(aside) > 0.4) { B.mode = 'get above it'; walk(mul(across, Math.sign(aside) * 0.6 * clamp(Math.abs(aside) / 3, 0.15, 1))); return; } // (slower as it lines up)
-          if (n < Math.min(12, Math.max(3, Math.round(len(r) / 3)))) { B.mode = 'fixate'; return; } // (a still look, longer the further)
-          if (K.start(prey)) { B.mode = 'swing'; return; }
-          B.mode = 'above it'; walk(mul(upWall, 0.25)); return; // no swing from here: a little further up, and look again
-        }
+        // on a wall, a still fly below: get straight above it, then swing down onto it (the pounce's wallWay)
+        const w = K.wallWay(prey);
+        // (lining: what a brain presses leap for, the lining-up instinct then doing the same: in a swing's reach)
+        if (w) { B.mode = w.mode; A.x = w.x; A.y = w.y; B.lining = w.mode !== 'swing' && prey.dist <= SWING_REACH; return; }
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
         if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }

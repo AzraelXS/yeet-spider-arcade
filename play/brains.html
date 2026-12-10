@@ -3676,7 +3676,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
-  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2, LINE_FOR = 8; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
   // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
@@ -3685,6 +3685,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   //   k.start(prey) -> true if it found a leap that lands on prey (a senses.front entry): it aims, puts out a safety
   //                    line and starts powering up       k.steer(prey or null, secs since last)  each decision while it powers up
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
+  //   k.wallWay(prey), k.lineUp(prey), k.line(prey, dt), k.lining: getting above a still fly on a wall, for a swing
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
     let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
@@ -3776,8 +3777,45 @@ gl_FragColor=vec4(col,uAlpha);}`;
       fix.sum = add(fix.sum, prey.at); fix.n++; fix.at = mul(fix.sum, 1 / fix.n);
       return fix.at;
     }
-    return {
-      leapFor, swingFor, aimAt, pitchTo, fixate,
+    // on a wall, a still fly below: get straight above it, crabbing across (and up, first, if near enough for it to
+    // feel the footsteps), then swing down onto it (a swing only comes back straight under where it took off). Where
+    // it is: the front eyes' readings averaged all along (fixate), a single one wobbles more than the swing has to
+    // spare. Each decision: null (not a fly for this), or { mode, x, y }: the walk (axes) for this decision; mode
+    // 'swing' when it has started the swing. The scripted robot's way, and a brain robot's instinct (lineUp below)
+    function wallWay(prey) {
+      if (!prey || prey.moving || Math.abs(sp.up[1]) >= 0.5 || prey.at[1] >= sp.p[1] - SWING_BELOW) return null;
+      const at = fixate(prey), r = sub(at, sp.p), n = fix.n;
+      const across = norm(cross([0, 1, 0], sp.up)), aside = dot(r, across), upWall = norm(flat([0, 1, 0], sp.up));
+      const h = d.aim.h, right = cross(h, sp.n), walk = (mode, w) => ({ mode, y: dot(w, h), x: dot(w, right) });
+      aimAt(at);
+      if (len(r) < 18) return walk('get above it', mul(upWall, 0.6)); // (out of its feel first)
+      if (Math.abs(aside) > 0.4) return walk('get above it', mul(across, Math.sign(aside) * 0.6 * clamp(Math.abs(aside) / 3, 0.15, 1))); // (slower as it lines up)
+      if (n < Math.min(12, Math.max(3, Math.round(len(r) / 3)))) return { mode: 'fixate', x: 0, y: 0 }; // (a still look, longer the further)
+      if (k.start(prey)) return { mode: 'swing', x: 0, y: 0 };
+      return walk('above it', mul(upWall, 0.25)); // no swing from here: a little further up, and look again
+    }
+    let lining = null; // a brain's press it is lining up for: { t } (secs at it)
+    const k = {
+      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay,
+      // the lining-up instinct (hunter.js, env.js): a brain pressing leap at a still fly below on its wall, in a swing's
+      // reach, that no swing gets to from where it is, hands its legs and aim to this until it swings (then the pounce
+      // has it), loses the fly, or LINE_FOR s go by. The brain learns when to go for a wall fly; this does the footwork,
+      // as the pounce does the aiming. k.lineUp(prey) on the press: null if not one for it, else this decision's
+      // { mode, x, y } (mode 'swing': it swung at once). k.line(prey, dt) each decision while k.lining: the same, or
+      // null (done: swinging, or given up: the brain has it back)
+      lineUp(prey) {
+        if (prey && sp.line && !sp.line.taut && sp.state !== 'air') d.cutLine(); // (a line left out from the last one: no swing gets anywhere on it)
+        const g = prey && !prey.moving && prey.dist <= SWING_REACH && wallWay(prey);
+        if (g && g.mode !== 'swing') lining = { t: 0 };
+        return g || null;
+      },
+      get lining() { return !!lining; },
+      line(prey, dt) {
+        if (lining && sp.line && !sp.line.taut && sp.state !== 'air') d.cutLine();
+        const g = lining && (lining.t += dt) <= LINE_FOR && wallWay(prey);
+        if (!g || g.mode === 'swing') { lining = null; return null; }
+        return g;
+      },
       get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
       // out on a swing it let go: leave the line alone (climbing it, or walking) until it lands
       get swinging() { if (sp.state !== 'air') swung = null; return !!swung; },
@@ -3800,10 +3838,21 @@ gl_FragColor=vec4(col,uAlpha);}`;
         else if (swung && swung.clampAt && sp.state === 'air' && sp.line && !sp.line.taut && sp.lineLen() + 0.5 * len(sp.v) * dt >= swung.clampAt) d.glue();
       },
     };
+    return k;
   };
   // prey worth going after: a fly sitting still (or stuck in silk), or one flying close by
   YS.ClimbPounce.prey = s => s.front.find(f => PREY.includes(f.kind) && (!f.moving || f.stuck || f.dist < 25));
   YS.ClimbPounce.REACH = POUNCE;
+  // a leap press the instinct couldn't make a pounce of (hunter.js, env.js): a plain leap, as held, unless the prey is in a
+  // pounce's reach (a wild leap at it would only spook it), or sits still below on the spider's wall, in a swing's reach
+  // but not straight under it (a swing can't get there, and a leap off the wall is a fall: a brain trying leap on a wall
+  // learnt that leap there means falling, so never learnt to line up first)
+  YS.ClimbPounce.wild = (d, prey) => {
+    if (!prey) return true;
+    if (prey.dist < POUNCE) return false;
+    const r = sub(prey.at, d.sp.p);
+    return !(Math.abs(d.aim.up[1]) < 0.5 && !prey.moving && r[1] <= 2 && len(r) <= SWING_REACH);
+  };
 
   YS.BotPilot = function (d, match, opt = {}) {
     const sp = d.sp, rnd = opt.rnd || Math.random, lv = LEVELS[opt.level] || LEVELS.normal;
@@ -3821,7 +3870,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
     function think() {
       const s = B.senses = YS.SpiderSenses(match, d, { noise: lv.noise, rnd });
-      A.x = A.y = 0; A.slow = A.sneak = false;
+      A.x = A.y = 0; A.slow = A.sneak = false; B.lining = false;
       if (K.swinging) { B.mode = 'swinging'; return; }
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
@@ -3833,20 +3882,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (pal && t - hiT > 25) { hiT = t; d.ups.play(1); }
       if (prey) {
         memo = { at: prey.at, t };
-        // on a wall, a still fly below: get straight above it, crabbing across (and up, first, if near enough for it to
-        // feel the footsteps), then swing down onto it (the pounce's swing only comes back straight under). Where it is:
-        // the front eyes' readings averaged all along (fixate), a single one wobbles more than the swing has to spare
-        if (Math.abs(sp.up[1]) < 0.5 && !prey.moving && prey.at[1] < sp.p[1] - SWING_BELOW) {
-          const at = fixate(prey), r = sub(at, sp.p), n = K.fix.n;
-          const across = norm(cross([0, 1, 0], sp.up)), aside = dot(r, across), upWall = norm(flat([0, 1, 0], sp.up));
-          const h = d.aim.h, right = cross(h, sp.n), walk = w => { A.y = dot(w, h); A.x = dot(w, right); };
-          aimAt(at);
-          if (len(r) < 18) { B.mode = 'get above it'; walk(mul(upWall, 0.6)); return; } // (out of its feel first)
-          if (Math.abs(aside) > 0.4) { B.mode = 'get above it'; walk(mul(across, Math.sign(aside) * 0.6 * clamp(Math.abs(aside) / 3, 0.15, 1))); return; } // (slower as it lines up)
-          if (n < Math.min(12, Math.max(3, Math.round(len(r) / 3)))) { B.mode = 'fixate'; return; } // (a still look, longer the further)
-          if (K.start(prey)) { B.mode = 'swing'; return; }
-          B.mode = 'above it'; walk(mul(upWall, 0.25)); return; // no swing from here: a little further up, and look again
-        }
+        // on a wall, a still fly below: get straight above it, then swing down onto it (the pounce's wallWay)
+        const w = K.wallWay(prey);
+        // (lining: what a brain presses leap for, the lining-up instinct then doing the same: in a swing's reach)
+        if (w) { B.mode = w.mode; A.x = w.x; A.y = w.y; B.lining = w.mode !== 'swing' && prey.dist <= SWING_REACH; return; }
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
         if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }
@@ -4072,17 +4111,26 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
-        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
+        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes, get lining() { return K.lining; } }; cur.lk = a.look || cur.lk;
+        const seen = () => YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
+        // lining up under a wall fly (the instinct, as in the live game): it has the legs and the aim till it swings
+        const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = false; cur.lk = [0, 0]; };
+        let lined = false;
+        if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = true; }
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
-        // presses happen once, at the start of the decision, as a person's would between frames
-        if (a.glue) d.glue();
-        if (a.snip) d.cutLine();
-        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
-        if (pouncing) { /* the instinct lets go */ }
-        else if (a.leap && d.charge < 0) {
-          const prey = YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
-          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown(); // (as hunter.js)
+        // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
+        // has the spider (as hunter.js): it has the silk too (a glue mid-swing clamps the line early, and the swing misses)
+        const own = !pouncing && !lined;
+        if (own && a.glue) d.glue();
+        if (own && a.snip) d.cutLine();
+        if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
+        if (pouncing || lined) { /* the instinct's */ }
+        else if (a.leap && d.charge < 0) { // (as hunter.js)
+          const prey = seen(), g = prey && !K.start(prey) && K.lineUp(prey);
+          if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
+          else if (g) walk(g);
+          else if (YS.ClimbPounce.wild(d, prey)) d.aimDown();
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -4105,13 +4153,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       if (leapt && sp.state !== 'air' && (landedT += E.DT) > E.POUNCE_AFTER) leapt = false; // a pounce lasts the leap and a moment after
       d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
-      if (d.charge >= 0) did.leap = true;
+      if (d.charge >= 0 || d.pilot.lining) did.leap = true; // (lining up under a wall fly: the press goes on)
       cur.frames++;
     };
     env.settle = () => {
       const M = env.match, d = env.d, info = env.info;
       let reward = cur.reward;
-      if (d.charge >= 0) did.leap = true;
+      if (d.charge >= 0 || d.pilot.lining) did.leap = true;
       const n = did.n || 1;
       info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
       did = null; cur = null;
@@ -4162,7 +4210,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const p = YS.BotPilot(px, env.match, { level, rnd: env.rnd }), its = px.feel;
     d.feel = (k, x) => { mine(k, x); if (its) its(k, x); };
     d.pilot = {
-      axes: p.axes, bot: p,
+      axes: p.axes, bot: p, get lining() { return p.lining; },
       poll(dt) {
         t += dt;
         if (t >= next) { // a decision starts: the old turn is dropped
@@ -4205,7 +4253,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       // what it would have done this decision
       said() {
         const A = p.axes(), clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, x));
-        const holding = rec.charging ? !rec.release : rec.hold;
+        const holding = rec.charging ? !rec.release : rec.hold || p.lining; // (lining up under a wall fly: a brain's press)
         return { move: [A.x, A.y], look: [clampL(want[0]), clampL(want[1])], sneak: !!A.sneak, leap: holding, glue: rec.glue, snip: rec.snip, light: rec.light, fan: rec.fan };
       },
     };
@@ -4556,6 +4604,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       next = t + 1 / HZ;
       const s = YS.SpiderSenses(match, d, {}), a = P.action = me.act(s.vec, P.keep); P.n++;
       // pouncing: the instinct has the aim and the leap until it lets go (the brain still thinks, so its memory goes on)
+      // lining up under a wall fly: the instinct has the legs and the aim till it swings (then the pounce has it)
+      if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
       if (a.glue) d.glue();
@@ -4563,9 +4613,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
       // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
       // would make the lamp flicker; flipping doesn't help it hunt)
       for (const k of ['light', 'fan']) if (a[k] && t - flipT >= FLIP_EVERY) { flipT = t; d.flip(k); }
-      if (a.leap && d.charge < 0) { // a leap: at a fly in reach, the pounce instinct aims and powers it; else as held
-        const prey = YS.ClimbPounce.prey(s); // (prey in reach but no leap lands on it: no leap, rather than a wild one)
-        if (prey && K.start(prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown();
+      if (a.leap && d.charge < 0) { // a leap: at a fly in reach, the pounce instinct aims and powers it; at a still one
+        // below on its wall, the lining-up instinct gets above it first; else as held
+        const prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey); // (no leap that gets it, prey in reach: no leap, rather than a wild one)
+        if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; A.x = A.y = 0; look = [0, 0]; }
+        else if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; }
+        else if (YS.ClimbPounce.wild(d, prey)) d.aimDown();
       } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)
@@ -4573,7 +4626,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (pal && t - hiT > 20) { hiT = t; d.ups.play(HELLO[hiN++ % HELLO.length]); }
     };
     // back at the controls after someone else had them (game.js: the wheel): its short memory starts afresh
-    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; pouncing = false; };
+    P.resume = () => { me.reset(); look = [0, 0]; A.x = A.y = 0; A.sneak = false; next = t; pouncing = false; K.line(null, 0); };
     return P;
   };
 })(globalThis.YS = globalThis.YS || {});

@@ -159,17 +159,26 @@
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
-        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
+        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes, get lining() { return K.lining; } }; cur.lk = a.look || cur.lk;
+        const seen = () => YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
+        // lining up under a wall fly (the instinct, as in the live game): it has the legs and the aim till it swings
+        const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = false; cur.lk = [0, 0]; };
+        let lined = false;
+        if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = true; }
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
-        // presses happen once, at the start of the decision, as a person's would between frames
-        if (a.glue) d.glue();
-        if (a.snip) d.cutLine();
-        for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
-        if (pouncing) { /* the instinct lets go */ }
-        else if (a.leap && d.charge < 0) {
-          const prey = YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
-          if (prey && K.start(prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else if (!prey || prey.dist >= YS.ClimbPounce.REACH) d.aimDown(); // (as hunter.js)
+        // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
+        // has the spider (as hunter.js): it has the silk too (a glue mid-swing clamps the line early, and the swing misses)
+        const own = !pouncing && !lined;
+        if (own && a.glue) d.glue();
+        if (own && a.snip) d.cutLine();
+        if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
+        if (pouncing || lined) { /* the instinct's */ }
+        else if (a.leap && d.charge < 0) { // (as hunter.js)
+          const prey = seen(), g = prey && !K.start(prey) && K.lineUp(prey);
+          if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
+          else if (g) walk(g);
+          else if (YS.ClimbPounce.wild(d, prey)) d.aimDown();
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -192,13 +201,13 @@
       }
       if (leapt && sp.state !== 'air' && (landedT += E.DT) > E.POUNCE_AFTER) leapt = false; // a pounce lasts the leap and a moment after
       d.energy = Math.max(0, d.energy - E.DRAIN * E.DT);
-      if (d.charge >= 0) did.leap = true;
+      if (d.charge >= 0 || d.pilot.lining) did.leap = true; // (lining up under a wall fly: the press goes on)
       cur.frames++;
     };
     env.settle = () => {
       const M = env.match, d = env.d, info = env.info;
       let reward = cur.reward;
-      if (d.charge >= 0) did.leap = true;
+      if (d.charge >= 0 || d.pilot.lining) did.leap = true;
       const n = did.n || 1;
       info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
       did = null; cur = null;
@@ -249,7 +258,7 @@
     const p = YS.BotPilot(px, env.match, { level, rnd: env.rnd }), its = px.feel;
     d.feel = (k, x) => { mine(k, x); if (its) its(k, x); };
     d.pilot = {
-      axes: p.axes, bot: p,
+      axes: p.axes, bot: p, get lining() { return p.lining; },
       poll(dt) {
         t += dt;
         if (t >= next) { // a decision starts: the old turn is dropped
@@ -292,7 +301,7 @@
       // what it would have done this decision
       said() {
         const A = p.axes(), clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, x));
-        const holding = rec.charging ? !rec.release : rec.hold;
+        const holding = rec.charging ? !rec.release : rec.hold || p.lining; // (lining up under a wall fly: a brain's press)
         return { move: [A.x, A.y], look: [clampL(want[0]), clampL(want[1])], sneak: !!A.sneak, leap: holding, glue: rec.glue, snip: rec.snip, light: rec.light, fan: rec.fan };
       },
     };
