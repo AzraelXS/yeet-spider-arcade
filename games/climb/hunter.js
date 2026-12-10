@@ -169,7 +169,7 @@
       t += dt;
       d.energy = Math.max(0, d.energy - E.DRAIN * dt);
       if ((d.caught || 0) > ate) { d.energy = Math.min(1, d.energy + ((d.caught || 0) - ate >= 3 ? E.GOLD_MEAL : E.MEAL)); ate = d.caught || 0; } // (a golden fly counts 3)
-      if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); }
+      if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } // (a swing: till it lands)
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;

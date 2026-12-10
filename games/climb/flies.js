@@ -67,7 +67,7 @@
     function spawn(fl, far) {
       const gold = rnd() < F.GOLD;
       Object.assign(fl, {
-        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: null, spot: null, best: Infinity, stuckT: 0, timer: 0, alarm: -1, gold,
+        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: null, spot: null, best: Infinity, stuckT: 0, timer: 0, alarm: -1, gold, feel: 0,
         paint: gold ? '#ffcf4a.chrome.glitter' : PAINT[Math.floor(rnd() * PAINT.length)], seed: rnd() * 100, up: [0, 1, 0], fwd: [0, 0, 1],
       });
     }
@@ -119,7 +119,9 @@
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
-        for (const s of spiders) { const w = reachOf(s) * (fl.wary ?? 1) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        // (fl.feel: cm. One that feels footsteps through what it sits on notices a spider moving on a surface that near, sneak
+        // or not: practice's flies on the walls, env.js)
+        for (const s of spiders) { const w = Math.max(reachOf(s) * (fl.wary ?? 1), fl.feel && s.settled && s.speed > 0.05 * V ? fl.feel : 0) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0 && !fl.calm) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }

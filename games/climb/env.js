@@ -16,7 +16,7 @@
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
-  const T = YS.CLIMB, L = T.L;
+  const T = YS.CLIMB, L = T.L, { flat } = YS.climbMath;
   const E = YS.ENV = {
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half (hunter.js's BrainPilot has a copy)
@@ -37,12 +37,17 @@
       { name: 'flies', light: false },
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
+      // the spider starts high on a wall with flies sitting below it, which feel footsteps through the wall (any spider
+      // moving on it within `feel` cm, sneaking or not: out of a pounce's reach). From above, a swing on the safety line
+      // gets them (bots.js swingFor); eaten ones come back on that wall round about the spider, above it or below
+      { name: 'flies on the walls', flies: 3, wall: [15, 40], feel: 15, light: 'any' },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
     // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
-    // than the robot it learns from can do
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35],
+    // than the robot it learns from can do. The whole kitchen's (0.6: the scripted robot 1.0) moves it on to the walls'
+    // (0.45: the scripted robot 0.78, swinging down onto them)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.45],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -58,24 +63,59 @@
         const s = M.sdf.onSurface(add(add(sp.p, mul(h, dist)), mul(sp.up, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L || dot(s.n, sp.up) < 0.7 || Math.abs(dot(sub(at, sp.p), sp.up)) > 3) continue;
-        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false });
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false, feel: 0 });
         return true;
       }
       return false;
     }
     const park = fl => Object.assign(fl, { state: 'gone', timer: Infinity }); // a fly not in this level
+    // the walls' level: somewhere high on one of the kitchen's own walls, with clear wall under it (for flies to sit on)
+    function wallStart() {
+      const M = env.match, r = env.rnd, X = 209, Z = 154;
+      for (let i = 0; i < 80; i++) {
+        const k = Math.floor(r() * 4), u = r() * 2 - 1, y = 110 + r() * 90;
+        const q = k < 2 ? [k ? X : -X, y, u * 140] : [u * 195, y, k === 2 ? Z : -Z];
+        const s = M.sdf.onSurface(q);
+        if (Math.abs(s.n[1]) > 0.1 || !(Math.abs(s.p[0]) > 205 || Math.abs(s.p[2]) > 150)) continue;
+        const down = norm(flat([0, -1, 0], s.n)), flatWall = [15, 30, 45].every(dy => { const t = M.sdf.onSurface(add(s.p, mul(down, dy))); return dot(t.n, s.n) > 0.98 && Math.abs(dot(sub(t.p, s.p), s.n)) < 0.5; });
+        if (flatWall) return s.p;
+      }
+      return null;
+    }
+    // a fly sitting on the spider's wall: below it to start (lv.wall: [near, far] cm down), then anywhere round about it,
+    // above or below, out of its feel. Only the wall it is on, not too near the floor or the ceiling
+    function wallPerch(fl, start) {
+      const d = env.d, sp = d.sp, M = env.match, r = env.rnd, n = sp.up, [lo, hi] = lv.wall;
+      if (Math.abs(n[1]) > 0.3) return false; // (not on a wall just now: it comes back when the spider is)
+      const down = norm(flat([0, -1, 0], n)), side = cross(n, down);
+      for (let i = 0; i < 30; i++) {
+        const dy = start ? lo + r() * (hi - lo) : -30 + r() * 75, dx = (start ? 12 : 30) * (r() * 2 - 1);
+        const s = M.sdf.onSurface(add(add(add(sp.p, mul(down, dy)), mul(side, dx)), mul(n, 2)));
+        const at = add(s.p, mul(s.n, 0.12 * L));
+        if (dot(s.n, n) < 0.95 || Math.abs(dot(sub(s.p, sp.p), n)) > 2 || at[1] < 15 || at[1] > 225 || len(sub(at, sp.p)) < lv.feel + 3) continue;
+        if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L) continue;
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: false, wary: 1, gold: false, feel: lv.feel });
+        return true;
+      }
+      return false;
+    }
 
     env.reset = (seed = 0, level = opt.level || 0) => {
       env.seed = seed >>> 0; env.level = level = Math.max(0, Math.min(E.LEVELS.length - 1, level | 0)); lv = E.LEVELS[level];
       const rnd = env.rnd = YS.seeded(env.seed);
       const M = env.match = YS.ClimbMatch({ rnd, pace: lv.pace || 1 });
-      const sp = M.climber(M.startAt(0)); sp.web = null;
+      let sp = M.climber(M.startAt(0));
+      // the walls' level: on a wall (a spot that settles onto something else, a top by it, is tried again), facing down
+      // it, to its flies (its front eyes are on its body: it sees what that faces)
+      for (let i = 0; lv.wall && i < 8; i++) { const at = wallStart(); if (!at) break; const c = M.climber(at); if (Math.abs(c.up[1]) < 0.1) { sp = c; sp.f = norm(flat([0, -1, 0], sp.up)); break; } }
+      sp.web = null;
       const d = env.d = M.add(YS.ClimbDriver(sp, M, { rnd }));
-      d.look(rnd() * 2 * Math.PI, 0); // facing anywhere
+      if (lv.wall && Math.abs(sp.up[1]) < 0.1) { d.aim.up = sp.up.slice(); d.aim.h = sp.f.slice(); d.aim.pitch = 0; }
+      else d.look(rnd() * 2 * Math.PI, 0); // facing anywhere
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
-      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
+      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
       env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
@@ -111,7 +151,7 @@
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
-        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
+        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames
@@ -162,6 +202,7 @@
       }
       // practice levels: an eaten fly comes back as another sitting one, near the spider
       if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
+      if (lv.wall) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') wallPerch(fl, false) || park(fl);
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;
       return { obs: env.observe(), reward, done, info };

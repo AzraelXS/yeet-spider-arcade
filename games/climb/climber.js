@@ -144,7 +144,8 @@
     const touching = (e, v, t) => e.d < T.RIDE + 0.03 * L && (dot(v, e.n) < 0.5 * V && t > 0.15 * TAU || dot(v, e.n) < -V);
     // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}. o.anchor: as if a line were
     // glued there (not the line it has); o.swing: when the line catches, keep going, swinging on it (as air() does, but
-    // not reeling, nor bending the line round corners), to where it lands
+    // not reeling, nor bending the line round corners), to where it lands; o.clampAt: the line is clamped (glue, in the
+    // air) once the spider is that far from where it is glued, if it hasn't caught by then
     C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5, o = {}) => {
       const pts = [p], dt = 1 / 60, li = C.line, at = o.anchor || (li && tail()), room = o.anchor ? T.LINE : li ? T.LINE - fixedLen() : 0;
       let held = 0; // the line's length from `at` once it has caught (o.swing)
@@ -158,7 +159,7 @@
         p = add(p, mul(v, dt)); pts.push(p);
         const e = sdf.smooth(p);
         if (touching(e, v, airT + t)) return { pts, end: p, n: e.n, t, kind: 'land' };
-        if (at && !held && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, at)) > room)) {
+        if (at && !held && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, at)) > room || o.clampAt && len(sub(p, at)) >= o.clampAt)) {
           if (!o.swing) return { pts, end: p, n: [0, 1, 0], t, kind: 'catch' };
           held = Math.min(room, len(sub(p, at)));
         }

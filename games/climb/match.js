@@ -35,7 +35,8 @@
     M.remove = d => { const i = M.drivers.indexOf(d); if (i >= 0) M.drivers.splice(i, 1); };
     // what the flies need to know about one of this page's spiders
     // (from: where it was at the start of this frame, so a fly it swings or leaps right through is caught: flies.js)
-    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
+    // (settled: on a surface a moment, not just landed: flies that feel footsteps feel walking, not the landing)
+    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, settled: (d.groundT || 0) > 0.4, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
 
     // ---- spiders on spiders: what each of this page's spiders can climb, and riding on what it stands on ----
     const BODY_K = 0.25 * L, RIDE_REACH = 1.6, byKey = k => M.drivers.find(d => d.key === k);
@@ -110,7 +111,7 @@
       }
       for (const d of ds) {
         const sp = d.sp;
-        d.eatT = Math.max(0, d.eatT - dt); d.sinceAte = (d.sinceAte || 0) + dt;
+        d.eatT = Math.max(0, d.eatT - dt); d.sinceAte = (d.sinceAte || 0) + dt; d.groundT = sp.state === 'air' ? 0 : (d.groundT || 0) + dt;
         if (sp.caught) { sp.caught = false; d.say('The line caught you', 1000); d.feel('caught'); }
         if (sp.hit > 140) d.feel('thud', sp.hit);
         sp.hit = 0;

@@ -202,7 +202,7 @@ exactly the game a person does:
   `step` is made of, so it plays the same). `YS.ClimbEnv.skill(level, perMin)`: a brain's level as one number (2.5:
   halfway through level 2, by its flies a minute there against the curriculum's bar). Actions are a person's controls (`move`, `look`, `sneak`, `leap` held, presses
   `glue`, `snip`, `light`, `fan`). An energy meter (robots only) drains and refills with catches; rewards and the
-  practice levels (one still fly, flies that notice late or sooner (`wary`), ... the whole kitchen) and the
+  practice levels (one still fly, flies that notice late or sooner (`wary`), ... the whole kitchen, flies on the walls: below a spider high on a wall, feeling footsteps within 15 cm (`feel`), for swings) and the
   curriculum's bar for each are in `YS.ENV`. `YS.ClimbEnv.scripted(env, level,
   {steady})` lets the scripted robot play it, for baselines (steady: under a brain's limits, turning at most
   `LOOK` a decision and letting go of a leap only as a decision starts, so a brain can copy it).
@@ -219,7 +219,7 @@ exactly the game a person does:
   leap held, web, snip, light and fan. `decide(net, senses)` gives an env action; `target(action or recorded act)`
   what it should have said; `loss` the error. `YS.BrainPilot(driver, match, net)` plays a spider with it in the
   live game, ten times a second, like the env (but a switch at most every 30 s: the room's lamp is everyone's). Its leap has an instinct (`YS.ClimbPounce`, bots.js, the scripted robot's
-  pounce): pressed with a still fly in reach (or 6–45 cm below: a swing on the safety line, through it or onto the surface near it), the pounce aims, powers and lets go by itself (the env does the same). One reflex is not learned: with another spider
+  pounce): pressed with a still fly in reach (or 6–45 cm below: a swing on the safety line, through it or onto the surface near it; on a wall only through it, from right above it, clamping the line at the fly's distance), the pounce aims, powers and lets go by itself (the env does the same). One reflex is not learned: with another spider
   right in front it says hello with its front legs (uppies, a wave, uppies, ta-da), at most every 20 s, as the scripted robot does. `YS.ClimbBot(match, {brain})` makes a robot friend that uses one.
   For practice the numbers are the middles of bell curves (their widths, `meta.std`, are learned) and the yes/no
   ones are coins: `YS.Hunter.sample(out, logStd, rnd)` rolls an action, `logp` says how likely a roll was.

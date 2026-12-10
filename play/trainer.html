@@ -1430,7 +1430,8 @@ details#adv>summary:hover{color:var(--ink)}
     const touching = (e, v, t) => e.d < T.RIDE + 0.03 * L && (dot(v, e.n) < 0.5 * V && t > 0.15 * TAU || dot(v, e.n) < -V);
     // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}. o.anchor: as if a line were
     // glued there (not the line it has); o.swing: when the line catches, keep going, swinging on it (as air() does, but
-    // not reeling, nor bending the line round corners), to where it lands
+    // not reeling, nor bending the line round corners), to where it lands; o.clampAt: the line is clamped (glue, in the
+    // air) once the spider is that far from where it is glued, if it hasn't caught by then
     C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5, o = {}) => {
       const pts = [p], dt = 1 / 60, li = C.line, at = o.anchor || (li && tail()), room = o.anchor ? T.LINE : li ? T.LINE - fixedLen() : 0;
       let held = 0; // the line's length from `at` once it has caught (o.swing)
@@ -1444,7 +1445,7 @@ details#adv>summary:hover{color:var(--ink)}
         p = add(p, mul(v, dt)); pts.push(p);
         const e = sdf.smooth(p);
         if (touching(e, v, airT + t)) return { pts, end: p, n: e.n, t, kind: 'land' };
-        if (at && !held && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, at)) > room)) {
+        if (at && !held && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, at)) > room || o.clampAt && len(sub(p, at)) >= o.clampAt)) {
           if (!o.swing) return { pts, end: p, n: [0, 1, 0], t, kind: 'catch' };
           held = Math.min(room, len(sub(p, at)));
         }
@@ -1681,7 +1682,7 @@ details#adv>summary:hover{color:var(--ink)}
     function spawn(fl, far) {
       const gold = rnd() < F.GOLD;
       Object.assign(fl, {
-        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: null, spot: null, best: Infinity, stuckT: 0, timer: 0, alarm: -1, gold,
+        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: null, spot: null, best: Infinity, stuckT: 0, timer: 0, alarm: -1, gold, feel: 0,
         paint: gold ? '#ffcf4a.chrome.glitter' : PAINT[Math.floor(rnd() * PAINT.length)], seed: rnd() * 100, up: [0, 1, 0], fwd: [0, 0, 1],
       });
     }
@@ -1733,7 +1734,9 @@ details#adv>summary:hover{color:var(--ink)}
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
-        for (const s of spiders) { const w = reachOf(s) * (fl.wary ?? 1) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        // (fl.feel: cm. One that feels footsteps through what it sits on notices a spider moving on a surface that near, sneak
+        // or not: practice's flies on the walls, env.js)
+        for (const s of spiders) { const w = Math.max(reachOf(s) * (fl.wary ?? 1), fl.feel && s.settled && s.speed > 0.05 * V ? fl.feel : 0) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0 && !fl.calm) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
@@ -2049,7 +2052,8 @@ details#adv>summary:hover{color:var(--ink)}
     M.remove = d => { const i = M.drivers.indexOf(d); if (i >= 0) M.drivers.splice(i, 1); };
     // what the flies need to know about one of this page's spiders
     // (from: where it was at the start of this frame, so a fly it swings or leaps right through is caught: flies.js)
-    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
+    // (settled: on a surface a moment, not just landed: flies that feel footsteps feel walking, not the landing)
+    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, settled: (d.groundT || 0) > 0.4, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
 
     // ---- spiders on spiders: what each of this page's spiders can climb, and riding on what it stands on ----
     const BODY_K = 0.25 * L, RIDE_REACH = 1.6, byKey = k => M.drivers.find(d => d.key === k);
@@ -2124,7 +2128,7 @@ details#adv>summary:hover{color:var(--ink)}
       }
       for (const d of ds) {
         const sp = d.sp;
-        d.eatT = Math.max(0, d.eatT - dt); d.sinceAte = (d.sinceAte || 0) + dt;
+        d.eatT = Math.max(0, d.eatT - dt); d.sinceAte = (d.sinceAte || 0) + dt; d.groundT = sp.state === 'air' ? 0 : (d.groundT || 0) + dt;
         if (sp.caught) { sp.caught = false; d.say('The line caught you', 1000); d.feel('caught'); }
         if (sp.hit > 140) d.feel('thud', sp.hit);
         sp.hit = 0;
@@ -2478,7 +2482,8 @@ details#adv>summary:hover{color:var(--ink)}
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
-  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8; // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
+  // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
   // instinct, not learned) a brain robot's too: its brain says when to leap, this aims and powers it (hunter.js, env.js).
@@ -2488,25 +2493,27 @@ details#adv>summary:hover{color:var(--ink)}
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
-    let fix = null, plan = null, lostT = 0, tried = null; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
+    let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
     // a flight as it will go: with the safety line it glues first (start), which catches it after a drop and swings it
-    const flight = (dir, power, secs) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true });
+    const flight = (dir, power, secs, clampAt) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true, clampAt });
     // a leap that passes through `at` (world): pitch of the aim and power, checked against the real flight (sp.predict:
     // the arc a person sees while aiming). For each pitch, the launch direction u is known (leapV), and a flight
     // p(t) = s u t - g t²/2 ŷ meets the target where w u - z ŷ = r (w = s t, z = g t²/2): least squares in w, z
-    // gives the speed and time, and how near it passes. The quickest that hits is tried against the real flight
+    // gives the speed and time, and how near it passes. The quickest that hits is tried against the real flight.
+    // On a wall gravity pulls along the surface, so a leap to the side is aimed a little uphill of the fly too (tilt)
     function leapFor(at) {
       const target = add(at, mul(d.aim.up, 0.2)), r = sub(target, sp.p); // a landed fly sits lower than a spider rides
       const h = flat(r, d.aim.up); if (len(h) < 0.05) return null;
-      const hn = norm(h), best = [];
-      for (let pitch = -0.4; pitch <= 1.21; pitch += 0.05) {
-        const dir = add(mul(hn, Math.cos(pitch)), mul(d.aim.up, Math.sin(pitch))), u = norm(sp.leapV(dir, 0));
+      const hn = norm(h), best = [], uphill = flat(flat([0, 1, 0], d.aim.up), hn), heads = [[hn, 0]];
+      if (len(uphill) > 0.3) for (const a of [0.15, 0.3, 0.5, 0.75]) heads.push([norm(add(mul(hn, Math.cos(a)), mul(norm(uphill), Math.sin(a)))), a]);
+      for (const [head, tilt] of heads) for (let pitch = -0.4; pitch <= 1.21; pitch += 0.05) {
+        const dir = add(mul(head, Math.cos(pitch)), mul(d.aim.up, Math.sin(pitch))), u = norm(sp.leapV(dir, 0));
         const uy = u[1], det = 1 - uy * uy; if (det < 1e-4) continue;
         const ur = dot(u, r), yr = r[1], w = (ur - uy * yr) / det, z = (uy * ur - yr) / det; // [1 -uy; -uy 1][w z] = [u.r; -y.r]
         if (w <= 0 || z <= 0) continue;
         const tt = Math.sqrt(2 * z / T.GRAV), sp0 = w / tt, power = (sp0 - T.LEAP_MIN) / (T.LEAP_MAX - T.LEAP_MIN);
         const miss = len(sub(add(mul(u, w), [0, -z, 0]), r));
-        if (power >= 0 && power <= 1 && miss < 0.3 * F.CATCH) best.push({ pitch, power, when: tt, miss, dir });
+        if (power >= 0 && power <= 1 && miss < 0.3 * F.CATCH) best.push({ pitch, power, when: tt, miss, dir, tilt });
       }
       best.sort((a, b) => a.when - b.when);
       for (const c of best.slice(0, 5)) {
@@ -2515,40 +2522,47 @@ details#adv>summary:hover{color:var(--ink)}
       }
       return null;
     }
-    // a swing: for a fly well below (on a wall under it, say), out on the line and back in, through the fly or onto the
-    // surface near it (within SWING_LAND: then an ordinary pounce or a sneak, from there; a swing through it needs more aim than a
-    // robot letting go on a frame has, and one to a fly off to the side, a sideways swing just so). The line
-    // catches after a drop of CLIMB.CATCH and swings it back to the wall about a line's length below the take-off, so what
-    // matters is how far out it is by then: for a few directions (toward the fly along the surface, or that mirrored to
-    // leap up and away) and pitches, the leap's power is searched for the flight that passes nearest the fly (each flown
-    // as it will go, line and all). Costly (some 90 flights), so not again until the spider or the fly has moved
+    // a swing: for a fly well below, or on a wall anywhere not above it (there a leap can't come back to the wall: it
+    // drifts off it as it falls, and only the line brings it back), out on the line and back in, through the fly or onto
+    // the surface near it (within SWING_LAND: then another go from there; through it needs more aim than a robot letting
+    // go on a frame has). The line catches after a drop of CLIMB.CATCH; on a wall it is clamped (glue, in the air) once
+    // the spider is as far from where it took off as the fly is (clampAt), so it swings round on a line that long, back to
+    // the wall at the fly. Searched over the leap's direction along the surface, its pitch and its power for the flight
+    // that passes nearest the fly, each flown as it will go, line and all. Costly (some 100 flights), so not again until
+    // the spider or the fly has moved
     function swingFor(at) {
-      const r = sub(at, sp.p), up = d.aim.up;
-      if (r[1] > -SWING_BELOW || len(r) > SWING_REACH) return null;
+      const r = sub(at, sp.p), up = d.aim.up, onWall = Math.abs(up[1]) < 0.5;
+      if (r[1] > (onWall ? 2 : -SWING_BELOW) || len(r) > SWING_REACH) return null;
+      const clampAt = onWall ? len(r) : 0;
+      if (onWall && Math.abs(dot(r, norm(cross([0, 1, 0], up)))) > SWING_ASIDE) return null; // not under it: no swing gets there
       if (tried && len(sub(tried.p, sp.p)) < 1.5 && len(sub(tried.at, at)) < 1.5) return null;
       tried = { p: sp.p, at };
-      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, g = flat([0, -1, 0], up);
-      const gn = len(g) > 0.2 ? norm(g) : null, away = gn ? norm(sub(hn, mul(gn, 2 * dot(hn, gn)))) : null; // (on a floor: no up and away)
+      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, side = cross(up, hn);
       // how near a flight gets: through it (m: nearest it passes) or, landing, beside it (score: through counts first)
       const near = (dir, power) => {
-        const fl = flight(dir, power, 1.6); let m = Infinity, k = -1;
+        const fl = flight(dir, power, 1.6, clampAt); let m = Infinity, k = -1;
         fl.pts.forEach((q, i) => { const e = len(sub(q, at)); if (e < m) { m = e; k = i; } });
         const beside = fl.kind === 'land' ? len(sub(fl.end, at)) : Infinity;
         return { m, k: m < 0.8 * F.CATCH ? k : fl.pts.length - 1, score: m < 0.8 * F.CATCH ? m - 100 : Math.min(m, beside), beside };
       };
+      // a leap: turned phi from straight at the fly (along the surface; pi: away), pitched off the surface
+      const dirOf = (phi, pitch) => { const head = add(mul(hn, Math.cos(phi)), mul(side, Math.sin(phi))); return add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch))); };
+      let b = { score: Infinity }, at3 = null;
+      const look = (phi, pitch, power) => { power = Math.max(0, Math.min(1, power)); const n = near(dirOf(phi, pitch), power); if (n.score < b.score) { b = n; at3 = [phi, pitch, power]; } return n.score; };
+      // a coarse look over directions (toward it, and up and away), pitches and powers (72 flights), then a closer one round the best (power by
+      // golden sections, then the turn and the pitch a little either way)
+      for (const phi of [-0.4, 0, 0.4, Math.PI - 0.4, Math.PI, Math.PI + 0.4]) for (const pitch of [0, 0.45, 0.9]) for (const pw of [0.2, 0.45, 0.7, 0.95]) look(phi, pitch, pw);
+      for (let round = 0; round < 2 && at3; round++) {
+        const [phi, pitch, pw] = at3; let lo = Math.max(0, pw - 0.2), hi = Math.min(1, pw + 0.2);
+        for (let i = 0; i < 5; i++) { const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo); if (look(phi, pitch, a1) < look(phi, pitch, a2)) hi = a2; else lo = a1; }
+        const [ph2, pi2, pw2] = at3, st = 0.2 / (round + 1);
+        for (const [dp, dq] of [[st, 0], [-st, 0], [0, st], [0, -st]]) look(ph2 + dp, Math.max(-0.2, Math.min(1.3, pi2 + dq)), pw2);
+      }
       let best = null;
-      for (const [head, back] of [[hn, false], ...(away ? [[away, true]] : [])]) for (const pitch of [0.3, 0.7, 1.0, 1.3]) {
-        const dir = add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch)));
-        let lo = 0, hi = 1, bp = 0, b = { score: Infinity };
-        const look = pw => { const n = near(dir, pw); if (n.score < b.score) { b = n; bp = pw; } return n.score; };
-        for (let i = 0; i <= 6; i++) look(i / 6);
-        lo = Math.max(0, bp - 1 / 6); hi = Math.min(1, bp + 1 / 6);
-        for (let i = 0; i < 5; i++) { // golden-section on the power around the best of the coarse look
-          const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo);
-          if (look(a1) < look(a2)) hi = a2; else lo = a1;
-        }
-        const ok = b.m < 0.8 * F.CATCH || b.beside < SWING_LAND;
-        if (ok && (!best || b.score < best.score - 1e-6 || Math.abs(b.score - best.score) < 1e-6 && b.k < best.k)) best = { pitch, power: bp, dir, back, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score };
+      // (on a wall, only through it: from the wall beside a fly there is no leap to it, a leap drifts off the wall)
+      if (at3 && (b.m < 0.8 * F.CATCH || !onWall && b.beside < SWING_LAND)) {
+        const [phi, pitch, power] = at3;
+        best = { pitch, power, dir: dirOf(phi, pitch), back: Math.abs(phi) > 0.05, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score, clampAt };
       }
       if (best) tried = null;
       return best;
@@ -2571,20 +2585,26 @@ details#adv>summary:hover{color:var(--ink)}
     return {
       leapFor, swingFor, aimAt, pitchTo, fixate,
       get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
+      // out on a swing it let go: leave the line alone (climbing it, or walking) until it lands
+      get swinging() { if (sp.state !== 'air') swung = null; return !!swung; },
       start(prey) {
         const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at) || !prey.moving && swingFor(at);
         if (!c) return false;
-        if (c.back) { aimAlong(c.dir); } else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
+        if (c.back || c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
         if (!sp.line) d.glue(); // a safety line first, as real ones do
         d.aimDown();
         return true;
       },
       steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
         if (plan && plan.swing) return; // (a swing was worked out once, for a still fly: it holds)
-        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
+        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { if (c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
         else if ((lostT += dt) > 0.4) plan = { power: d.power() };
       },
-      poll(dt) { if (d.charge >= 0 && plan && d.power() + dt / (2 * T.CHARGE) >= plan.power) { d.aimUp(); plan = null; } }, // let go (on the nearest frame)
+      poll(dt) {
+        if (d.charge >= 0 && plan && d.power() + dt / (2 * T.CHARGE) >= plan.power) { swung = plan.swing ? plan : null; d.aimUp(); plan = null; } // let go (on the nearest frame)
+        // out on a swing that clamps: clamp the line once it is as far out as planned (half a frame early: the nearest frame)
+        else if (swung && swung.clampAt && sp.state === 'air' && sp.line && !sp.line.taut && sp.lineLen() + 0.5 * len(sp.v) * dt >= swung.clampAt) d.glue();
+      },
     };
   };
   // prey worth going after: a fly sitting still (or stuck in silk), or one flying close by
@@ -2608,6 +2628,7 @@ details#adv>summary:hover{color:var(--ink)}
     function think() {
       const s = B.senses = YS.SpiderSenses(match, d, { noise: lv.noise, rnd });
       A.x = A.y = 0; A.slow = A.sneak = false;
+      if (K.swinging) { B.mode = 'swinging'; return; }
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
       const prey = YS.ClimbPounce.prey(s);
@@ -2618,6 +2639,20 @@ details#adv>summary:hover{color:var(--ink)}
       if (pal && t - hiT > 25) { hiT = t; d.ups.play(1); }
       if (prey) {
         memo = { at: prey.at, t };
+        // on a wall, a still fly below: get straight above it, crabbing across (and up, first, if near enough for it to
+        // feel the footsteps), then swing down onto it (the pounce's swing only comes back straight under). Where it is:
+        // the front eyes' readings averaged all along (fixate), a single one wobbles more than the swing has to spare
+        if (Math.abs(sp.up[1]) < 0.5 && !prey.moving && prey.at[1] < sp.p[1] - SWING_BELOW) {
+          const at = fixate(prey), r = sub(at, sp.p), n = K.fix.n;
+          const across = norm(cross([0, 1, 0], sp.up)), aside = dot(r, across), upWall = norm(flat([0, 1, 0], sp.up));
+          const h = d.aim.h, right = cross(h, sp.n), walk = w => { A.y = dot(w, h); A.x = dot(w, right); };
+          aimAt(at);
+          if (len(r) < 18) { B.mode = 'get above it'; walk(mul(upWall, 0.6)); return; } // (out of its feel first)
+          if (Math.abs(aside) > 0.4) { B.mode = 'get above it'; walk(mul(across, Math.sign(aside) * 0.6 * clamp(Math.abs(aside) / 3, 0.15, 1))); return; } // (slower as it lines up)
+          if (n < Math.min(12, Math.max(3, Math.round(len(r) / 3)))) { B.mode = 'fixate'; return; } // (a still look, longer the further)
+          if (K.start(prey)) { B.mode = 'swing'; return; }
+          B.mode = 'above it'; walk(mul(upWall, 0.25)); return; // no swing from here: a little further up, and look again
+        }
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
         if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }
@@ -2700,7 +2735,7 @@ details#adv>summary:hover{color:var(--ink)}
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
-  const T = YS.CLIMB, L = T.L;
+  const T = YS.CLIMB, L = T.L, { flat } = YS.climbMath;
   const E = YS.ENV = {
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half (hunter.js's BrainPilot has a copy)
@@ -2721,12 +2756,17 @@ details#adv>summary:hover{color:var(--ink)}
       { name: 'flies', light: false },
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
+      // the spider starts high on a wall with flies sitting below it, which feel footsteps through the wall (any spider
+      // moving on it within `feel` cm, sneaking or not: out of a pounce's reach). From above, a swing on the safety line
+      // gets them (bots.js swingFor); eaten ones come back on that wall round about the spider, above it or below
+      { name: 'flies on the walls', flies: 3, wall: [15, 40], feel: 15, light: 'any' },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
     // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
-    // than the robot it learns from can do
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35],
+    // than the robot it learns from can do. The whole kitchen's (0.6: the scripted robot 1.0) moves it on to the walls'
+    // (0.45: the scripted robot 0.78, swinging down onto them)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.45],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -2742,24 +2782,59 @@ details#adv>summary:hover{color:var(--ink)}
         const s = M.sdf.onSurface(add(add(sp.p, mul(h, dist)), mul(sp.up, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L || dot(s.n, sp.up) < 0.7 || Math.abs(dot(sub(at, sp.p), sp.up)) > 3) continue;
-        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false });
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false, feel: 0 });
         return true;
       }
       return false;
     }
     const park = fl => Object.assign(fl, { state: 'gone', timer: Infinity }); // a fly not in this level
+    // the walls' level: somewhere high on one of the kitchen's own walls, with clear wall under it (for flies to sit on)
+    function wallStart() {
+      const M = env.match, r = env.rnd, X = 209, Z = 154;
+      for (let i = 0; i < 80; i++) {
+        const k = Math.floor(r() * 4), u = r() * 2 - 1, y = 110 + r() * 90;
+        const q = k < 2 ? [k ? X : -X, y, u * 140] : [u * 195, y, k === 2 ? Z : -Z];
+        const s = M.sdf.onSurface(q);
+        if (Math.abs(s.n[1]) > 0.1 || !(Math.abs(s.p[0]) > 205 || Math.abs(s.p[2]) > 150)) continue;
+        const down = norm(flat([0, -1, 0], s.n)), flatWall = [15, 30, 45].every(dy => { const t = M.sdf.onSurface(add(s.p, mul(down, dy))); return dot(t.n, s.n) > 0.98 && Math.abs(dot(sub(t.p, s.p), s.n)) < 0.5; });
+        if (flatWall) return s.p;
+      }
+      return null;
+    }
+    // a fly sitting on the spider's wall: below it to start (lv.wall: [near, far] cm down), then anywhere round about it,
+    // above or below, out of its feel. Only the wall it is on, not too near the floor or the ceiling
+    function wallPerch(fl, start) {
+      const d = env.d, sp = d.sp, M = env.match, r = env.rnd, n = sp.up, [lo, hi] = lv.wall;
+      if (Math.abs(n[1]) > 0.3) return false; // (not on a wall just now: it comes back when the spider is)
+      const down = norm(flat([0, -1, 0], n)), side = cross(n, down);
+      for (let i = 0; i < 30; i++) {
+        const dy = start ? lo + r() * (hi - lo) : -30 + r() * 75, dx = (start ? 12 : 30) * (r() * 2 - 1);
+        const s = M.sdf.onSurface(add(add(add(sp.p, mul(down, dy)), mul(side, dx)), mul(n, 2)));
+        const at = add(s.p, mul(s.n, 0.12 * L));
+        if (dot(s.n, n) < 0.95 || Math.abs(dot(sub(s.p, sp.p), n)) > 2 || at[1] < 15 || at[1] > 225 || len(sub(at, sp.p)) < lv.feel + 3) continue;
+        if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L) continue;
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: false, wary: 1, gold: false, feel: lv.feel });
+        return true;
+      }
+      return false;
+    }
 
     env.reset = (seed = 0, level = opt.level || 0) => {
       env.seed = seed >>> 0; env.level = level = Math.max(0, Math.min(E.LEVELS.length - 1, level | 0)); lv = E.LEVELS[level];
       const rnd = env.rnd = YS.seeded(env.seed);
       const M = env.match = YS.ClimbMatch({ rnd, pace: lv.pace || 1 });
-      const sp = M.climber(M.startAt(0)); sp.web = null;
+      let sp = M.climber(M.startAt(0));
+      // the walls' level: on a wall (a spot that settles onto something else, a top by it, is tried again), facing down
+      // it, to its flies (its front eyes are on its body: it sees what that faces)
+      for (let i = 0; lv.wall && i < 8; i++) { const at = wallStart(); if (!at) break; const c = M.climber(at); if (Math.abs(c.up[1]) < 0.1) { sp = c; sp.f = norm(flat([0, -1, 0], sp.up)); break; } }
+      sp.web = null;
       const d = env.d = M.add(YS.ClimbDriver(sp, M, { rnd }));
-      d.look(rnd() * 2 * Math.PI, 0); // facing anywhere
+      if (lv.wall && Math.abs(sp.up[1]) < 0.1) { d.aim.up = sp.up.slice(); d.aim.h = sp.f.slice(); d.aim.pitch = 0; }
+      else d.look(rnd() * 2 * Math.PI, 0); // facing anywhere
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
-      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
+      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
       env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
@@ -2795,7 +2870,7 @@ details#adv>summary:hover{color:var(--ink)}
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
-        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
+        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames
@@ -2846,6 +2921,7 @@ details#adv>summary:hover{color:var(--ink)}
       }
       // practice levels: an eaten fly comes back as another sitting one, near the spider
       if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
+      if (lv.wall) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') wallPerch(fl, false) || park(fl);
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;
       return { obs: env.observe(), reward, done, info };
@@ -3265,7 +3341,7 @@ details#adv>summary:hover{color:var(--ink)}
       t += dt;
       d.energy = Math.max(0, d.energy - E.DRAIN * dt);
       if ((d.caught || 0) > ate) { d.energy = Math.min(1, d.energy + ((d.caught || 0) - ate >= 3 ? E.GOLD_MEAL : E.MEAL)); ate = d.caught || 0; } // (a golden fly counts 3)
-      if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); }
+      if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } // (a swing: till it lands)
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;
@@ -5861,7 +5937,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const touching = (e, v, t) => e.d < T.RIDE + 0.03 * L && (dot(v, e.n) < 0.5 * V && t > 0.15 * TAU || dot(v, e.n) < -V);
     // where a flight from p at v ends: {pts, end, n, t, kind: 'land' | 'catch' | 'none'}. o.anchor: as if a line were
     // glued there (not the line it has); o.swing: when the line catches, keep going, swinging on it (as air() does, but
-    // not reeling, nor bending the line round corners), to where it lands
+    // not reeling, nor bending the line round corners), to where it lands; o.clampAt: the line is clamped (glue, in the
+    // air) once the spider is that far from where it is glued, if it hasn't caught by then
     C.predict = (p, v, y0 = p[1], airT = 0, secs = 3.5, o = {}) => {
       const pts = [p], dt = 1 / 60, li = C.line, at = o.anchor || (li && tail()), room = o.anchor ? T.LINE : li ? T.LINE - fixedLen() : 0;
       let held = 0; // the line's length from `at` once it has caught (o.swing)
@@ -5875,7 +5952,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         p = add(p, mul(v, dt)); pts.push(p);
         const e = sdf.smooth(p);
         if (touching(e, v, airT + t)) return { pts, end: p, n: e.n, t, kind: 'land' };
-        if (at && !held && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, at)) > room)) {
+        if (at && !held && (p[1] < y0 - T.CATCH && v[1] < 0 || len(sub(p, at)) > room || o.clampAt && len(sub(p, at)) >= o.clampAt)) {
           if (!o.swing) return { pts, end: p, n: [0, 1, 0], t, kind: 'catch' };
           held = Math.min(room, len(sub(p, at)));
         }
@@ -6112,7 +6189,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     function spawn(fl, far) {
       const gold = rnd() < F.GOLD;
       Object.assign(fl, {
-        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: null, spot: null, best: Infinity, stuckT: 0, timer: 0, alarm: -1, gold,
+        state: 'fly', p: openSpot(far), v: [0, 0, 0], goal: null, spot: null, best: Infinity, stuckT: 0, timer: 0, alarm: -1, gold, feel: 0,
         paint: gold ? '#ffcf4a.chrome.glitter' : PAINT[Math.floor(rnd() * PAINT.length)], seed: rnd() * 100, up: [0, 1, 0], fwd: [0, 0, 1],
       });
     }
@@ -6164,7 +6241,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (fl.state === 'stuck') { if (!sdf.strands.includes(fl.strand)) takeOff(fl); else fl.p = lerp(fl.strand.a, fl.strand.b, fl.st); continue; } // strands can move (the fan)
         // does it notice a spider? a rush is seen from further away than a sneak. It runs from the scariest one
         let spider = me, worst = -Infinity;
-        for (const s of spiders) { const w = reachOf(s) * (fl.wary ?? 1) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
+        // (fl.feel: cm. One that feels footsteps through what it sits on notices a spider moving on a surface that near, sneak
+        // or not: practice's flies on the walls, env.js)
+        for (const s of spiders) { const w = Math.max(reachOf(s) * (fl.wary ?? 1), fl.feel && s.settled && s.speed > 0.05 * V ? fl.feel : 0) - len(sub(fl.p, s.p)); if (w > worst) { worst = w; spider = s; } }
         const toS = sub(fl.p, spider.p);
         if (worst > 0 && fl.alarm < 0 && !fl.calm) fl.alarm = F.REACT;
         if (fl.alarm >= 0) { fl.alarm -= dt; if (fl.alarm < 0) { if (fl.state === 'land') takeOff(fl, norm(toS)); else fl.v = add(fl.v, mul(norm(toS), FLEE * 0.6)); fl.alarm = -1; fl.flee = 1.2; } }
@@ -6480,7 +6559,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     M.remove = d => { const i = M.drivers.indexOf(d); if (i >= 0) M.drivers.splice(i, 1); };
     // what the flies need to know about one of this page's spiders
     // (from: where it was at the start of this frame, so a fly it swings or leaps right through is caught: flies.js)
-    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
+    // (settled: on a surface a moment, not just landed: flies that feel footsteps feel walking, not the landing)
+    M.prey = d => { const sp = d.sp; return { p: sp.p, from: d.fromP || sp.p, settled: (d.groundT || 0) > 0.4, speed: sp.state === 'stick' ? len(sp.v) : 0, air: sp.state === 'air', sneak: d.sneaking, mouth: sp.mouth(), key: d.key }; };
 
     // ---- spiders on spiders: what each of this page's spiders can climb, and riding on what it stands on ----
     const BODY_K = 0.25 * L, RIDE_REACH = 1.6, byKey = k => M.drivers.find(d => d.key === k);
@@ -6555,7 +6635,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       for (const d of ds) {
         const sp = d.sp;
-        d.eatT = Math.max(0, d.eatT - dt); d.sinceAte = (d.sinceAte || 0) + dt;
+        d.eatT = Math.max(0, d.eatT - dt); d.sinceAte = (d.sinceAte || 0) + dt; d.groundT = sp.state === 'air' ? 0 : (d.groundT || 0) + dt;
         if (sp.caught) { sp.caught = false; d.say('The line caught you', 1000); d.feel('caught'); }
         if (sp.hit > 140) d.feel('thud', sp.hit);
         sp.hit = 0;
@@ -6909,7 +6989,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
-  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8; // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
+  // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
   // instinct, not learned) a brain robot's too: its brain says when to leap, this aims and powers it (hunter.js, env.js).
@@ -6919,25 +7000,27 @@ gl_FragColor=vec4(col,uAlpha);}`;
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
-    let fix = null, plan = null, lostT = 0, tried = null; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
+    let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
     // a flight as it will go: with the safety line it glues first (start), which catches it after a drop and swings it
-    const flight = (dir, power, secs) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true });
+    const flight = (dir, power, secs, clampAt) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true, clampAt });
     // a leap that passes through `at` (world): pitch of the aim and power, checked against the real flight (sp.predict:
     // the arc a person sees while aiming). For each pitch, the launch direction u is known (leapV), and a flight
     // p(t) = s u t - g t²/2 ŷ meets the target where w u - z ŷ = r (w = s t, z = g t²/2): least squares in w, z
-    // gives the speed and time, and how near it passes. The quickest that hits is tried against the real flight
+    // gives the speed and time, and how near it passes. The quickest that hits is tried against the real flight.
+    // On a wall gravity pulls along the surface, so a leap to the side is aimed a little uphill of the fly too (tilt)
     function leapFor(at) {
       const target = add(at, mul(d.aim.up, 0.2)), r = sub(target, sp.p); // a landed fly sits lower than a spider rides
       const h = flat(r, d.aim.up); if (len(h) < 0.05) return null;
-      const hn = norm(h), best = [];
-      for (let pitch = -0.4; pitch <= 1.21; pitch += 0.05) {
-        const dir = add(mul(hn, Math.cos(pitch)), mul(d.aim.up, Math.sin(pitch))), u = norm(sp.leapV(dir, 0));
+      const hn = norm(h), best = [], uphill = flat(flat([0, 1, 0], d.aim.up), hn), heads = [[hn, 0]];
+      if (len(uphill) > 0.3) for (const a of [0.15, 0.3, 0.5, 0.75]) heads.push([norm(add(mul(hn, Math.cos(a)), mul(norm(uphill), Math.sin(a)))), a]);
+      for (const [head, tilt] of heads) for (let pitch = -0.4; pitch <= 1.21; pitch += 0.05) {
+        const dir = add(mul(head, Math.cos(pitch)), mul(d.aim.up, Math.sin(pitch))), u = norm(sp.leapV(dir, 0));
         const uy = u[1], det = 1 - uy * uy; if (det < 1e-4) continue;
         const ur = dot(u, r), yr = r[1], w = (ur - uy * yr) / det, z = (uy * ur - yr) / det; // [1 -uy; -uy 1][w z] = [u.r; -y.r]
         if (w <= 0 || z <= 0) continue;
         const tt = Math.sqrt(2 * z / T.GRAV), sp0 = w / tt, power = (sp0 - T.LEAP_MIN) / (T.LEAP_MAX - T.LEAP_MIN);
         const miss = len(sub(add(mul(u, w), [0, -z, 0]), r));
-        if (power >= 0 && power <= 1 && miss < 0.3 * F.CATCH) best.push({ pitch, power, when: tt, miss, dir });
+        if (power >= 0 && power <= 1 && miss < 0.3 * F.CATCH) best.push({ pitch, power, when: tt, miss, dir, tilt });
       }
       best.sort((a, b) => a.when - b.when);
       for (const c of best.slice(0, 5)) {
@@ -6946,40 +7029,47 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       return null;
     }
-    // a swing: for a fly well below (on a wall under it, say), out on the line and back in, through the fly or onto the
-    // surface near it (within SWING_LAND: then an ordinary pounce or a sneak, from there; a swing through it needs more aim than a
-    // robot letting go on a frame has, and one to a fly off to the side, a sideways swing just so). The line
-    // catches after a drop of CLIMB.CATCH and swings it back to the wall about a line's length below the take-off, so what
-    // matters is how far out it is by then: for a few directions (toward the fly along the surface, or that mirrored to
-    // leap up and away) and pitches, the leap's power is searched for the flight that passes nearest the fly (each flown
-    // as it will go, line and all). Costly (some 90 flights), so not again until the spider or the fly has moved
+    // a swing: for a fly well below, or on a wall anywhere not above it (there a leap can't come back to the wall: it
+    // drifts off it as it falls, and only the line brings it back), out on the line and back in, through the fly or onto
+    // the surface near it (within SWING_LAND: then another go from there; through it needs more aim than a robot letting
+    // go on a frame has). The line catches after a drop of CLIMB.CATCH; on a wall it is clamped (glue, in the air) once
+    // the spider is as far from where it took off as the fly is (clampAt), so it swings round on a line that long, back to
+    // the wall at the fly. Searched over the leap's direction along the surface, its pitch and its power for the flight
+    // that passes nearest the fly, each flown as it will go, line and all. Costly (some 100 flights), so not again until
+    // the spider or the fly has moved
     function swingFor(at) {
-      const r = sub(at, sp.p), up = d.aim.up;
-      if (r[1] > -SWING_BELOW || len(r) > SWING_REACH) return null;
+      const r = sub(at, sp.p), up = d.aim.up, onWall = Math.abs(up[1]) < 0.5;
+      if (r[1] > (onWall ? 2 : -SWING_BELOW) || len(r) > SWING_REACH) return null;
+      const clampAt = onWall ? len(r) : 0;
+      if (onWall && Math.abs(dot(r, norm(cross([0, 1, 0], up)))) > SWING_ASIDE) return null; // not under it: no swing gets there
       if (tried && len(sub(tried.p, sp.p)) < 1.5 && len(sub(tried.at, at)) < 1.5) return null;
       tried = { p: sp.p, at };
-      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, g = flat([0, -1, 0], up);
-      const gn = len(g) > 0.2 ? norm(g) : null, away = gn ? norm(sub(hn, mul(gn, 2 * dot(hn, gn)))) : null; // (on a floor: no up and away)
+      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, side = cross(up, hn);
       // how near a flight gets: through it (m: nearest it passes) or, landing, beside it (score: through counts first)
       const near = (dir, power) => {
-        const fl = flight(dir, power, 1.6); let m = Infinity, k = -1;
+        const fl = flight(dir, power, 1.6, clampAt); let m = Infinity, k = -1;
         fl.pts.forEach((q, i) => { const e = len(sub(q, at)); if (e < m) { m = e; k = i; } });
         const beside = fl.kind === 'land' ? len(sub(fl.end, at)) : Infinity;
         return { m, k: m < 0.8 * F.CATCH ? k : fl.pts.length - 1, score: m < 0.8 * F.CATCH ? m - 100 : Math.min(m, beside), beside };
       };
+      // a leap: turned phi from straight at the fly (along the surface; pi: away), pitched off the surface
+      const dirOf = (phi, pitch) => { const head = add(mul(hn, Math.cos(phi)), mul(side, Math.sin(phi))); return add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch))); };
+      let b = { score: Infinity }, at3 = null;
+      const look = (phi, pitch, power) => { power = Math.max(0, Math.min(1, power)); const n = near(dirOf(phi, pitch), power); if (n.score < b.score) { b = n; at3 = [phi, pitch, power]; } return n.score; };
+      // a coarse look over directions (toward it, and up and away), pitches and powers (72 flights), then a closer one round the best (power by
+      // golden sections, then the turn and the pitch a little either way)
+      for (const phi of [-0.4, 0, 0.4, Math.PI - 0.4, Math.PI, Math.PI + 0.4]) for (const pitch of [0, 0.45, 0.9]) for (const pw of [0.2, 0.45, 0.7, 0.95]) look(phi, pitch, pw);
+      for (let round = 0; round < 2 && at3; round++) {
+        const [phi, pitch, pw] = at3; let lo = Math.max(0, pw - 0.2), hi = Math.min(1, pw + 0.2);
+        for (let i = 0; i < 5; i++) { const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo); if (look(phi, pitch, a1) < look(phi, pitch, a2)) hi = a2; else lo = a1; }
+        const [ph2, pi2, pw2] = at3, st = 0.2 / (round + 1);
+        for (const [dp, dq] of [[st, 0], [-st, 0], [0, st], [0, -st]]) look(ph2 + dp, Math.max(-0.2, Math.min(1.3, pi2 + dq)), pw2);
+      }
       let best = null;
-      for (const [head, back] of [[hn, false], ...(away ? [[away, true]] : [])]) for (const pitch of [0.3, 0.7, 1.0, 1.3]) {
-        const dir = add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch)));
-        let lo = 0, hi = 1, bp = 0, b = { score: Infinity };
-        const look = pw => { const n = near(dir, pw); if (n.score < b.score) { b = n; bp = pw; } return n.score; };
-        for (let i = 0; i <= 6; i++) look(i / 6);
-        lo = Math.max(0, bp - 1 / 6); hi = Math.min(1, bp + 1 / 6);
-        for (let i = 0; i < 5; i++) { // golden-section on the power around the best of the coarse look
-          const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo);
-          if (look(a1) < look(a2)) hi = a2; else lo = a1;
-        }
-        const ok = b.m < 0.8 * F.CATCH || b.beside < SWING_LAND;
-        if (ok && (!best || b.score < best.score - 1e-6 || Math.abs(b.score - best.score) < 1e-6 && b.k < best.k)) best = { pitch, power: bp, dir, back, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score };
+      // (on a wall, only through it: from the wall beside a fly there is no leap to it, a leap drifts off the wall)
+      if (at3 && (b.m < 0.8 * F.CATCH || !onWall && b.beside < SWING_LAND)) {
+        const [phi, pitch, power] = at3;
+        best = { pitch, power, dir: dirOf(phi, pitch), back: Math.abs(phi) > 0.05, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score, clampAt };
       }
       if (best) tried = null;
       return best;
@@ -7002,20 +7092,26 @@ gl_FragColor=vec4(col,uAlpha);}`;
     return {
       leapFor, swingFor, aimAt, pitchTo, fixate,
       get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
+      // out on a swing it let go: leave the line alone (climbing it, or walking) until it lands
+      get swinging() { if (sp.state !== 'air') swung = null; return !!swung; },
       start(prey) {
         const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at) || !prey.moving && swingFor(at);
         if (!c) return false;
-        if (c.back) { aimAlong(c.dir); } else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
+        if (c.back || c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
         if (!sp.line) d.glue(); // a safety line first, as real ones do
         d.aimDown();
         return true;
       },
       steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
         if (plan && plan.swing) return; // (a swing was worked out once, for a still fly: it holds)
-        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
+        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { if (c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
         else if ((lostT += dt) > 0.4) plan = { power: d.power() };
       },
-      poll(dt) { if (d.charge >= 0 && plan && d.power() + dt / (2 * T.CHARGE) >= plan.power) { d.aimUp(); plan = null; } }, // let go (on the nearest frame)
+      poll(dt) {
+        if (d.charge >= 0 && plan && d.power() + dt / (2 * T.CHARGE) >= plan.power) { swung = plan.swing ? plan : null; d.aimUp(); plan = null; } // let go (on the nearest frame)
+        // out on a swing that clamps: clamp the line once it is as far out as planned (half a frame early: the nearest frame)
+        else if (swung && swung.clampAt && sp.state === 'air' && sp.line && !sp.line.taut && sp.lineLen() + 0.5 * len(sp.v) * dt >= swung.clampAt) d.glue();
+      },
     };
   };
   // prey worth going after: a fly sitting still (or stuck in silk), or one flying close by
@@ -7039,6 +7135,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     function think() {
       const s = B.senses = YS.SpiderSenses(match, d, { noise: lv.noise, rnd });
       A.x = A.y = 0; A.slow = A.sneak = false;
+      if (K.swinging) { B.mode = 'swinging'; return; }
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
       const prey = YS.ClimbPounce.prey(s);
@@ -7049,6 +7146,20 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (pal && t - hiT > 25) { hiT = t; d.ups.play(1); }
       if (prey) {
         memo = { at: prey.at, t };
+        // on a wall, a still fly below: get straight above it, crabbing across (and up, first, if near enough for it to
+        // feel the footsteps), then swing down onto it (the pounce's swing only comes back straight under). Where it is:
+        // the front eyes' readings averaged all along (fixate), a single one wobbles more than the swing has to spare
+        if (Math.abs(sp.up[1]) < 0.5 && !prey.moving && prey.at[1] < sp.p[1] - SWING_BELOW) {
+          const at = fixate(prey), r = sub(at, sp.p), n = K.fix.n;
+          const across = norm(cross([0, 1, 0], sp.up)), aside = dot(r, across), upWall = norm(flat([0, 1, 0], sp.up));
+          const h = d.aim.h, right = cross(h, sp.n), walk = w => { A.y = dot(w, h); A.x = dot(w, right); };
+          aimAt(at);
+          if (len(r) < 18) { B.mode = 'get above it'; walk(mul(upWall, 0.6)); return; } // (out of its feel first)
+          if (Math.abs(aside) > 0.4) { B.mode = 'get above it'; walk(mul(across, Math.sign(aside) * 0.6 * clamp(Math.abs(aside) / 3, 0.15, 1))); return; } // (slower as it lines up)
+          if (n < Math.min(12, Math.max(3, Math.round(len(r) / 3)))) { B.mode = 'fixate'; return; } // (a still look, longer the further)
+          if (K.start(prey)) { B.mode = 'swing'; return; }
+          B.mode = 'above it'; walk(mul(upWall, 0.25)); return; // no swing from here: a little further up, and look again
+        }
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
         if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }
@@ -7131,7 +7242,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
-  const T = YS.CLIMB, L = T.L;
+  const T = YS.CLIMB, L = T.L, { flat } = YS.climbMath;
   const E = YS.ENV = {
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half (hunter.js's BrainPilot has a copy)
@@ -7152,12 +7263,17 @@ gl_FragColor=vec4(col,uAlpha);}`;
       { name: 'flies', light: false },
       { name: 'flies and the lamp', light: true },
       { name: 'the whole kitchen', light: 'any', fan: 'any' },
+      // the spider starts high on a wall with flies sitting below it, which feel footsteps through the wall (any spider
+      // moving on it within `feel` cm, sneaking or not: out of a pounce's reach). From above, a swing on the safety line
+      // gets them (bots.js swingFor); eaten ones come back on that wall round about the spider, above it or below
+      { name: 'flies on the walls', flies: 3, wall: [15, 40], feel: 15, light: 'any' },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
     // 0-6, measured after the flies and the crab walk changed). Before, 3 at levels 2-3 and 1 from 4 up asked more
-    // than the robot it learns from can do
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35],
+    // than the robot it learns from can do. The whole kitchen's (0.6: the scripted robot 1.0) moves it on to the walls'
+    // (0.45: the scripted robot 0.78, swinging down onto them)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 0.45],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -7173,24 +7289,59 @@ gl_FragColor=vec4(col,uAlpha);}`;
         const s = M.sdf.onSurface(add(add(sp.p, mul(h, dist)), mul(sp.up, 2)));
         const at = add(s.p, mul(s.n, 0.12 * L));
         if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L || dot(s.n, sp.up) < 0.7 || Math.abs(dot(sub(at, sp.p), sp.up)) > 3) continue;
-        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false });
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: !!calm, wary: wary ?? 1, gold: false, feel: 0 });
         return true;
       }
       return false;
     }
     const park = fl => Object.assign(fl, { state: 'gone', timer: Infinity }); // a fly not in this level
+    // the walls' level: somewhere high on one of the kitchen's own walls, with clear wall under it (for flies to sit on)
+    function wallStart() {
+      const M = env.match, r = env.rnd, X = 209, Z = 154;
+      for (let i = 0; i < 80; i++) {
+        const k = Math.floor(r() * 4), u = r() * 2 - 1, y = 110 + r() * 90;
+        const q = k < 2 ? [k ? X : -X, y, u * 140] : [u * 195, y, k === 2 ? Z : -Z];
+        const s = M.sdf.onSurface(q);
+        if (Math.abs(s.n[1]) > 0.1 || !(Math.abs(s.p[0]) > 205 || Math.abs(s.p[2]) > 150)) continue;
+        const down = norm(flat([0, -1, 0], s.n)), flatWall = [15, 30, 45].every(dy => { const t = M.sdf.onSurface(add(s.p, mul(down, dy))); return dot(t.n, s.n) > 0.98 && Math.abs(dot(sub(t.p, s.p), s.n)) < 0.5; });
+        if (flatWall) return s.p;
+      }
+      return null;
+    }
+    // a fly sitting on the spider's wall: below it to start (lv.wall: [near, far] cm down), then anywhere round about it,
+    // above or below, out of its feel. Only the wall it is on, not too near the floor or the ceiling
+    function wallPerch(fl, start) {
+      const d = env.d, sp = d.sp, M = env.match, r = env.rnd, n = sp.up, [lo, hi] = lv.wall;
+      if (Math.abs(n[1]) > 0.3) return false; // (not on a wall just now: it comes back when the spider is)
+      const down = norm(flat([0, -1, 0], n)), side = cross(n, down);
+      for (let i = 0; i < 30; i++) {
+        const dy = start ? lo + r() * (hi - lo) : -30 + r() * 75, dx = (start ? 12 : 30) * (r() * 2 - 1);
+        const s = M.sdf.onSurface(add(add(add(sp.p, mul(down, dy)), mul(side, dx)), mul(n, 2)));
+        const at = add(s.p, mul(s.n, 0.12 * L));
+        if (dot(s.n, n) < 0.95 || Math.abs(dot(sub(s.p, sp.p), n)) > 2 || at[1] < 15 || at[1] > 225 || len(sub(at, sp.p)) < lv.feel + 3) continue;
+        if (Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L) continue;
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: false, wary: 1, gold: false, feel: lv.feel });
+        return true;
+      }
+      return false;
+    }
 
     env.reset = (seed = 0, level = opt.level || 0) => {
       env.seed = seed >>> 0; env.level = level = Math.max(0, Math.min(E.LEVELS.length - 1, level | 0)); lv = E.LEVELS[level];
       const rnd = env.rnd = YS.seeded(env.seed);
       const M = env.match = YS.ClimbMatch({ rnd, pace: lv.pace || 1 });
-      const sp = M.climber(M.startAt(0)); sp.web = null;
+      let sp = M.climber(M.startAt(0));
+      // the walls' level: on a wall (a spot that settles onto something else, a top by it, is tried again), facing down
+      // it, to its flies (its front eyes are on its body: it sees what that faces)
+      for (let i = 0; lv.wall && i < 8; i++) { const at = wallStart(); if (!at) break; const c = M.climber(at); if (Math.abs(c.up[1]) < 0.1) { sp = c; sp.f = norm(flat([0, -1, 0], sp.up)); break; } }
+      sp.web = null;
       const d = env.d = M.add(YS.ClimbDriver(sp, M, { rnd }));
-      d.look(rnd() * 2 * Math.PI, 0); // facing anywhere
+      if (lv.wall && Math.abs(sp.up[1]) < 0.1) { d.aim.up = sp.up.slice(); d.aim.h = sp.f.slice(); d.aim.pitch = 0; }
+      else d.look(rnd() * 2 * Math.PI, 0); // facing anywhere
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
-      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); });
+      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
       env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
@@ -7226,7 +7377,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (a) {
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
-        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
+        d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes }; cur.lk = a.look || cur.lk;
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames
@@ -7277,6 +7428,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       // practice levels: an eaten fly comes back as another sitting one, near the spider
       if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
+      if (lv.wall) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') wallPerch(fl, false) || park(fl);
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;
       return { obs: env.observe(), reward, done, info };
@@ -7696,7 +7848,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       t += dt;
       d.energy = Math.max(0, d.energy - E.DRAIN * dt);
       if ((d.caught || 0) > ate) { d.energy = Math.min(1, d.energy + ((d.caught || 0) - ate >= 3 ? E.GOLD_MEAL : E.MEAL)); ate = d.caught || 0; } // (a golden fly counts 3)
-      if (pouncing) { if (d.charge < 0) pouncing = false; else K.poll(dt); }
+      if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } // (a swing: till it lands)
       if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
       if (t < next) return;
       next = t + 1 / HZ;

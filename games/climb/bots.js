@@ -20,7 +20,8 @@
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
-  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8; // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
+  // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
   // instinct, not learned) a brain robot's too: its brain says when to leap, this aims and powers it (hunter.js, env.js).
@@ -30,25 +31,27 @@
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
-    let fix = null, plan = null, lostT = 0, tried = null; // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
+    let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
     // a flight as it will go: with the safety line it glues first (start), which catches it after a drop and swings it
-    const flight = (dir, power, secs) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true });
+    const flight = (dir, power, secs, clampAt) => sp.predict(sp.p, sp.leapV(dir, power), sp.p[1], 0, secs, { anchor: sp.line ? null : sp.contact(), swing: true, clampAt });
     // a leap that passes through `at` (world): pitch of the aim and power, checked against the real flight (sp.predict:
     // the arc a person sees while aiming). For each pitch, the launch direction u is known (leapV), and a flight
     // p(t) = s u t - g t²/2 ŷ meets the target where w u - z ŷ = r (w = s t, z = g t²/2): least squares in w, z
-    // gives the speed and time, and how near it passes. The quickest that hits is tried against the real flight
+    // gives the speed and time, and how near it passes. The quickest that hits is tried against the real flight.
+    // On a wall gravity pulls along the surface, so a leap to the side is aimed a little uphill of the fly too (tilt)
     function leapFor(at) {
       const target = add(at, mul(d.aim.up, 0.2)), r = sub(target, sp.p); // a landed fly sits lower than a spider rides
       const h = flat(r, d.aim.up); if (len(h) < 0.05) return null;
-      const hn = norm(h), best = [];
-      for (let pitch = -0.4; pitch <= 1.21; pitch += 0.05) {
-        const dir = add(mul(hn, Math.cos(pitch)), mul(d.aim.up, Math.sin(pitch))), u = norm(sp.leapV(dir, 0));
+      const hn = norm(h), best = [], uphill = flat(flat([0, 1, 0], d.aim.up), hn), heads = [[hn, 0]];
+      if (len(uphill) > 0.3) for (const a of [0.15, 0.3, 0.5, 0.75]) heads.push([norm(add(mul(hn, Math.cos(a)), mul(norm(uphill), Math.sin(a)))), a]);
+      for (const [head, tilt] of heads) for (let pitch = -0.4; pitch <= 1.21; pitch += 0.05) {
+        const dir = add(mul(head, Math.cos(pitch)), mul(d.aim.up, Math.sin(pitch))), u = norm(sp.leapV(dir, 0));
         const uy = u[1], det = 1 - uy * uy; if (det < 1e-4) continue;
         const ur = dot(u, r), yr = r[1], w = (ur - uy * yr) / det, z = (uy * ur - yr) / det; // [1 -uy; -uy 1][w z] = [u.r; -y.r]
         if (w <= 0 || z <= 0) continue;
         const tt = Math.sqrt(2 * z / T.GRAV), sp0 = w / tt, power = (sp0 - T.LEAP_MIN) / (T.LEAP_MAX - T.LEAP_MIN);
         const miss = len(sub(add(mul(u, w), [0, -z, 0]), r));
-        if (power >= 0 && power <= 1 && miss < 0.3 * F.CATCH) best.push({ pitch, power, when: tt, miss, dir });
+        if (power >= 0 && power <= 1 && miss < 0.3 * F.CATCH) best.push({ pitch, power, when: tt, miss, dir, tilt });
       }
       best.sort((a, b) => a.when - b.when);
       for (const c of best.slice(0, 5)) {
@@ -57,40 +60,47 @@
       }
       return null;
     }
-    // a swing: for a fly well below (on a wall under it, say), out on the line and back in, through the fly or onto the
-    // surface near it (within SWING_LAND: then an ordinary pounce or a sneak, from there; a swing through it needs more aim than a
-    // robot letting go on a frame has, and one to a fly off to the side, a sideways swing just so). The line
-    // catches after a drop of CLIMB.CATCH and swings it back to the wall about a line's length below the take-off, so what
-    // matters is how far out it is by then: for a few directions (toward the fly along the surface, or that mirrored to
-    // leap up and away) and pitches, the leap's power is searched for the flight that passes nearest the fly (each flown
-    // as it will go, line and all). Costly (some 90 flights), so not again until the spider or the fly has moved
+    // a swing: for a fly well below, or on a wall anywhere not above it (there a leap can't come back to the wall: it
+    // drifts off it as it falls, and only the line brings it back), out on the line and back in, through the fly or onto
+    // the surface near it (within SWING_LAND: then another go from there; through it needs more aim than a robot letting
+    // go on a frame has). The line catches after a drop of CLIMB.CATCH; on a wall it is clamped (glue, in the air) once
+    // the spider is as far from where it took off as the fly is (clampAt), so it swings round on a line that long, back to
+    // the wall at the fly. Searched over the leap's direction along the surface, its pitch and its power for the flight
+    // that passes nearest the fly, each flown as it will go, line and all. Costly (some 100 flights), so not again until
+    // the spider or the fly has moved
     function swingFor(at) {
-      const r = sub(at, sp.p), up = d.aim.up;
-      if (r[1] > -SWING_BELOW || len(r) > SWING_REACH) return null;
+      const r = sub(at, sp.p), up = d.aim.up, onWall = Math.abs(up[1]) < 0.5;
+      if (r[1] > (onWall ? 2 : -SWING_BELOW) || len(r) > SWING_REACH) return null;
+      const clampAt = onWall ? len(r) : 0;
+      if (onWall && Math.abs(dot(r, norm(cross([0, 1, 0], up)))) > SWING_ASIDE) return null; // not under it: no swing gets there
       if (tried && len(sub(tried.p, sp.p)) < 1.5 && len(sub(tried.at, at)) < 1.5) return null;
       tried = { p: sp.p, at };
-      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, g = flat([0, -1, 0], up);
-      const gn = len(g) > 0.2 ? norm(g) : null, away = gn ? norm(sub(hn, mul(gn, 2 * dot(hn, gn)))) : null; // (on a floor: no up and away)
+      const h = flat(r, up), hn = len(h) > 0.05 ? norm(h) : d.aim.h, side = cross(up, hn);
       // how near a flight gets: through it (m: nearest it passes) or, landing, beside it (score: through counts first)
       const near = (dir, power) => {
-        const fl = flight(dir, power, 1.6); let m = Infinity, k = -1;
+        const fl = flight(dir, power, 1.6, clampAt); let m = Infinity, k = -1;
         fl.pts.forEach((q, i) => { const e = len(sub(q, at)); if (e < m) { m = e; k = i; } });
         const beside = fl.kind === 'land' ? len(sub(fl.end, at)) : Infinity;
         return { m, k: m < 0.8 * F.CATCH ? k : fl.pts.length - 1, score: m < 0.8 * F.CATCH ? m - 100 : Math.min(m, beside), beside };
       };
+      // a leap: turned phi from straight at the fly (along the surface; pi: away), pitched off the surface
+      const dirOf = (phi, pitch) => { const head = add(mul(hn, Math.cos(phi)), mul(side, Math.sin(phi))); return add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch))); };
+      let b = { score: Infinity }, at3 = null;
+      const look = (phi, pitch, power) => { power = Math.max(0, Math.min(1, power)); const n = near(dirOf(phi, pitch), power); if (n.score < b.score) { b = n; at3 = [phi, pitch, power]; } return n.score; };
+      // a coarse look over directions (toward it, and up and away), pitches and powers (72 flights), then a closer one round the best (power by
+      // golden sections, then the turn and the pitch a little either way)
+      for (const phi of [-0.4, 0, 0.4, Math.PI - 0.4, Math.PI, Math.PI + 0.4]) for (const pitch of [0, 0.45, 0.9]) for (const pw of [0.2, 0.45, 0.7, 0.95]) look(phi, pitch, pw);
+      for (let round = 0; round < 2 && at3; round++) {
+        const [phi, pitch, pw] = at3; let lo = Math.max(0, pw - 0.2), hi = Math.min(1, pw + 0.2);
+        for (let i = 0; i < 5; i++) { const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo); if (look(phi, pitch, a1) < look(phi, pitch, a2)) hi = a2; else lo = a1; }
+        const [ph2, pi2, pw2] = at3, st = 0.2 / (round + 1);
+        for (const [dp, dq] of [[st, 0], [-st, 0], [0, st], [0, -st]]) look(ph2 + dp, Math.max(-0.2, Math.min(1.3, pi2 + dq)), pw2);
+      }
       let best = null;
-      for (const [head, back] of [[hn, false], ...(away ? [[away, true]] : [])]) for (const pitch of [0.3, 0.7, 1.0, 1.3]) {
-        const dir = add(mul(head, Math.cos(pitch)), mul(up, Math.sin(pitch)));
-        let lo = 0, hi = 1, bp = 0, b = { score: Infinity };
-        const look = pw => { const n = near(dir, pw); if (n.score < b.score) { b = n; bp = pw; } return n.score; };
-        for (let i = 0; i <= 6; i++) look(i / 6);
-        lo = Math.max(0, bp - 1 / 6); hi = Math.min(1, bp + 1 / 6);
-        for (let i = 0; i < 5; i++) { // golden-section on the power around the best of the coarse look
-          const a1 = hi - 0.618 * (hi - lo), a2 = lo + 0.618 * (hi - lo);
-          if (look(a1) < look(a2)) hi = a2; else lo = a1;
-        }
-        const ok = b.m < 0.8 * F.CATCH || b.beside < SWING_LAND;
-        if (ok && (!best || b.score < best.score - 1e-6 || Math.abs(b.score - best.score) < 1e-6 && b.k < best.k)) best = { pitch, power: bp, dir, back, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score };
+      // (on a wall, only through it: from the wall beside a fly there is no leap to it, a leap drifts off the wall)
+      if (at3 && (b.m < 0.8 * F.CATCH || !onWall && b.beside < SWING_LAND)) {
+        const [phi, pitch, power] = at3;
+        best = { pitch, power, dir: dirOf(phi, pitch), back: Math.abs(phi) > 0.05, k: b.k, when: b.k / 60, swing: true, through: b.m < 0.8 * F.CATCH, score: b.score, clampAt };
       }
       if (best) tried = null;
       return best;
@@ -113,20 +123,26 @@
     return {
       leapFor, swingFor, aimAt, pitchTo, fixate,
       get fix() { return fix; }, get plan() { return plan; }, set plan(v) { plan = v; },
+      // out on a swing it let go: leave the line alone (climbing it, or walking) until it lands
+      get swinging() { if (sp.state !== 'air') swung = null; return !!swung; },
       start(prey) {
         const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at) || !prey.moving && swingFor(at);
         if (!c) return false;
-        if (c.back) { aimAlong(c.dir); } else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
+        if (c.back || c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
         if (!sp.line) d.glue(); // a safety line first, as real ones do
         d.aimDown();
         return true;
       },
       steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
         if (plan && plan.swing) return; // (a swing was worked out once, for a still fly: it holds)
-        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
+        if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { if (c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
         else if ((lostT += dt) > 0.4) plan = { power: d.power() };
       },
-      poll(dt) { if (d.charge >= 0 && plan && d.power() + dt / (2 * T.CHARGE) >= plan.power) { d.aimUp(); plan = null; } }, // let go (on the nearest frame)
+      poll(dt) {
+        if (d.charge >= 0 && plan && d.power() + dt / (2 * T.CHARGE) >= plan.power) { swung = plan.swing ? plan : null; d.aimUp(); plan = null; } // let go (on the nearest frame)
+        // out on a swing that clamps: clamp the line once it is as far out as planned (half a frame early: the nearest frame)
+        else if (swung && swung.clampAt && sp.state === 'air' && sp.line && !sp.line.taut && sp.lineLen() + 0.5 * len(sp.v) * dt >= swung.clampAt) d.glue();
+      },
     };
   };
   // prey worth going after: a fly sitting still (or stuck in silk), or one flying close by
@@ -150,6 +166,7 @@
     function think() {
       const s = B.senses = YS.SpiderSenses(match, d, { noise: lv.noise, rnd });
       A.x = A.y = 0; A.slow = A.sneak = false;
+      if (K.swinging) { B.mode = 'swinging'; return; }
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
       const prey = YS.ClimbPounce.prey(s);
@@ -160,6 +177,20 @@
       if (pal && t - hiT > 25) { hiT = t; d.ups.play(1); }
       if (prey) {
         memo = { at: prey.at, t };
+        // on a wall, a still fly below: get straight above it, crabbing across (and up, first, if near enough for it to
+        // feel the footsteps), then swing down onto it (the pounce's swing only comes back straight under). Where it is:
+        // the front eyes' readings averaged all along (fixate), a single one wobbles more than the swing has to spare
+        if (Math.abs(sp.up[1]) < 0.5 && !prey.moving && prey.at[1] < sp.p[1] - SWING_BELOW) {
+          const at = fixate(prey), r = sub(at, sp.p), n = K.fix.n;
+          const across = norm(cross([0, 1, 0], sp.up)), aside = dot(r, across), upWall = norm(flat([0, 1, 0], sp.up));
+          const h = d.aim.h, right = cross(h, sp.n), walk = w => { A.y = dot(w, h); A.x = dot(w, right); };
+          aimAt(at);
+          if (len(r) < 18) { B.mode = 'get above it'; walk(mul(upWall, 0.6)); return; } // (out of its feel first)
+          if (Math.abs(aside) > 0.4) { B.mode = 'get above it'; walk(mul(across, Math.sign(aside) * 0.6 * clamp(Math.abs(aside) / 3, 0.15, 1))); return; } // (slower as it lines up)
+          if (n < Math.min(12, Math.max(3, Math.round(len(r) / 3)))) { B.mode = 'fixate'; return; } // (a still look, longer the further)
+          if (K.start(prey)) { B.mode = 'swing'; return; }
+          B.mode = 'above it'; walk(mul(upWall, 0.25)); return; // no swing from here: a little further up, and look again
+        }
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
         if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }
