@@ -24,6 +24,9 @@
   const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2, LINE_FOR = 8;
   // the hop: a leap, with the safety line, to a spot across a gap, HOP_MIN to HOP_MAX cm off (a full leap goes some
   // 27 cm on the level); a gap: somewhere along the way it is GAP cm or more from anything (not a hop along a surface)
+  // the turn-to-look reflex (k.orient): s it lasts, s before another, how far (radians) a blip may go in a decision
+  // and be the same one, and facing within ORIENT_FACING is facing it
+  const ORIENT = 1, ORIENT_AGAIN = 0.5, ORIENT_MATCH = 25 * DEG, ORIENT_FACING = 8 * DEG;
   const HOP_MIN = 6, HOP_MAX = 30, GAP = 3; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
   // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
@@ -38,6 +41,7 @@
   //                  with the line out, it fixes the line as a strand, a bridge back
   //   k.leap(prey): a brain's press no other instinct took, on a safety line; k.landed(): each own decision, a leap's
   //                  line once landed: the bridge, else snipped
+  //   k.orient(senses, dt): each of a brain's own decisions, the turn-to-look reflex: null, or {turn, step, look} (see there)
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
     let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
@@ -151,7 +155,7 @@
       if (k.start(prey)) return { mode: 'swing', x: 0, y: 0 };
       return walk('above it', mul(upWall, 0.25)); // no swing from here: a little further up, and look again
     }
-    let lining = null; // a brain's press it is lining up for: { t } (secs at it)
+    let lining = null, seenBlips = [], target = null, targetT = -99, now = 0; // a brain's press it is lining up for: { t } (secs at it)
     // the safety line before every leap, as real jumping spiders always glue one: `mine` is the one an instinct glued,
     // for landed() to tidy away (a line the brain glued itself is its own business)
     let mine = null;
@@ -195,6 +199,29 @@
       // caught and leaves it hanging (another press lets go: no fall) rather than a fall. Before this a brain on the
       // ceiling never pressed leap (a fall), and walked round up there till a wall took it down
       leap(prey) { if (!YS.ClimbPounce.wild(d, prey)) return false; safety(); d.aimDown(); return true; },
+      // the turn-to-look reflex (a brain's, not learned): something moving in a side eye that stops there or goes out of
+      // sight (most often a fly landing: still, only the front eyes see it) and the spider whips round to face where
+      // it last moved and tips its eyes to it, as real ones do, so the front eyes get a look. Before this, of the still
+      // flies a brain could have seen, half were off to its side, out of the front eyes' cone, and it never turned to
+      // them (2026-12-11, docs/ai-player-plan.md). Each own decision: null (nothing to do), or { turn: radians to turn
+      // the aim by now (the scripted robot's snap, in one go), step: a tiny step forward so the body follows the aim,
+      // look: where its eyes should look up or down (driver.js lookAt) }. It turns till it faces the place, then holds
+      // its eyes there for the rest of ORIENT s; the brain keeps its legs, and can walk off
+      orient(s, dt) {
+        now += dt;
+        const F = s.frame, toW = b => norm(add(add(mul(F.z, Math.cos(b.pitch) * Math.cos(b.yaw)), mul(F.x, -Math.cos(b.pitch) * Math.sin(b.yaw))), mul(F.y, Math.sin(b.pitch))));
+        const blips = s.blips.map(b => ({ w: toW(b), far: b.far, speed: b.speed }));
+        const was = seenBlips; seenBlips = blips;
+        if (sp.state !== 'stick' || d.charge >= 0 || sp.hanging() || s.front.some(f => PREY.includes(f.kind))) { target = null; return null; }
+        // gone: a blip within senses.js MID (40 cm: in a hunt's reach) with no blip now within MATCH of it (a fly goes some
+        // 4 cm in a decision: 20 degrees, 10 cm off). Further off, it whipped round at every fly leaving its sight
+        const gone = was.filter(o => o.far < 1 && !blips.some(b => dot(b.w, o.w) > Math.cos(ORIENT_MATCH))).sort((a, b) => a.far - b.far || a.speed - b.speed)[0];
+        if (gone && now - targetT > ORIENT_AGAIN) { target = gone.w; targetT = now; }
+        if (!target || now - targetT > ORIENT) { target = null; return null; }
+        const x = dot(target, F.x), y = dot(target, F.y), z = dot(target, F.z), yaw = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z));
+        const { SIT, LEAN } = YS.ClimbDriver.TILT, look = clamp(pitch > 0 ? pitch / SIT : pitch / LEAN, -1, 1);
+        return Math.abs(yaw) > ORIENT_FACING ? { turn: yaw - s.body.aimYaw, step: 0.12, look } : { turn: 0, step: 0, look };
+      },
       // each of a brain's own decisions: landed (stuck to a surface away from where it glued) with an instinct's line
       // out: a bridge back, if it crossed a gap, else snipped, as the scripted robot does (a slack line left out holds
       // it back once it walks a line's length away)

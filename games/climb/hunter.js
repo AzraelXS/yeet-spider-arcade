@@ -179,6 +179,10 @@
       if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look; d.lookAt(-a.look[1] / LOOK); // (where its eyes look: driver.js lookAt)
+      // the turn-to-look reflex (bots.js k.orient): a movement in a side eye that stopped (a fly landing), and it faces
+      // it and tips its eyes to it, so the front eyes get a look (as env.js)
+      const o = K.orient(s, 1 / HZ);
+      if (o) { if (o.turn) { d.look(o.turn, 0); look = [0, 0]; A.x = 0; A.y = o.step; A.sneak = false; } d.lookAt(o.look); }
       K.landed(); // landed with a leap's line out: a bridge back across a gap, else snipped (an instinct)
       if (a.glue) d.glue();
       if (a.snip) d.cutLine(true); // its own line, never a strand (robots snipped the webs they came across)

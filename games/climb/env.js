@@ -178,7 +178,8 @@
       spy('input', a => { if (a) { did.x += a.x; did.y += a.y; did.n++; if (a.sneak) did.sneak = true; } });
     }
 
-    env.observe = () => YS.SpiderSenses(env.match, env.d, { noise: opt.noise || 0, rnd: env.rnd }).vec;
+    // (kept as env.seen: what the spider sensed as the decision starts, for its reflexes too)
+    env.observe = () => (env.seen = YS.SpiderSenses(env.match, env.d, { noise: opt.noise || 0, rnd: env.rnd })).vec;
 
     // a: the action; null: the driver's own pilot plays (the scripted robot: YS.ClimbEnv.scripted)
     env.step = (a = {}) => { env.act(a); for (let i = 0; i < E.REPEAT; i++) env.frame(); return env.settle(); };
@@ -205,6 +206,9 @@
         const own = !pouncing && !lined;
         if (own) K.landed(); // landed with a leap's line out: the bridge back across a gap, else snipped (an instinct, as hunter.js)
         if (own) d.lookAt(-Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[1] || 0)) / E.LOOK); // where its eyes look, up or down (driver.js lookAt)
+        // the turn-to-look reflex (bots.js k.orient, as hunter.js): a movement that stopped, and it faces it and looks
+        const o = env.seen && K.orient(env.seen, E.DT * E.REPEAT);
+        if (own && o) { if (o.turn) { d.look(o.turn, 0); cur.lk = [0, 0]; axes.x = 0; axes.y = o.step; axes.sneak = false; } d.lookAt(o.look); }
         if (own && a.glue) d.glue();
         if (own && a.snip) d.cutLine(true); // (its own line only, never a strand: as hunter.js)
         if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }

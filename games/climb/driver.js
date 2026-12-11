@@ -20,7 +20,8 @@
   // a quick tap does a random gesture ----
   // the aim's pitch at rest (a little down, along the surface), and how far the front eyes tilt from it: sitting back
   // to look up, leaning forward to look down (radians)
-  const REST = -0.3, SIT = 0.7, LEAN = 0.5;
+  // (SIT was 0.7: a fly landed on the wall or a shelf above, 40-90 degrees up, was out of the front eyes' reach, 2026-12-11)
+  const REST = -0.3, SIT = 1.1, LEAN = 0.5;
   const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
   const GESTURES = [ // u = seconds in; returns [left, right] lift
     { name: 'Uppies!', dur: 1.5, f: u => { const a = 0.2 + 0.8 * smooth01(u / 0.5); return [a, a]; } },
