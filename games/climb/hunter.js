@@ -179,7 +179,7 @@
       if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look; d.lookAt(-a.look[1] / LOOK); // (where its eyes look: driver.js lookAt)
-      K.bridge(); // landed across a gap with the line out: it leaves it as a bridge back (an instinct)
+      K.landed(); // landed with a leap's line out: a bridge back across a gap, else snipped (an instinct)
       if (a.glue) d.glue();
       if (a.snip) d.cutLine(true); // its own line, never a strand (robots snipped the webs they came across)
       // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
@@ -191,7 +191,7 @@
         if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; A.x = A.y = 0; look = [0, 0]; }
         else if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; }
         else if (K.hop(s, prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } // a hop across a gap: at the fly, or where it looks
-        else if (YS.ClimbPounce.wild(d, prey)) d.aimDown();
+        else K.leap(prey); // (on a safety line: bots.js)
       } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)

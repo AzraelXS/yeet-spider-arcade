@@ -201,7 +201,7 @@
         // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
         // has the spider (as hunter.js): it has the silk too (a glue mid-swing clamps the line early, and the swing misses)
         const own = !pouncing && !lined;
-        if (own) K.bridge(); // landed across a gap with the line out: the bridge back (an instinct, as hunter.js)
+        if (own) K.landed(); // landed with a leap's line out: the bridge back across a gap, else snipped (an instinct, as hunter.js)
         if (own) d.lookAt(-Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[1] || 0)) / E.LOOK); // where its eyes look, up or down (driver.js lookAt)
         if (own && a.glue) d.glue();
         if (own && a.snip) d.cutLine(true); // (its own line only, never a strand: as hunter.js)
@@ -212,7 +212,7 @@
           if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
           else if (K.hop(s, prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
-          else if (YS.ClimbPounce.wild(d, prey)) d.aimDown();
+          else K.leap(prey); // (on a safety line: bots.js)
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;

@@ -36,6 +36,8 @@
   //   k.wallWay(prey), k.lineUp(prey), k.line(prey, dt), k.lining: getting above a still fly on a wall, for a swing
   //   k.hopTo(at), k.hop(senses): a leap across a gap to a spot on a surface (the hop); k.bridge(): landed across one
   //                  with the line out, it fixes the line as a strand, a bridge back
+  //   k.leap(prey): a brain's press no other instinct took, on a safety line; k.landed(): each own decision, a leap's
+  //                  line once landed: the bridge, else snipped
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
     let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
@@ -150,6 +152,10 @@
       return walk('above it', mul(upWall, 0.25)); // no swing from here: a little further up, and look again
     }
     let lining = null; // a brain's press it is lining up for: { t } (secs at it)
+    // the safety line before every leap, as real jumping spiders always glue one: `mine` is the one an instinct glued,
+    // for landed() to tidy away (a line the brain glued itself is its own business)
+    let mine = null;
+    const safety = () => { if (!sp.line) { d.glue(); mine = sp.line; } };
     // the hop: leap across a gap to `at` (a spot on a surface), landing there; true if it found a leap that does
     function hopTo(at) {
       if (!at) return false;
@@ -158,7 +164,7 @@
       const c = leapFor(target); if (!c) return false;
       if (c.back || c.tilt) aimAlong(c.dir); else aimAt(target); pitchTo(c.pitch);
       plan = { ...c, hop: true }; lostT = 0;
-      if (!sp.line) d.glue(); // the safety line: it becomes the bridge back, landed (bridge)
+      safety(); // the safety line: it becomes the bridge back, landed (bridge)
       d.aimDown();
       return true;
     }
@@ -183,6 +189,20 @@
         if (sp.state === 'air' || !sp.line || sp.line.taut || sp.hanging()) return false;
         const pts = sp.line.pts; if (!across(pts[pts.length - 1], sp.contact())) return false;
         return d.glue() === 'strand';
+      },
+      // a brain's leap press that no pounce, lining up or hop took: a leap as it aims (YS.ClimbPounce.wild says if it's
+      // worth one), on a safety line, so a leap off the ceiling or a wall, or one that drops further than it meant, is
+      // caught and leaves it hanging (another press lets go: no fall) rather than a fall. Before this a brain on the
+      // ceiling never pressed leap (a fall), and walked round up there till a wall took it down
+      leap(prey) { if (!YS.ClimbPounce.wild(d, prey)) return false; safety(); d.aimDown(); return true; },
+      // each of a brain's own decisions: landed (stuck to a surface away from where it glued) with an instinct's line
+      // out: a bridge back, if it crossed a gap, else snipped, as the scripted robot does (a slack line left out holds
+      // it back once it walks a line's length away)
+      landed() {
+        if (k.bridge()) { mine = null; return; }
+        const li = sp.line; if (!li || li !== mine) { mine = null; return; }
+        if (sp.state !== 'stick' || li.taut || d.charge >= 0 || len(sub(sp.contact(), li.pts[li.pts.length - 1])) < 3) return;
+        d.cutLine(true); mine = null;
       },
       // the lining-up instinct (hunter.js, env.js): a brain pressing leap at a still fly below on its wall, in a swing's
       // reach, that no swing gets to from where it is, hands its legs and aim to this until it swings (then the pounce
@@ -210,7 +230,7 @@
         const at = prey.moving ? prey.at : fixate(prey), c = prey.dist < POUNCE && leapFor(at) || !prey.moving && swingFor(at);
         if (!c) return false;
         if (c.back || c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0;
-        if (!sp.line) d.glue(); // a safety line first, as real ones do
+        safety(); // a safety line first, as real ones do
         d.aimDown();
         return true;
       },
