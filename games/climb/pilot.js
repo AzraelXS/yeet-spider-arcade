@@ -1,12 +1,13 @@
-// climb · pilot: a person playing. Keys, mouse (click to capture), touch (left thumb stick, right thumb looks), the
+// climb · pilot: a person playing. Keys, mouse (click to capture), touch (two thumb sticks: walk and look), the
 // on-screen buttons and a game controller, all turned into the driver's verbs (driver.js), the same ones a robot uses.
 //   const pilot = YS.HumanPilot(driver, { canvas, reset, toggleSound, robot, wheel, treat, zoomRange, zoom(f) })   driver.pilot = pilot
 //   pilot.drive(otherDriver)   the same hands on another spider's controls (taking the wheel of a robot), and back
-// Holding a leap, looking up and down (mouse, right stick, right thumb, or sliding the thumb on the Leap button itself)
-// sets how far it goes, with the arc to show it.
+// Holding a leap, looking up and down (mouse, right stick) sets how far it goes, with the arc to show it.
 // What the player last used (P.mode: 'keys', 'pad' or 'touch', also on <body data-input>) picks the hint and the
 // little labels on the buttons: keyboard keys, or the controller's own buttons (Xbox letters in their colours).
-// On a touch screen the left thumb's walk stick shows where it is (a ring and a knob), resting faint at the corner.
+// Touch: two sticks that sit where a thumb comes down (a ring and a knob, resting faint where they'd be): the left
+// half walks, the right half looks (pushed further, it turns faster). Leap is a stick too: hold it and push sideways to
+// turn the aim, up for a far leap, down for a short one (once pushed, it stops building by itself); let go to leap.
 // The game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
 // X or RB glues a web, B or LB snips, LT shows the spider's eyes (Eyes), Y uppies, View resets, Menu mutes. Xbox pads report the 'standard'
 // layout in Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5) is handled too.
@@ -23,7 +24,7 @@
     const HINT = {
       keys: $('hint').textContent,
       pad: 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave.',
-      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim, and slide your thumb up or down on it to leap further or shorter. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
+      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
     };
     for (const k of document.querySelectorAll('button kbd')) k.dataset.key = k.textContent;
     P.mode = null;
@@ -61,30 +62,52 @@
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     document.addEventListener('mousemove', e => { if (d.ups.held) d.ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) look(e.movementX * 0.0026, e.movementY * 0.0026); });
     document.addEventListener('pointerlockchange', () => { if (!locked()) d.cancel(); });
-    let stickId = null;
-    const STICK = 55, stick = document.createElement('div'); // the walk stick drawn: it sits where the thumb came down
-    stick.id = 'stick'; stick.setAttribute('aria-hidden', 'true'); stick.innerHTML = '<i></i>'; if (coarse) document.body.append(stick);
-    const knob = stick.firstChild, showStick = (p, x, y) => {
-      stick.classList.toggle('on', !!p);
-      stick.style.transform = p ? `translate(${p.x0}px, ${p.y0}px)` : '';
-      knob.style.transform = `translate(${x * STICK}px, ${y * STICK}px)`;
+    // ---- the touch sticks: drawn where the thumb came down; push() gives where it's pushed, -1..1 (y down) ----
+    const STICK = 55;
+    const Stick = cls => {
+      const el = document.createElement('div'); el.className = 'stick ' + cls; el.setAttribute('aria-hidden', 'true'); el.innerHTML = '<i></i>';
+      if (coarse) document.body.append(el);
+      const S = { id: null, v: [0, 0], at: null };
+      S.start = (id, x, y) => { S.id = id; S.at = [x, y]; S.v = [0, 0]; el.classList.add('on'); el.style.transform = `translate(${x}px, ${y}px)`; S.draw(); };
+      S.push = (x, y) => { const a = (x - S.at[0]) / STICK, b = (y - S.at[1]) / STICK, l = Math.max(1, Math.hypot(a, b)); S.v = [a / l, b / l]; S.draw(); };
+      S.end = () => { S.id = null; S.v = [0, 0]; el.classList.remove('on'); el.style.transform = ''; S.draw(); };
+      S.draw = () => { el.firstChild.style.transform = `translate(${S.v[0] * STICK}px, ${S.v[1] * STICK}px)`; };
+      return S;
     };
+    const walkS = Stick('walk'), lookS = Stick('look'), leapS = Stick('leap');
+    let leapSet = false; // a held Leap pushed up or down: the power is the player's from then on
+    // each frame: the look stick turns (and sets a held leap's power); the Leap stick turns the aim and says how far
+    function touchSticks(dt) {
+      const dz = (v, z = 0.12) => { const l = Math.hypot(v[0], v[1]); if (l < z) return [0, 0, 0]; const k = (l - z) / (1 - z); return [v[0] / l * k, v[1] / l * k, k]; };
+      const L = dz(lookS.v); if (L[2] && !d.ups.held) look(L[0] * L[2] * 3.2 * dt, L[1] * L[2] * 2.4 * dt);
+      if (leapS.id !== null && d.charge >= 0) {
+        const A = dz(leapS.v); if (A[0]) d.look(A[0] * A[2] * 3.2 * dt, 0);
+        if (Math.abs(leapS.v[1]) > 0.25) leapSet = true;
+        if (leapSet) d.pushPower(clamp(0.5 - leapS.v[1] * 0.5, 0.08, 1) - d.power());
+      }
+    }
     YS.Pointers(canvas, {
-      down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; showStick(p, 0, 0); return true; },
-      drag(p, dx, dy) {
-        if (p.id === stickId) { const x = (p.x - p.x0) / STICK, y = (p.y - p.y0) / STICK, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; showStick(p, x / l, y / l); } else if (!locked() && !d.ups.held) look(dx * 0.006, dy * 0.006);
+      down(p) {
+        if (!coarse) return false;
+        const left = p.x < canvas.clientWidth * 0.45, S = left ? walkS : lookS;
+        if (S.id !== null) return false; S.start(p.id, p.x, p.y); return true;
       },
-      up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; showStick(null, 0, 0); } },
+      drag(p, dx, dy) {
+        if (p.id === walkS.id) { walkS.push(p.x, p.y); stickV = [walkS.v[0], -walkS.v[1]]; }
+        else if (p.id === lookS.id) lookS.push(p.x, p.y);
+        else if (!coarse && !locked() && !d.ups.held) look(dx * 0.006, dy * 0.006);
+      },
+      up(p) { if (p.id === walkS.id) { walkS.end(); stickV = [0, 0]; } else if (p.id === lookS.id) lookS.end(); },
       zoomRange: o.zoomRange, zoom: o.zoom,
       tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
     });
     const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => d.cancel()); } };
-    { // the Leap button: hold to aim; sliding the thumb on it turns the aim (sideways) and sets how far (up: further)
-      const b = $('leap'); let last = null;
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; d.aimDown(); });
-      b.addEventListener('pointermove', e => { if (!last) return; look((e.clientX - last[0]) * 0.006, (e.clientY - last[1]) * 0.008); last = [e.clientX, e.clientY]; });
-      b.addEventListener('pointerup', () => { if (last) d.aimUp(); last = null; });
-      b.addEventListener('pointercancel', () => { if (last) d.cancel(); last = null; });
+    { // the Leap button: hold to aim, and it's a stick while held (sideways turns the aim, up: further, down: shorter)
+      const b = $('leap'), mine = e => leapS.id === e.pointerId;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); leapSet = false; leapS.start(e.pointerId, e.clientX, e.clientY); d.aimDown(); });
+      b.addEventListener('pointermove', e => { if (mine(e)) leapS.push(e.clientX, e.clientY); });
+      b.addEventListener('pointerup', e => { if (!mine(e)) return; leapS.end(); d.aimUp(); });
+      b.addEventListener('pointercancel', e => { if (!mine(e)) return; leapS.end(); d.cancel(); });
     }
     { // the Uppies button: tap for a gesture, hold and drag to move the legs yourself
       const b = $('uppies'); let last = null;
@@ -141,7 +164,7 @@
     }
 
     const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
-    P.poll = pollPad;
+    P.poll = dt => { if (coarse) touchSticks(dt); pollPad(dt); };
     P.axes = () => {
       const sneakKey = keys.has('ShiftLeft') || keys.has('ShiftRight'), stickL = Math.hypot(stickV[0], stickV[1]);
       return {

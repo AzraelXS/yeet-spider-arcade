@@ -36,7 +36,8 @@
   };
   // the touch zoom slider: a vertical +/- track on the left edge, out of sight until a tap by that edge (or a pinch)
   // calls it up, and fading away again after a few idle seconds. Top is near, bottom is far, on a log scale.
-  // Pages can place it with the CSS variables --zoom-top (its centre) and --zoom-h on the root.
+  // Pages can place it with the CSS variables --zoom-top (its centre) and --zoom-h on the root, or lay it on its side
+  // (flex-direction: row-reverse on .zoomer, the thumb placed by --t as left: near on the right, + on the right).
   YS.ZoomSlider = function (h) {
     const [lo, hi] = h.zoomRange, span = Math.log(hi / lo), IDLE = 2600;
     const box = document.createElement('div'); box.className = 'zoomer';
@@ -49,9 +50,14 @@
     const goTo = d => { if (cur === null) return; const v = h.zoom(d / cur); cur = typeof v === 'number' ? v : d; draw(); };
     const wake = () => { clearTimeout(hideT); if (held === null) hideT = setTimeout(() => box.classList.remove('on'), IDLE); };
     const show = () => { read(); draw(); box.classList.add('on'); wake(); };
-    const fromY = y => { const r = track.getBoundingClientRect(), t = Math.min(1, Math.max(0, (y - r.top - 14) / Math.max(1, r.height - 28))); goTo(lo * Math.exp(t * span)); };
-    track.addEventListener('pointerdown', e => { e.preventDefault(); track.setPointerCapture(e.pointerId); held = e.pointerId; read(); fromY(e.clientY); clearTimeout(hideT); });
-    track.addEventListener('pointermove', e => { if (held === e.pointerId) fromY(e.clientY); });
+    requestAnimationFrame(() => { read(); draw(); }); // (where it starts, for a page that always shows it)
+    const side = () => getComputedStyle(box).flexDirection.startsWith('row');
+    const from = e => {
+      const r = track.getBoundingClientRect(), f = side() ? 1 - (e.clientX - r.left - 14) / Math.max(1, r.width - 28) : (e.clientY - r.top - 14) / Math.max(1, r.height - 28);
+      goTo(lo * Math.exp(Math.min(1, Math.max(0, f)) * span));
+    };
+    track.addEventListener('pointerdown', e => { e.preventDefault(); track.setPointerCapture(e.pointerId); held = e.pointerId; read(); from(e); clearTimeout(hideT); });
+    track.addEventListener('pointermove', e => { if (held === e.pointerId) from(e); });
     const let_go = e => { if (held === e.pointerId) { held = null; wake(); } };
     track.addEventListener('pointerup', let_go); track.addEventListener('pointercancel', let_go);
     const step = k => e => { e.preventDefault(); read(); if (cur !== null) goTo(cur * k); wake(); };
