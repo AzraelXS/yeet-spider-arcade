@@ -48,6 +48,7 @@
     const frame = () => { const z = norm(flat(C.f, C.up)), y = C.up; return { o: C.p, x: cross(y, z), y, z }; };
     const toWorld = (F, l) => add(F.o, add(add(mul(F.x, l[0]), mul(F.y, l[1])), mul(F.z, l[2])));
     C.frame = frame;
+    C.sdf = sdf; // (the kitchen it climbs on: an instinct's checks, bots.js)
     C.contact = () => add(sdf.onSurface(C.p).p, mul(C.n, 0.05 * SIZE));
 
     // put the body at riding height above the (rounded) surface

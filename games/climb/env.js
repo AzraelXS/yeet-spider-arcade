@@ -161,7 +161,7 @@
         const mv = a.move || [0, 0];
         const axes = { x: Math.max(-1, Math.min(1, +mv[0] || 0)), y: Math.max(-1, Math.min(1, +mv[1] || 0)), slow: false, sneak: !!a.sneak, crab: YS.ClimbDriver.ROBOT_CRAB };
         d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes, get lining() { return K.lining; } }; cur.lk = a.look || cur.lk;
-        const seen = () => YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }));
+        const sense = () => YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }), seen = () => YS.ClimbPounce.prey(sense());
         // lining up under a wall fly (the instinct, as in the live game): it has the legs and the aim till it swings
         const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = false; cur.lk = [0, 0]; };
         let lined = false;
@@ -171,16 +171,17 @@
         // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
         // has the spider (as hunter.js): it has the silk too (a glue mid-swing clamps the line early, and the swing misses)
         const own = !pouncing && !lined;
+        if (own) K.bridge(); // landed across a gap with the line out: the bridge back (an instinct, as hunter.js)
         if (own) d.lookAt(-Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[1] || 0)) / E.LOOK); // where its eyes look, up or down (driver.js lookAt)
         if (own && a.glue) d.glue();
-        if (own && a.snip) d.cutLine();
+        if (own && a.snip) d.cutLine(true); // (its own line only, never a strand: as hunter.js)
         if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
         if (pouncing || lined) { /* the instinct's */ }
         else if (a.leap && d.charge < 0) { // (as hunter.js)
-          const prey = seen(), g = prey && !K.start(prey) && K.lineUp(prey);
+          const s = sense(), prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey);
           if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
-          else if (YS.ClimbPounce.wild(d, prey)) d.aimDown();
+          else if (YS.ClimbPounce.wild(d, prey)) { if (K.hop(s)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } else d.aimDown(); }
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;

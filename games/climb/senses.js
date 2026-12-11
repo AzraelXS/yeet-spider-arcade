@@ -127,6 +127,8 @@
       v[o + 5] = f.yaw / S.FRONT_CONE; v[o + 6] = f.pitch / S.FRONT_CONE; v[o + 7] = Math.min(f.dist, S.FRONT_RANGE) / 100; v[o + 8] = f.moving ? 1 : 0; v[o + 9] = f.stuck ? 1 : 0;
     });
     S.DEPTH.forEach(([y, p], i) => { const r = march(eye, add(eye, mul(dir(y * DEG, p * DEG), S.DEPTH_RANGE))) / S.DEPTH_RANGE; out.depth.push(r); v[at.depth + i] = r; });
+    // where the middle depth ray meets a surface (null: nothing within its range): what the eyes look at (bots.js hop)
+    out.spot = out.depth[0] < 1 ? add(eye, mul(dir(0, 0), out.depth[0] * S.DEPTH_RANGE)) : null;
 
     // ---- the motion eyes: each keeps its most striking moving things (fast and near) ----
     const per = S.EYES.map(() => []);

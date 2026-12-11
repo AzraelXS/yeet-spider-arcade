@@ -20,7 +20,10 @@
     normal: { hz: 10, noise: 1 * DEG, still: 0.8 },
   };
   const PREY = ['fly', 'gold'], POUNCE = 12; // cm: creep this near before leaping, as real ones do (a short leap lands true)
-  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2, LINE_FOR = 8; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
+  const SWING_BELOW = 6, SWING_REACH = 45, SWING_LAND = 8, SWING_ASIDE = 1.2, LINE_FOR = 8;
+  // the hop: a leap, with the safety line, to a spot across a gap, HOP_MIN to HOP_MAX cm off (a full leap goes some
+  // 27 cm on the level); a gap: somewhere along the way it is GAP cm or more from anything (not a hop along a surface)
+  const HOP_MIN = 6, HOP_MAX = 30, GAP = 3; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
   // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
   // ---- the pounce: a leap at a fly the front eyes can see, aimed to land on it. The scripted robot's, and (an
@@ -30,6 +33,8 @@
   //                    line and starts powering up       k.steer(prey or null, secs since last)  each decision while it powers up
   //   k.poll(dt)     every frame: let go when the power is right        YS.ClimbPounce.prey(senses): prey worth a pounce
   //   k.wallWay(prey), k.lineUp(prey), k.line(prey, dt), k.lining: getting above a still fly on a wall, for a swing
+  //   k.hopTo(at), k.hop(senses): a leap across a gap to a spot on a surface (the hop); k.bridge(): landed across one
+  //                  with the line out, it fixes the line as a strand, a bridge back
   YS.ClimbPounce = function (d) {
     const sp = d.sp;
     let fix = null, plan = null, lostT = 0, tried = null, swung = null; // swung: the swing it let go on (it has the spider till it lands) // fix: the front eyes' readings of a still fly, averaged ({sum, n, at})
@@ -106,6 +111,11 @@
       if (best) tried = null;
       return best;
     }
+    // a straight way from a to b through open air: far enough, and somewhere along it clear of everything by GAP
+    const across = (a, b) => {
+      const r = sub(b, a), l = len(r); if (l < HOP_MIN) return false;
+      return [0.35, 0.5, 0.65].some(f => sp.sdf.solid(add(a, mul(r, f))).d >= GAP);
+    };
     const pitchTo = p => d.setPitch(p); // (the leap's: the eyes stay where they look)
     // turn the aim to point (along the surface) straight at a place the front eyes have put a fly
     const aimAt = at => {
@@ -139,8 +149,29 @@
       return walk('above it', mul(upWall, 0.25)); // no swing from here: a little further up, and look again
     }
     let lining = null; // a brain's press it is lining up for: { t } (secs at it)
+    // the hop: leap across a gap to `at` (a spot on a surface), landing there; true if it found a leap that does
+    function hopTo(at) {
+      if (!at) return false;
+      const n = sp.sdf.solid(at).n, target = add(at, mul(n, T.RIDE)), r = len(sub(target, sp.p));
+      if (r > HOP_MAX || !across(sp.p, target)) return false;
+      const c = leapFor(target); if (!c) return false;
+      if (c.back || c.tilt) aimAlong(c.dir); else aimAt(target); pitchTo(c.pitch);
+      plan = { ...c, hop: true }; lostT = 0;
+      if (!sp.line) d.glue(); // the safety line: it becomes the bridge back, landed (bridge)
+      d.aimDown();
+      return true;
+    }
     const k = {
-      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay,
+      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay, across, hopTo,
+      // a brain's leap press that no pounce took: a hop to where its front eyes look, if that is across a gap in reach
+      hop: s => !!(s && s.spot) && hopTo(s.spot),
+      // landed with the line out, across a gap from where it was glued: fix it there, a strand to walk back on. An
+      // instinct, a brain's and the scripted robot's alike (else a robot snips it, and a brain leaves it be)
+      bridge() {
+        if (sp.state === 'air' || !sp.line || sp.line.taut || sp.hanging()) return false;
+        const pts = sp.line.pts; if (!across(pts[pts.length - 1], sp.contact())) return false;
+        return d.glue() === 'strand';
+      },
       // the lining-up instinct (hunter.js, env.js): a brain pressing leap at a still fly below on its wall, in a swing's
       // reach, that no swing gets to from where it is, hands its legs and aim to this until it swings (then the pounce
       // has it), loses the fly, or LINE_FOR s go by. The brain learns when to go for a wall fly; this does the footwork,
@@ -172,7 +203,7 @@
         return true;
       },
       steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
-        if (plan && plan.swing) return; // (a swing was worked out once, for a still fly: it holds)
+        if (plan && (plan.swing || plan.hop)) return; // (a swing was worked out once, for a still fly, and a hop for a spot: it holds)
         if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { if (c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
         else if ((lostT += dt) > 0.4) plan = { power: d.power() };
       },
@@ -220,7 +251,7 @@
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
       const prey = YS.ClimbPounce.prey(s);
       if (d.charge >= 0) { K.steer(prey, 1 / lv.hz); return; } // aiming: keep the leap on it, let go when the power is right (in poll)
-      if (sp.line && !sp.line.taut) d.cutLine(); // landed with a line out: snip it, no silk left lying about
+      if (sp.line && !sp.line.taut && !K.bridge()) d.cutLine(); // landed with a line out: a bridge, if it crossed a gap; else snip it, no silk left lying about
       // a friend in front: wave hello now and then
       const pal = s.front.find(f => f.kind === 'spider' && f.dist < 30);
       if (pal && t - hiT > 25) { hiT = t; d.ups.play(1); }
@@ -233,6 +264,8 @@
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
         if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }
+        // a still fly across a gap, out of a pounce's reach but in a leap's: hop across to it (walking round is long)
+        if (!prey.moving && prey.dist < HOP_MAX && K.across(sp.p, prey.at) && K.hopTo(fixate(prey))) { B.mode = 'hop'; return; }
         B.mode = 'stalk';
         turnBy(aimTurn(s, prey.yaw));
         A.y = prey.dist < 8 ? 0.35 : 0.55; A.sneak = prey.dist < 8; // under a run, which flies notice from further off
@@ -258,6 +291,8 @@
       if (rnd() < 0.08) wanderTurn = (rnd() - 0.5) * 1.2;
       turnBy(0.06 * Math.sign(side) * Math.min(1, Math.abs(side) * 8) + wanderTurn * 0.15);
       A.y = 0.5; maybePause();
+      // a surface across a gap, there where it looks: hop over now and then, to hunt there (and leave a bridge back)
+      if (s.spot && rnd() < 0.04 && K.hop(s)) { B.mode = 'hop'; return; }
       // getting nowhere (stuck under something, against the fan's motor...): turn right round and hop
       if (len(sub(sp.p, lastP)) > 3) { lastP = sp.p.slice(); stuckT = 0; }
       else if ((stuckT += 1 / lv.hz) > 6) { stuckT = 0; turnBy(Math.PI * (0.5 + rnd())); pitchTo(0.5); if (!sp.line) d.glue(); d.aimDown(); B.plan = { power: 0.5 + 0.4 * rnd() }; }

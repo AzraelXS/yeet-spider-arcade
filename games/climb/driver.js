@@ -68,7 +68,8 @@
       if (r) D.say({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
       return r;
     };
-    D.cutLine = () => { const r = sp.snip(); if (r) D.say(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); return r; };
+    // lineOnly: only the line it trails, never a strand (a robot's snip: they snipped webs they came across)
+    D.cutLine = lineOnly => { if (lineOnly && !sp.line) return null; const r = sp.snip(); if (r) D.say(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); return r; };
     D.flipped = kind => { D.feel('flip', kind); D.say(kind === 'light' ? (fan.light ? 'Light on' : 'Light off') : (fan.spin ? 'Fan on!' : 'Fan off'), 900); };
     D.flip = kind => { fan.flip(kind); D.flipped(kind); };
 
