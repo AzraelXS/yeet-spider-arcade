@@ -61,6 +61,12 @@
     box(-55, 75, 30, -31, 78, 47, C.blue), box(-52, 78, 32, -34, 80.5, 46, C.red),
     cyl(0, 75, 65, 13, 1.2, C.white, { spec: 0.5 }), cyl(3, 76.2, 62, 3.5, 0.8, C.cookie),
     cyl(-12, 75, 40, 1.15, 0.25, C.brass, SHINY),
+    // a trolley beside the counter, its top at worktop height, 18 cm out from the worktop's edge: a gap to hop (and
+    // bridge) across. A red top and a lower shelf on steel legs, castors, and a push handle on the end
+    box(15, 88, -74, 55, 91, -44, C.red), box(15, 28, -74, 55, 30, -44, C.red),
+    ...[[15, -74], [53.5, -74], [15, -45.5], [53.5, -45.5]].map(([x, z]) => box(x, 4, z, x + 1.5, 88, z + 1.5, C.steel, STEEL)),
+    ...[[16, -73], [54, -73], [16, -45], [54, -45]].map(([x, z]) => cyl(x, 0, z, 2.2, 4, C.dark)),
+    ...chain([[55, 89, -70], [59, 93, -70], [59, 93, -48], [55, 89, -48]], 0.8, C.steel, STEEL),
     // a chair, pushed in under the window: seat 44 cm up, a back of two posts and a rail to climb through
     box(-20, 42, 110, 25, 46, 150, C.wood), ...[[-20, 110], [21, 110], [-20, 146], [21, 146]].map(([x, z]) => box(x, 0, z, x + 4, 42, z + 4, C.wood)),
     box(-20, 46, 146, -16, 92, 150, C.wood), box(21, 46, 146, 25, 92, 150, C.wood), box(-20, 80, 146, 25, 92, 150, C.wood),

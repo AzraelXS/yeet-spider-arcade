@@ -190,7 +190,8 @@
         const prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey); // (no leap that gets it, prey in reach: no leap, rather than a wild one)
         if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; A.x = A.y = 0; look = [0, 0]; }
         else if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; }
-        else if (YS.ClimbPounce.wild(d, prey)) { if (K.hop(s)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } else d.aimDown(); } // (or a hop across a gap, where it looks)
+        else if (K.hop(s, prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } // a hop across a gap: at the fly, or where it looks
+        else if (YS.ClimbPounce.wild(d, prey)) d.aimDown();
       } else if (!a.leap && d.charge >= 0) d.aimUp();
       // a reflex, not learned (practice hunts have no other spiders): another spider right in front, and it says hello
       // with its front legs now and then, as the scripted robot does (uppies, a wave, uppies, ta-da)

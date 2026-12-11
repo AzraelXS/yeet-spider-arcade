@@ -161,10 +161,21 @@
       d.aimDown();
       return true;
     }
+    // a hop toward a fly across a gap too far for one leap: to the furthest spot on the way to it, across the gap, that
+    // a hop reaches (along the straight way there, where that runs just over a surface)
+    function hopToward(at) {
+      const r = sub(at, sp.p), l = len(r), u = mul(r, 1 / l);
+      for (let t = Math.min(l, HOP_MAX) - 2; t >= HOP_MIN; t -= 2) {
+        const q = add(sp.p, mul(u, t)), s = sp.sdf.onSurface(q);
+        if (len(sub(s.p, q)) < 2.5 && hopTo(s.p)) return true;
+      }
+      return false;
+    }
     const k = {
-      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay, across, hopTo,
-      // a brain's leap press that no pounce took: a hop to where its front eyes look, if that is across a gap in reach
-      hop: s => !!(s && s.spot) && hopTo(s.spot),
+      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay, across, hopTo, hopToward,
+      // a brain's leap press that no pounce took: a hop at the still fly it sees, if that is across a gap in reach (out of
+      // a pounce's), else to where its front eyes look, if that is
+      hop: (s, prey) => !!(prey && !prey.moving && across(sp.p, prey.at) && (prey.dist < HOP_MAX && hopTo(fixate(prey)) || hopToward(prey.at))) || !!(s && s.spot) && hopTo(s.spot),
       // landed with the line out, across a gap from where it was glued: fix it there, a strand to walk back on. An
       // instinct, a brain's and the scripted robot's alike (else a robot snips it, and a brain leaves it be)
       bridge() {
@@ -265,7 +276,7 @@
         if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }
         // a still fly across a gap, out of a pounce's reach but in a leap's: hop across to it (walking round is long)
-        if (!prey.moving && prey.dist < HOP_MAX && K.across(sp.p, prey.at) && K.hopTo(fixate(prey))) { B.mode = 'hop'; return; }
+        if (K.hop(null, prey)) { B.mode = 'hop'; return; }
         B.mode = 'stalk';
         turnBy(aimTurn(s, prey.yaw));
         A.y = prey.dist < 8 ? 0.35 : 0.55; A.sneak = prey.dist < 8; // under a run, which flies notice from further off
