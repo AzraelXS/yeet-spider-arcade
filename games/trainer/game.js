@@ -313,6 +313,21 @@ async function measure(hunts = 12) {
     if (need === undefined || r.perMin < need) return { level: L, perMin: r.perMin, skill: YS.ClimbEnv.skill(L, r.perMin) };
   }
 }
+// before a Train: has it slipped on a level below where it is? (a change to the game can do that: new eyes, say)
+// A few hunts each, its own way, from the first; one it falls short on gets more hunts before it counts, so a bad
+// run of luck doesn't send it back. -> the lowest level it fails, or `upTo` if none
+const RECHECK = { hunts: 8, more: 16 };
+async function slipped(upTo, onLevel) {
+  for (let L = 0; L < upTo; L++) {
+    const need = ENV.CURRICULUM[L]; if (need === undefined) return L;
+    if (onLevel) onLevel(L);
+    const a = await bench({ level: L, policy: 'brain', hunts: RECHECK.hunts });
+    if (a.perMin >= need) continue;
+    const b = await bench({ level: L, policy: 'brain', hunts: RECHECK.more });
+    if ((a.perMin * a.hunts * a.minutes + b.perMin * b.hunts * b.minutes) / (a.hunts * a.minutes + b.hunts * b.minutes) < need) return L;
+  }
+  return upTo;
+}
 async function grow(how) {
   const m = await measure();
   brain.meta = YS.Hunter.curve.add({ ...brain.meta, level: m.level, rounds: (brain.meta.rounds || 0) + 1 }, brain.meta.steps || 0, m.skill, how);
@@ -385,8 +400,8 @@ $('kgo').onclick = () => learnPicks().catch(() => {});
 
 // ---- practice (RL): PPO with a curriculum ----
 // Each lesson: every worker plays its hunts on (rolling each action from the brain's odds) for `steps` decisions,
-// mostly at the curriculum's level and now and then a lower one; then the learner nudges the brain toward the actions
-// that did better than expected (and away from the others), but never far in one go (PPO's clip), and a second
+// mostly at the curriculum's level and now and then a lower one (most often those it is weakest on: review); then
+// the learner nudges the brain toward the actions that did better than expected (and away from the others), but never far in one go (PPO's clip), and a second
 // brain learns what each moment is worth (to tell better from worse). For the first lessons it also keeps copying
 // the scripted robot a little. When it catches enough flies a minute at a level, it moves up.
 const VALUE = [64, 64], CKPT_EVERY = 10; // a snapshot every 10 lessons
@@ -407,6 +422,14 @@ function drawPractice(hist) {
   }
   for (const [i, h] of hist.entries()) if (h.up) { g.strokeStyle = '#ffffff55'; g.beginPath(); g.moveTo(x(i), 20); g.lineTo(x(i), Hh - 20); g.stroke(); }
 }
+// the easier levels' share of practice (a quarter of the hunts): mostly to the ones it is furthest below the goal on,
+// by its last practice hunts there (a level not tried yet counts as far below); each keeps a little, so none is
+// forgotten -> a weight for each level below `level`
+const review = (lastHunts, level) => Array.from({ length: level }, (_, L) => {
+  const hs = lastHunts[L] || [], need = ENV.CURRICULUM[L], secs = hs.reduce((a, h) => a + h.secs, 0);
+  if (hs.length < 5 || !secs || !need) return 1.2;
+  return 0.2 + Math.max(0, 1 - hs.reduce((a, h) => a + h.caught, 0) / secs * 60 / need);
+});
 async function practise(opt = {}) {
   if (practising) { practising.stop = true; return; }
   if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Teach a brain first (one with a memory).');
@@ -432,7 +455,7 @@ async function practise(opt = {}) {
     const t0 = performance.now();
     for (let it = 1; it <= iters && !P.stop; it++) {
       const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
-      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, pref: prefK ? likes.model : undefined, prefK })));
+      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, mixW: review(lastHunts, P.level), seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, pref: prefK ? likes.model : undefined, prefK })));
       const hunts = rolls.flatMap(r => r.hunts), n = rolls.reduce((a, r) => a + r.n, 0);
       P.steps += warm ? 0 : n;
       for (const h of hunts) (lastHunts[h.level] = lastHunts[h.level] || []).push(h);
@@ -694,7 +717,13 @@ async function trainSimple(name, b) {
       }
     }
     if ($('sstop').disabled) throw new Error('stopped');
-    const from = Math.max(0, Math.min(TOP, Math.floor(levelOf(brain.meta) ?? brain.meta.level ?? 0)));
+    let from = Math.max(0, Math.min(TOP, Math.floor(levelOf(brain.meta) ?? brain.meta.level ?? 0)));
+    if (from > 0) { // has it slipped on an easier level? then it starts there, and climbs back up
+      const low = await slipped(from, L => sout(learned + `${name} checks it can still do the easier levels: ${levelText(L)}…`));
+      if ($('sstop').disabled) throw new Error('stopped');
+      if (low < from) learned += `It had slipped on ${levelText(low)}, so it starts there and works back up.\n`;
+      from = low;
+    }
     sout(learned + `Step 2 of 2: ${name} practises, starting at ${levelText(from)}…`); started = true;
     const climb = [], tp = performance.now(); $('sclimb').hidden = false; climbFrom = levelOf(brain.meta) ?? from; drawClimb(climb);
     await practise({ iters: lessons, level: from, lessons: false, picks: false, onLesson: row => {
@@ -724,5 +753,5 @@ $('snewgo').onclick = () => {
 };
 renderMine();
 
-YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, gatherLessons, learnLessons, gatherPicks, learnPicks, get likes() { return likes; }, measure, grow, get ckpts() { return ckpts; }, snapshot, listBrains, trainSimple, drawClimb, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
+YS.gym = { start, stop, check, checkOnce, bench, teach, tryIt, practise, suite, get practising() { return practising; }, gatherScripted, gatherMine, gatherLessons, learnLessons, gatherPicks, learnPicks, get likes() { return likes; }, measure, slipped, review, grow, get ckpts() { return ckpts; }, snapshot, listBrains, trainSimple, drawClimb, total: () => tot, blob, get brain() { return brain; }, set brain(b) { brain = b; brainReady(); } };
 }

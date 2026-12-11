@@ -11,7 +11,7 @@
 //        {t: 'train', obs, tgt, n, test, epochs, lr, hidden, seed, batch, init?}   teach a brain to copy those
 //                                                   (init: a saved brain to carry on from)
 //   practice (RL: PPO, the brain trying things and keeping what brings flies):
-//        {t: 'rollout', policy, value, envs, steps, level, mix, seed, gamma, lam, shape}   play on (the same hunts
+//        {t: 'rollout', policy, value, envs, steps, level, mix, mixW, seed, gamma, lam, shape}   play on (the same hunts
 //                                                   carry on from one rollout to the next), rolling each action
 //        {t: 'learn', policy?, value?, data: [rollouts], bc?: {obs, tgt, n}, bcWeight, clip, epochs, batch, lr,
 //                                                   ent}   one PPO update (the learner keeps its Adam state)
@@ -208,7 +208,9 @@
     if (m.pounce !== undefined) ENV.POUNCE = m.pounce; // (the gym can try other sizes)
     const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), logStd = pol.meta.std || YS.Hunter.std();
     const r = YS.seeded(m.seed), T = m.steps, K = m.envs, n = T * K, g = m.gamma, lam = m.lam, k = m.shape || 0;
-    const pick = () => m.level > 0 && r() < m.mix ? Math.floor(r() * m.level) : m.level;
+    // (now and then an easier level: by m.mixW, the share each gets, or evenly)
+    const lower = () => { const w = m.mixW; if (!w || w.length !== m.level) return Math.floor(r() * m.level); let x = r() * w.reduce((a, b) => a + b, 0); for (let L = 0; L < w.length; L++) if ((x -= w[L]) < 0) return L; return w.length - 1; };
+    const pick = () => m.level > 0 && r() < m.mix ? lower() : m.level;
     const fresh = h => { h.level = pick(); h.x = h.mind.see(h.e.reset(Math.floor(r() * 2 ** 31), h.level)).slice(); h.reward = 0; h.shaped = 0; h.liked = 0; };
     // what the player likes (their picks): its say on each decision, at most prefK either way
     const pref = m.pref ? YS.Brain.load(m.pref) : null, prefK = m.prefK || 0, fx = new Float32Array(N_SENSES + N_OUT);
