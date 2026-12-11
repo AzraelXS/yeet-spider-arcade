@@ -22,6 +22,9 @@
   // any moment), and presses: web, snip, light, fan, uppies, reset
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan', 'uppies', 'reset'];
   const r3 = x => Math.round(x * 1000) / 1000;
+  // the act's pitch: where the eyes look, up or down, as a brain says it (outright: driver.js lookAt), not how the
+  // mouse nudged it (old recordings kept the nudges; read now, those are about level)
+  const lookNow = d => -d.lookV() * (YS.HUNTER ? YS.HUNTER.LOOK : 0.6);
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
 
   YS.ClimbRecorder = function (match, d, opt) {
@@ -33,7 +36,7 @@
     // every control the player has goes through these verbs: note each, then do it
     const wrap = (o, k, code, args = a => []) => { const f = o[k]; o[k] = function (...a) { note([code, ...args(a)]); return f.apply(this, a); }; };
     wrap(d, 'look', 'l', a => [a[0], a[1]]);
-    wrap(d, 'aimDown', 'd'); wrap(d, 'aimUp', 'u'); wrap(d, 'cancel', 'c'); wrap(d, 'release', 'r');
+    wrap(d, 'aimDown', 'd'); wrap(d, 'aimUp', 'u'); wrap(d, 'cancel', 'c'); wrap(d, 'release', 'r'); wrap(d, 'pushPower', 'p', a => [a[0]]);
     wrap(d, 'glue', 'g'); wrap(d, 'cutLine', 'x'); wrap(d, 'flip', 'f', a => [a[0]]);
     wrap(d.ups, 'down', 'qd'); wrap(d.ups, 'up', 'qu'); wrap(d.ups, 'move', 'qm', a => [a[0], a[1]]);
     // what each one counts as, in the tenth-of-a-second action
@@ -78,7 +81,7 @@
       for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
       senses.push(q);
       const n = acc.n || 1;
-      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
+      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(lookNow(d)), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
       for (const k in acc) acc[k] = 0;
     }
     function flush(last, end) {
@@ -121,7 +124,7 @@
       const v = YS.SpiderSenses(match, d, { noise: 0 }).vec, q = new Int8Array(v.length);
       for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
       senses.push(q);
-      const n = acc.n || 1, a = [r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, 0, 0];
+      const n = acc.n || 1, a = [r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(lookNow(d)), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, 0, 0];
       a[WHO] = acc.her ? 2 : 1; a[TREAT] = acc.treat;
       if (acc.her) R.steered += SAMPLE;
       acts.push(a);
@@ -172,7 +175,7 @@
     let axes = { x: 0, y: 0, slow: false, sneak: false }, pollEv = [];
     const apply = ev => {
       const [k, a, b] = ev;
-      if (k === 'l') me.look(a, b); else if (k === 'd') me.aimDown(); else if (k === 'u') me.aimUp(); else if (k === 'c') me.cancel();
+      if (k === 'l') me.look(a, b); else if (k === 'd') me.aimDown(); else if (k === 'u') me.aimUp(); else if (k === 'c') me.cancel(); else if (k === 'p') me.pushPower(a);
       else if (k === 'r') me.release(); else if (k === 'g') me.glue(); else if (k === 'x') me.cutLine(); else if (k === 'f') me.flip(a);
       else if (k === 'qd') me.ups.down(); else if (k === 'qu') me.ups.up(); else if (k === 'qm') me.ups.move(a, b);
       else if (k === 'R') match.reset(me, crew.slot(), crew.alone());

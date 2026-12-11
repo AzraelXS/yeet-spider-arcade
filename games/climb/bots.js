@@ -106,7 +106,7 @@
       if (best) tried = null;
       return best;
     }
-    const pitchTo = p => d.look(0, d.aim.pitch - p);
+    const pitchTo = p => d.setPitch(p); // (the leap's: the eyes stay where they look)
     // turn the aim to point (along the surface) straight at a place the front eyes have put a fly
     const aimAt = at => {
       const h = flat(sub(at, sp.p), d.aim.up); if (len(h) < 0.05) return;

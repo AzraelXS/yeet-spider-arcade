@@ -1,7 +1,8 @@
 // climb · eyes: the eye view, a small picture of what a spider's eight eyes tell it: its senses (senses.js), just as
 // a robot's brain gets them. Canvas 2D, drawn only while it's open (ten times a second, as often as a brain looks).
 //   const E = YS.EyeView(canvas)    E.draw(YS.SpiderSenses(match, driver))
-// Top: all the way round (behind at both ends), the four wide motion eyes, where only moving things show, as smudges:
+// Top: all the way round (behind at both ends), the four wide motion eyes, where only moving things show, as smudges
+// (the bright strip: where the front eyes look, up or down as the spider sits back or leans):
 // a direction, roughly how far, never what. Below: the big front pair's narrow tunnel, sharp, with each thing named
 // and its distance; how deep the view goes straight ahead tints it. The little eyes on top: light, left and right.
 // The leg hairs: a ring segment toward a fly's buzz.
@@ -33,7 +34,10 @@
           const a = X(e.from * DEG), b = X(e.to * DEG);
           g.fillStyle = 'rgba(89,255,235,.07)'; g.fillRect(a, top + 2, b - a, bandH - 4);
         }
-        g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(-S.FRONT_CONE), top, X(S.FRONT_CONE) - X(-S.FRONT_CONE), bandH); // the front eyes, in the middle
+        // the front eyes, in the middle: as high or low as the spider looks (s.tilt: sitting back, leaning forward)
+        const tilt = s.tilt || 0, fy0 = Math.max(top, Y(tilt + S.FRONT_CONE)), fy1 = Math.min(top + bandH, Y(tilt - S.FRONT_CONE));
+        g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(X(-S.FRONT_CONE), top, X(S.FRONT_CONE) - X(-S.FRONT_CONE), bandH);
+        g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(X(-S.FRONT_CONE), fy0, X(S.FRONT_CONE) - X(-S.FRONT_CONE), fy1 - fy0);
         g.font = '10px system-ui'; g.fillStyle = 'rgba(163,179,197,.8)'; g.textBaseline = 'top';
         g.textAlign = 'left'; g.fillText('behind', 3, top + 2); g.textAlign = 'right'; g.fillText('behind', W - 3, top + 2);
         g.textAlign = 'center'; g.fillText('left', X(-90 * DEG), top + 2); g.fillText('right', X(90 * DEG), top + 2);
@@ -62,6 +66,7 @@
           if (f.moving) { g.strokeStyle = k.c; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 3, 0, 2 * Math.PI); g.stroke(); }
           g.fillStyle = '#fff'; g.fillText(`${k.name}${f.stuck ? ' (stuck)' : ''} ${Math.round(f.dist)} cm`, x, y - r - 8);
         }
+        if (Math.abs(tilt) > 0.05) { g.fillStyle = 'rgba(163,179,197,.85)'; g.font = '11px system-ui'; g.fillText(`${tilt > 0 ? 'looking up' : 'looking down'} ${Math.round(Math.abs(tilt) / DEG)}°`, cx, cy + R + 10); g.font = '600 11px system-ui'; }
         if (!s.front.length) { g.fillStyle = 'rgba(163,179,197,.7)'; g.font = '11px system-ui'; g.fillText(deep < 0.15 ? 'a wall, close' : 'nothing ahead', cx, cy); }
       },
     };

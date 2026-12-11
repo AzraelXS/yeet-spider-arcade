@@ -107,6 +107,7 @@
       if (o.buf.length > BUF) o.buf.shift();
       const u = Array.isArray(m.u) && m.u.length === 3 && m.u.every(Number.isFinite) ? m.u.map(x => Math.max(-1, Math.min(1, x))) : [0, 0, 0];
       o.u = { w: Math.max(0, u[0]), l: u[1], r: u[2] }; // uppies: the front legs raised
+      o.lt = Number.isFinite(m.lt) ? Math.max(-0.5, Math.min(0.5, m.lt)) : 0; // its lean (looking up or down)
       o.sneak = !!m.sn; o.squint = !!m.sq; o.caught = m.c | 0;
       if (m.et > 0.5 && o.eat <= 0) o.eat = 0.9;
     }
@@ -148,7 +149,7 @@
       }
       o.carF = Fc; o.carOn = Fc ? s.on : null; o.on = s.on;
       const all = sdf.bodies; sdf.bodies = all.filter(b => b.owner !== o.id); // its feet don't stand on itself
-      s.u = o.u; o.c.puppet(s, dt); sdf.bodies = all;
+      s.u = o.u; s.lt = o.lt; o.c.puppet(s, dt); sdf.bodies = all;
       o.seen = true; o.F = o.c.drawFrame();
       return o.F;
     }
@@ -176,7 +177,7 @@
         sendT = 0;
         const s = sp.snap();
         const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
-          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), et: r2(mine.eatT), c: mine.caught };
+          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), lt: r2(sp.leanWant), et: r2(mine.eatT), c: mine.caught };
         const RF = ride && ride.F ? ride.F : fan && sp.onFan ? fan.F1 : null;
         const onId = RF === fan?.F1 ? 'fan' : others.has(on) ? on : ride && ride.id;
         if (RF && onId != null) Object.assign(m, { on: onId, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
@@ -189,7 +190,7 @@
     function spiderMsg(b) {
       const d = b.d, c = d.sp, s = c.snap(), u = s.u;
       const m = { t: 's', as: b.id, ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
-        li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: d.sneaking ? 1 : 0, sq: d.charge >= 0 || d.sneaking ? 1 : 0, u: [u.w, u.l, u.r].map(r2), et: r2(d.eatT), c: d.caught };
+        li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: d.sneaking ? 1 : 0, sq: d.charge >= 0 || d.sneaking ? 1 : 0, u: [u.w, u.l, u.r].map(r2), lt: r2(c.leanWant), et: r2(d.eatT), c: d.caught };
       const RF = d.riding ? (fan && fan.F1) : d.on && d.on.F, onId = d.riding ? 'fan' : d.on && (d.on.key === 'me' ? myId() : others.has(d.on.key) ? d.on.key : (bots.find(x => x.key === d.on.key) || {}).id);
       if (RF && onId != null) Object.assign(m, { on: onId, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
       return m;

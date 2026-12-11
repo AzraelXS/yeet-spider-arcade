@@ -2275,7 +2275,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
   YS.Climber = function (sdf) {
     const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
-    const C = { rig, uppies: { w: 0, l: 0, r: 0 }, uppiesWant: { w: 0, l: 0, r: 0 }, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
+    const C = { rig, uppies: { w: 0, l: 0, r: 0 }, uppiesWant: { w: 0, l: 0, r: 0 }, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false, lean: 0, leanWant: 0 }; // lean: the body tipped up (+) or down (radians), easing toward leanWant (driver.js tilt)
     const lens = legs.map(g => [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].map(([a, b]) => len(sub(rest[a], rest[b]))));
     const feet = legs.map(() => ({ p: [0, 0, 0], n: [0, 1, 0], from: null, t: 1 }));
     let acc = 0, landT = 0;
@@ -2317,6 +2317,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     C.puppet = (o, dt) => {
       const far = len(sub(o.p, C.p)) > 3 * L;
       if (o.u) C.uppiesWant = o.u;
+      C.leanWant = o.lt || 0;
       C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
       if (far) plant();
       stepFeet(dt);
@@ -2484,6 +2485,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
     function stepFeet(dt) {
       const U = C.uppies, W = C.uppiesWant, k = damp(16, dt); // front legs ease toward where the game wants them
+      C.lean += ((C.state === 'stick' ? C.leanWant : 0) - C.lean) * damp(8, dt);
       U.w += ((C.hanging() ? 0 : W.w) - U.w) * damp(11, dt); U.l += (W.l - U.l) * k; U.r += (W.r - U.r) * k;
       const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
       const busy = [0, 1].map(k => feet.some((ft, l) => grp(l) === k && ft.t < 1));
@@ -2514,6 +2516,17 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
     }
     C.drawFrame = drawFrame;
+    // the body as drawn, tipped by its lean: sitting back (up) rocks it on the abdomen, so the front rises; leaning
+    // forward rocks it on the front legs' hips. Only for show and the eyes: the mouth, the line and what it stands on
+    // stay with drawFrame
+    const LEAN_ON = [-1.3, 0.3]; // the pivot, z along the body (full-size units): sitting back, leaning forward
+    function tipped(F) {
+      const a = C.lean; if (Math.abs(a) < 1e-4) return F;
+      const c = Math.cos(a), s = Math.sin(a), pz = (a > 0 ? LEAN_ON[0] : LEAN_ON[1]) * SIZE;
+      const y = sub(mul(F.y, c), mul(F.z, s)), z = add(mul(F.z, c), mul(F.y, s));
+      return { o: sub(add(F.o, mul(F.z, pz)), mul(z, pz)), x: F.x, y, z };
+    }
+    C.eyeFrame = () => tipped(drawFrame());
     C.mouth = () => { const F = drawFrame(), M = YS.spiderShape.MOUTH; return add(F.o, add(mul(F.z, M[2] * SIZE), mul(F.y, M[1] * SIZE))); };
     // where the line meets the spider, as points after the line's last fixed point: it leaves from the spinnerets at
     // the tip of the abdomen; hanging, the front feet hold it above the head (hand over hand) and the dragline runs
@@ -2535,7 +2548,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     }
     // joint positions, indexed like a YS.Spider's particles
     C.pose = () => {
-      const F = drawFrame(), R = [];
+      const F = tipped(drawFrame()), R = [];
       for (const i of rig.body) R[i] = toWorld(F, rest[i]);
       legs.forEach((g, l) => {
         const L = lens[l], total = L[0] + L[1] + L[2], hip = R[g.hip];
@@ -3073,6 +3086,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (o.buf.length > BUF) o.buf.shift();
       const u = Array.isArray(m.u) && m.u.length === 3 && m.u.every(Number.isFinite) ? m.u.map(x => Math.max(-1, Math.min(1, x))) : [0, 0, 0];
       o.u = { w: Math.max(0, u[0]), l: u[1], r: u[2] }; // uppies: the front legs raised
+      o.lt = Number.isFinite(m.lt) ? Math.max(-0.5, Math.min(0.5, m.lt)) : 0; // its lean (looking up or down)
       o.sneak = !!m.sn; o.squint = !!m.sq; o.caught = m.c | 0;
       if (m.et > 0.5 && o.eat <= 0) o.eat = 0.9;
     }
@@ -3114,7 +3128,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       o.carF = Fc; o.carOn = Fc ? s.on : null; o.on = s.on;
       const all = sdf.bodies; sdf.bodies = all.filter(b => b.owner !== o.id); // its feet don't stand on itself
-      s.u = o.u; o.c.puppet(s, dt); sdf.bodies = all;
+      s.u = o.u; s.lt = o.lt; o.c.puppet(s, dt); sdf.bodies = all;
       o.seen = true; o.F = o.c.drawFrame();
       return o.F;
     }
@@ -3142,7 +3156,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         sendT = 0;
         const s = sp.snap();
         const m = { t: 's', ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
-          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), et: r2(mine.eatT), c: mine.caught };
+          li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: mine.sneak ? 1 : 0, sq: mine.squint ? 1 : 0, u: [s.u.w, s.u.l, s.u.r].map(r2), lt: r2(sp.leanWant), et: r2(mine.eatT), c: mine.caught };
         const RF = ride && ride.F ? ride.F : fan && sp.onFan ? fan.F1 : null;
         const onId = RF === fan?.F1 ? 'fan' : others.has(on) ? on : ride && ride.id;
         if (RF && onId != null) Object.assign(m, { on: onId, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
@@ -3155,7 +3169,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     function spiderMsg(b) {
       const d = b.d, c = d.sp, s = c.snap(), u = s.u;
       const m = { t: 's', as: b.id, ts: r3(now()), p: v3(s.p), up: v3(s.up), n: v3(s.n), f: v3(s.f), v: s.v.map(r2), st: s.state, at: r2(s.airT), q: r3(s.squash),
-        li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: d.sneaking ? 1 : 0, sq: d.charge >= 0 || d.sneaking ? 1 : 0, u: [u.w, u.l, u.r].map(r2), et: r2(d.eatT), c: d.caught };
+        li: s.line ? { pts: s.line.pts.map(v3), taut: s.line.taut } : null, sn: d.sneaking ? 1 : 0, sq: d.charge >= 0 || d.sneaking ? 1 : 0, u: [u.w, u.l, u.r].map(r2), lt: r2(c.leanWant), et: r2(d.eatT), c: d.caught };
       const RF = d.riding ? (fan && fan.F1) : d.on && d.on.F, onId = d.riding ? 'fan' : d.on && (d.on.key === 'me' ? myId() : others.has(d.on.key) ? d.on.key : (bots.find(x => x.key === d.on.key) || {}).id);
       if (RF && onId != null) Object.assign(m, { on: onId, lp: v3(inF(RF, s.p)), lu: v3(dirIn(RF, s.up)), ln: v3(dirIn(RF, s.n)), lf: v3(dirIn(RF, s.f)) });
       return m;
@@ -3339,7 +3353,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const s = YS.SpiderSenses(match, driver, { noise })   s.vec: Float32Array(YS.SENSES.size); the rest says the same
 //   in plain parts (front, blips, buzz, light, depth, body), for a scripted robot and for showing what it sees.
 //
-// Eight eyes, as on Phidippus audax, all on the body (which way the body faces, not the camera):
+// Eight eyes, as on Phidippus audax, all on the body (which way the body faces, not the camera). The big front pair
+// tip up and down as the spider looks (driver.js tilt: it sits back, or leans; its retinas swing too); the rest stay:
 //   AME (2, the big front pair): a narrow cone straight ahead, sharp. They see still things too: what each one is
 //     (a fly, a golden fly, a spider, a fan blade), exactly where (bearing) and how far, whether it moves or is stuck
 //     in silk. Plus how deep the view is straight ahead (their depth sense: how far the surface is along 5 rays).
@@ -3412,11 +3427,17 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // opt: {noise: radians of wobble in every bearing, rnd}
   YS.SpiderSenses = function (match, d, opt = {}) {
     const sp = d.sp, sdf = match.sdf, rnd = opt.rnd || Math.random, noise = opt.noise || 0;
-    const F = sp.drawFrame(), SH = YS.spiderShape, eye = outF(F, mul([0, 0.3, SH.FACE_Z], T.SIZE));
+    const F = sp.drawFrame(), SH = YS.spiderShape, eye = outF(sp.eyeFrame ? sp.eyeFrame() : F, mul([0, 0.3, SH.FACE_Z], T.SIZE)); // (the face, as the body leans)
+    // the big front eyes look along the body tipped up or down as far as it looks (driver.js tilt): sitting back to see
+    // a fly on a shelf above, leaning forward to see one below the edge. Everything else is the body's own
+    const tilt = d.tilt ? d.tilt() : 0, c = Math.cos(tilt), sn = Math.sin(tilt);
+    const G = { x: F.x, y: sub(mul(F.y, c), mul(F.z, sn)), z: add(mul(F.z, c), mul(F.y, sn)) };
     const v = new Float32Array(S.size);
-    const local = q => { const r = sub(q, eye); return [dot(r, F.x), dot(r, F.y), dot(r, F.z)]; };
-    const bearing = (q, n = noise) => { const l = local(q); return { yaw: Math.atan2(-l[0], l[2]) + (n && gauss(rnd) * n), pitch: Math.atan2(l[1], Math.hypot(l[0], l[2])) + (n && gauss(rnd) * n), dist: len(l) }; };
-    const dir = (yaw, pitch) => add(add(mul(F.z, Math.cos(pitch) * Math.cos(yaw)), mul(F.x, -Math.cos(pitch) * Math.sin(yaw))), mul(F.y, Math.sin(pitch)));
+    const localIn = (E, q) => { const r = sub(q, eye); return [dot(r, E.x), dot(r, E.y), dot(r, E.z)]; };
+    const bearingIn = (E, q, n = noise) => { const l = localIn(E, q); return { yaw: Math.atan2(-l[0], l[2]) + (n && gauss(rnd) * n), pitch: Math.atan2(l[1], Math.hypot(l[0], l[2])) + (n && gauss(rnd) * n), dist: len(l) }; };
+    const bearing = (q, n) => bearingIn(F, q, n), gazeAt = (q, n) => bearingIn(G, q, n);
+    const dirIn = (E, yaw, pitch) => add(add(mul(E.z, Math.cos(pitch) * Math.cos(yaw)), mul(E.x, -Math.cos(pitch) * Math.sin(yaw))), mul(E.y, Math.sin(pitch)));
+    const dir = (yaw, pitch) => dirIn(G, yaw, pitch);
     // how far the eye sees from a toward b before something solid is in the way: a march along the line, in steps of
     // at least 0.35 cm (an eye just above a worktop looks along it, and finer steps there cost far more than they tell),
     // over only the solids whose bounding balls come near the line. That is exact for what blocks it: a solid whose
@@ -3438,12 +3459,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return D;
     };
     const clear = (q, dist) => march(eye, q) >= dist - 0.4 * L;
-    const out = { vec: v, front: [], blips: [], buzz: null, light: { left: 0, right: 0 }, depth: [], eye, frame: F };
+    const out = { vec: v, front: [], blips: [], buzz: null, light: { left: 0, right: 0 }, depth: [], eye, frame: F, tilt };
 
     // ---- the front eyes ----
     const all = things(match, d), front = [];
     for (const t of all) {
-      const b = bearing(t.p);
+      const b = gazeAt(t.p);
       if (b.dist > S.FRONT_RANGE || Math.hypot(b.yaw, b.pitch) > S.FRONT_CONE || !clear(t.p, b.dist)) continue;
       const dist = b.dist * (1 + (noise && 0.1 * gauss(rnd) * noise));
       front.push({ kind: t.kind, yaw: b.yaw, pitch: b.pitch, dist, moving: t.speed > S.MOVE_MIN, stuck: t.stuck, at: add(eye, mul(dir(b.yaw, b.pitch), dist)) });
@@ -3536,6 +3557,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   axes {x, y, slow, sneak}   x/y -1..1: walk right/ahead (on a line: y reels, x swings); slow: Shift's crawl
 //   look(dx, dy)               turn the aim (radians): where "ahead" is, and where a leap goes
 //   aimDown() / aimUp()        hold to aim a leap (power builds for T.CHARGE seconds), let go to leap; hanging: let go of the line
+//   pushPower(dp)              a person setting a held leap's power (then it stops building)
+//   setPitch(p) · tilt() · lookAt(v) / lookV()   a leap's pitch alone · the front eyes' tilt · a robot's up-down look, outright
 //   glue() · cutLine() · flip('light' | 'fan')
 //   ups.down() / ups.up() / ups.move(dx, dy) / ups.play(i)   uppies: tap for a gesture, hold and move to wave
 // A pilot: {poll(dt): called each frame before the spider moves, axes(): what it holds}. The aim is the driver's
@@ -3549,6 +3572,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // aiming a leap (higher as the power builds) and reaches ahead in the first moments of the leap. Held (Q, the Uppies
   // button, the pad's Y) the player works them: up and down raises them, side to side tips one up and the other down;
   // a quick tap does a random gesture ----
+  // the aim's pitch at rest (a little down, along the surface), and how far the front eyes tilt from it: sitting back
+  // to look up, leaning forward to look down (radians)
+  const REST = -0.3, SIT = 0.7, LEAN = 0.5;
   const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
   const GESTURES = [ // u = seconds in; returns [left, right] lift
     { name: 'Uppies!', dur: 1.5, f: u => { const a = 0.2 + 0.8 * smooth01(u / 0.5); return [a, a]; } },
@@ -3564,16 +3590,33 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const rnd = opt.rnd || Math.random, fan = match.fan;
     const D = {
       sp, pilot: opt.pilot || null, charge: -1, eatT: 0, caught: 0, sneaking: false, riding: false, inp: null,
-      aim: { up: sp.up.slice(), h: [0, 0, 1], pitch: -0.3 },
+      aim: { up: sp.up.slice(), h: [0, 0, 1], pitch: REST },
+      gaze: REST, // the pitch the big front eyes look at: the aim's, but held still while a leap is held (see tilt)
       say() {}, feel() {},
     };
     const aim = D.aim;
     D.fwd = () => add(mul(aim.h, Math.cos(aim.pitch)), mul(aim.up, Math.sin(aim.pitch)));
     D.power = () => Math.min(1, D.charge / T.CHARGE);
-    D.look = (dx, dy) => { aim.h = norm(rot(aim.h, aim.up, -dx)); aim.pitch = clamp(aim.pitch - dy, -1.35, 1.3); };
-    D.aimDown = () => { if (sp.hanging()) { sp.cut(); sp.leap(sp.v); D.say('Let go!', 700); return; } if (sp.state === 'stick') D.charge = 0; };
-    D.aimUp = () => { if (D.charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(D.fwd(), D.power())); D.feel('leap'); ups.reach = true; } D.charge = -1; };
-    D.cancel = () => { D.charge = -1; };
+    // looking up and down: the aim, and the eyes with it (a held leap's aim moves alone: its arc goes above what it
+    // leaps at, and the eyes stay on that). The pounce instinct pitches a leap with setPitch, which leaves the eyes be
+    D.look = (dx, dy) => { aim.h = norm(rot(aim.h, aim.up, -dx)); aim.pitch = clamp(aim.pitch - dy, -1.35, 1.3); if (D.charge < 0 && dy) D.gaze = clamp(D.gaze - dy, -1.35, 1.3); };
+    D.setPitch = p => { aim.pitch = clamp(p, -1.35, 1.3); };
+    // how far the front eyes tilt from where they rest (radians, + up): the spider sits back to look up, leans forward
+    // to look down (a jumping spider tips its front up, and the retinas in its big eyes swing too). senses.js looks
+    // along it, climber.js tips the body (part of the way)
+    D.tilt = () => clamp(D.gaze - REST, -LEAN, SIT);
+    // a robot's up-and-down look, said outright (hunter.js, env.js): v -1..1, how far up (+) or down its eyes tip, all
+    // the way being as far as they go. Not nudged, as a person's mouse is: a brain's small habits and its practice's
+    // wobble would add up, tipping its eyes as far as they go. lookV() says it back. Not while a leap is held
+    D.lookAt = v => { if (D.charge >= 0) return; aim.pitch = D.gaze = REST + clamp(v, -1, 1) * (v > 0 ? SIT : LEAN); };
+    D.lookV = () => { const t = D.tilt(); return t > 0 ? t / SIT : t / LEAN; };
+    const done = () => { D.charge = -1; D.manual = false; aim.pitch = D.gaze; };
+    // a person setting how far a held leap goes (pilot.js): power up or down by dp (of the whole), and it no longer
+    // grows by itself
+    D.pushPower = dp => { if (D.charge < 0) return; D.manual = true; D.charge = clamp(D.charge + dp * T.CHARGE, 0, T.CHARGE); }; // a leap let go or dropped: the aim goes back to where the eyes look
+    D.aimDown = () => { if (sp.hanging()) { sp.cut(); sp.leap(sp.v); D.say('Let go!', 700); return; } if (sp.state === 'stick') { D.charge = 0; D.manual = false; } };
+    D.aimUp = () => { if (D.charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(D.fwd(), D.power())); D.feel('leap'); ups.reach = true; } if (D.charge >= 0) done(); };
+    D.cancel = () => { if (D.charge >= 0) done(); };
     D.glue = () => {
       const r = sp.glue();
       if (r) D.say({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
@@ -3620,12 +3663,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
         sp.uppiesWant = { w, l, r };
       },
     };
-    D.release = () => { D.charge = -1; ups.held = false; }; // the window lost focus: let go of everything
+    D.release = () => { if (D.charge >= 0) done(); ups.held = false; }; // the window lost focus: let go of everything
 
     // ---- each frame, before the spider moves: the aim held, the pilot's turn, the legs, and what it walks ----
     D.before = dt => {
-      if (D.charge >= 0) { D.charge += dt; if (sp.state !== 'stick') D.charge = -1; }
+      if (D.charge >= 0) { if (!D.manual) D.charge += dt; if (sp.state !== 'stick') done(); }
       if (D.charge >= 0) sp.face(D.fwd(), 8, dt);
+      sp.leanWant = D.tilt() * 0.5; // (the body tips half as far as the eyes: their retinas swing the rest)
       if (D.pilot) D.pilot.poll(dt);
       ups.tick(dt);
       D.inp = D.input(D.pilot ? D.pilot.axes() : null);
@@ -3644,10 +3688,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const q = turn(aim.up, sp.up, aim.h, damp(7, dt));
       aim.h = q(aim.h); aim.up = norm(q(aim.up)); aim.h = norm(flat(aim.h, aim.up));
     };
-    D.resetAim = () => { aim.up = sp.up.slice(); aim.h = [0, 0, 1]; aim.pitch = -0.3; D.charge = -1; };
+    D.resetAim = () => { aim.up = sp.up.slice(); aim.h = [0, 0, 1]; aim.pitch = D.gaze = REST; D.charge = -1; };
     return D;
   };
   YS.ClimbDriver.GESTURES = GESTURES;
+  YS.ClimbDriver.TILT = { REST, SIT, LEAN };
   // robots crab-walk too (their pilots' axes say crab): facing where they look, as a jumping spider keeps its big
   // front eyes on its prey, and as a person's spider now walks (so a brain copying her hunts moves as she did).
   // Off: robots face where they walk, as before phase 9 (to compare)
@@ -3762,7 +3807,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (best) tried = null;
       return best;
     }
-    const pitchTo = p => d.look(0, d.aim.pitch - p);
+    const pitchTo = p => d.setPitch(p); // (the leap's: the eyes stay where they look)
     // turn the aim to point (along the surface) straight at a place the front eyes have put a fly
     const aimAt = at => {
       const h = flat(sub(at, sp.p), d.aim.up); if (len(h) < 0.05) return;
@@ -3959,7 +4004,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // An action is held for one decision (YS.ENV.REPEAT frames of 1/60 s: a tenth of a second, a spider's
 // glance-and-hold), in the same terms as a person's controls:
 //   { move: [x, y],      walk right / ahead, -1..1 (on a line: y reels, x swings)
-//     look: [yaw, pitch], turn the aim this much over the decision (radians, + right / + down; at most ±LOOK)
+//     look: [yaw, pitch], yaw: turn the aim this much over the decision (radians, + right; at most ±LOOK). pitch:
+//                         where the eyes look, outright (-LOOK..LOOK, + down; ±LOOK as far as they tip: driver.js lookAt)
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
@@ -4122,6 +4168,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
         // has the spider (as hunter.js): it has the silk too (a glue mid-swing clamps the line early, and the swing misses)
         const own = !pouncing && !lined;
+        if (own) d.lookAt(-Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[1] || 0)) / E.LOOK); // where its eyes look, up or down (driver.js lookAt)
         if (own && a.glue) d.glue();
         if (own && a.snip) d.cutLine();
         if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
@@ -4137,7 +4184,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     };
     env.frame = () => {
       const M = env.match, d = env.d, sp = d.sp, info = env.info, lk = cur.lk, clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, +x || 0));
-      if (lk[0] || lk[1]) d.look(clampL(lk[0]) / E.REPEAT, clampL(lk[1]) / E.REPEAT);
+      if (lk[0]) d.look(clampL(lk[0]) / E.REPEAT, 0); // (up and down: said outright, in act)
       const y0 = sp.p[1];
       if (env.coach) env.coach.poll(E.DT); // it thinks on what the spider senses as the decision starts, like the brain
       M.step(E.DT);
@@ -4161,7 +4208,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       let reward = cur.reward;
       if (d.charge >= 0 || d.pilot.lining) did.leap = true;
       const n = did.n || 1;
-      info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
+      info.act = { move: [did.x / n, did.y / n], look: [did.yaw, -d.lookV() * E.LOOK], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
       did = null; cur = null;
       env.t += E.DT * E.REPEAT; env.steps++; info.steps = env.steps;
       for (const { gold, pounce } of meals) {
@@ -4234,6 +4281,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     let t = 0, next = 0, rec = null, letGo = false;
     const fresh = () => ({ hold: false, charging: false, release: false, glue: false, snip: false, light: false, fan: false });
     px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.setPitch = () => {}; // (a leap's pitch: the instinct's, nothing a brain says)
     px.glue = () => { rec.glue = true; }; px.cutLine = () => { rec.snip = true; };
     px.flip = k => { rec[k === 'light' ? 'light' : 'fan'] = true; };
     px.aimDown = () => { rec.hold = true; }; px.aimUp = () => { letGo = true; };
@@ -4438,8 +4486,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // The brain's inputs: the senses, then (brains made since phase 4, meta.memory) a short memory, YS.HUNTER.MEMORY:
 // what it did last decision, what its front eyes last saw and how long ago, and how long it has been watching prey.
 // A spider has that much: a jumping spider remembers prey that went out of sight, and knows what its legs just did.
-// The brain's outputs: walk x, y and look yaw, pitch (as numbers; look as a share of the most a tenth of a second
-// can turn), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
+// The brain's outputs: walk x, y and look yaw, pitch (as numbers; yaw as a share of the most a tenth of a second
+// can turn, pitch as how far up or down its eyes look, outright: driver.js lookAt), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
 // Practising (RL, the robot gym): the numbers are the middle of a bell curve (its width, meta.std, is learned too),
 // the yes/no ones a coin with those odds: YS.Hunter.sample rolls an action and says how likely it was (logp).
 (function (YS) {
@@ -4599,7 +4647,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       d.energy = Math.max(0, d.energy - E.DRAIN * dt);
       if ((d.caught || 0) > ate) { d.energy = Math.min(1, d.energy + ((d.caught || 0) - ate >= 3 ? E.GOLD_MEAL : E.MEAL)); ate = d.caught || 0; } // (a golden fly counts 3)
       if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } // (a swing: till it lands)
-      if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
+      if (look[0]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, 0); } // (up and down: said outright, below)
       if (t < next) return;
       next = t + 1 / HZ;
       const s = YS.SpiderSenses(match, d, {}), a = P.action = me.act(s.vec, P.keep); P.n++;
@@ -4607,7 +4655,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       // lining up under a wall fly: the instinct has the legs and the aim till it swings (then the pounce has it)
       if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
-      A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
+      A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look; d.lookAt(-a.look[1] / LOOK); // (where its eyes look: driver.js lookAt)
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
       // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often
@@ -4655,6 +4703,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // any moment), and presses: web, snip, light, fan, uppies, reset
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan', 'uppies', 'reset'];
   const r3 = x => Math.round(x * 1000) / 1000;
+  // the act's pitch: where the eyes look, up or down, as a brain says it (outright: driver.js lookAt), not how the
+  // mouse nudged it (old recordings kept the nudges; read now, those are about level)
+  const lookNow = d => -d.lookV() * (YS.HUNTER ? YS.HUNTER.LOOK : 0.6);
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
 
   YS.ClimbRecorder = function (match, d, opt) {
@@ -4666,7 +4717,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // every control the player has goes through these verbs: note each, then do it
     const wrap = (o, k, code, args = a => []) => { const f = o[k]; o[k] = function (...a) { note([code, ...args(a)]); return f.apply(this, a); }; };
     wrap(d, 'look', 'l', a => [a[0], a[1]]);
-    wrap(d, 'aimDown', 'd'); wrap(d, 'aimUp', 'u'); wrap(d, 'cancel', 'c'); wrap(d, 'release', 'r');
+    wrap(d, 'aimDown', 'd'); wrap(d, 'aimUp', 'u'); wrap(d, 'cancel', 'c'); wrap(d, 'release', 'r'); wrap(d, 'pushPower', 'p', a => [a[0]]);
     wrap(d, 'glue', 'g'); wrap(d, 'cutLine', 'x'); wrap(d, 'flip', 'f', a => [a[0]]);
     wrap(d.ups, 'down', 'qd'); wrap(d.ups, 'up', 'qu'); wrap(d.ups, 'move', 'qm', a => [a[0], a[1]]);
     // what each one counts as, in the tenth-of-a-second action
@@ -4711,7 +4762,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
       senses.push(q);
       const n = acc.n || 1;
-      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
+      acts.push([r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(lookNow(d)), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, acc.uppies, acc.reset]);
       for (const k in acc) acc[k] = 0;
     }
     function flush(last, end) {
@@ -4754,7 +4805,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const v = YS.SpiderSenses(match, d, { noise: 0 }).vec, q = new Int8Array(v.length);
       for (let i = 0; i < v.length; i++) q[i] = Math.round(Math.max(-1, Math.min(1, v[i])) * 127);
       senses.push(q);
-      const n = acc.n || 1, a = [r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(acc.pitch), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, 0, 0];
+      const n = acc.n || 1, a = [r3(acc.x / n), r3(acc.y / n), r3(acc.yaw), r3(lookNow(d)), acc.sneak, acc.leap, acc.glue, acc.snip, acc.light, acc.fan, 0, 0];
       a[WHO] = acc.her ? 2 : 1; a[TREAT] = acc.treat;
       if (acc.her) R.steered += SAMPLE;
       acts.push(a);
@@ -4805,7 +4856,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     let axes = { x: 0, y: 0, slow: false, sneak: false }, pollEv = [];
     const apply = ev => {
       const [k, a, b] = ev;
-      if (k === 'l') me.look(a, b); else if (k === 'd') me.aimDown(); else if (k === 'u') me.aimUp(); else if (k === 'c') me.cancel();
+      if (k === 'l') me.look(a, b); else if (k === 'd') me.aimDown(); else if (k === 'u') me.aimUp(); else if (k === 'c') me.cancel(); else if (k === 'p') me.pushPower(a);
       else if (k === 'r') me.release(); else if (k === 'g') me.glue(); else if (k === 'x') me.cutLine(); else if (k === 'f') me.flip(a);
       else if (k === 'qd') me.ups.down(); else if (k === 'qu') me.ups.up(); else if (k === 'qm') me.ups.move(a, b);
       else if (k === 'R') match.reset(me, crew.slot(), crew.alone());
@@ -4919,7 +4970,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // climb · eyes: the eye view, a small picture of what a spider's eight eyes tell it: its senses (senses.js), just as
 // a robot's brain gets them. Canvas 2D, drawn only while it's open (ten times a second, as often as a brain looks).
 //   const E = YS.EyeView(canvas)    E.draw(YS.SpiderSenses(match, driver))
-// Top: all the way round (behind at both ends), the four wide motion eyes, where only moving things show, as smudges:
+// Top: all the way round (behind at both ends), the four wide motion eyes, where only moving things show, as smudges
+// (the bright strip: where the front eyes look, up or down as the spider sits back or leans):
 // a direction, roughly how far, never what. Below: the big front pair's narrow tunnel, sharp, with each thing named
 // and its distance; how deep the view goes straight ahead tints it. The little eyes on top: light, left and right.
 // The leg hairs: a ring segment toward a fly's buzz.
@@ -4951,7 +5003,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
           const a = X(e.from * DEG), b = X(e.to * DEG);
           g.fillStyle = 'rgba(89,255,235,.07)'; g.fillRect(a, top + 2, b - a, bandH - 4);
         }
-        g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(-S.FRONT_CONE), top, X(S.FRONT_CONE) - X(-S.FRONT_CONE), bandH); // the front eyes, in the middle
+        // the front eyes, in the middle: as high or low as the spider looks (s.tilt: sitting back, leaning forward)
+        const tilt = s.tilt || 0, fy0 = Math.max(top, Y(tilt + S.FRONT_CONE)), fy1 = Math.min(top + bandH, Y(tilt - S.FRONT_CONE));
+        g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(X(-S.FRONT_CONE), top, X(S.FRONT_CONE) - X(-S.FRONT_CONE), bandH);
+        g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(X(-S.FRONT_CONE), fy0, X(S.FRONT_CONE) - X(-S.FRONT_CONE), fy1 - fy0);
         g.font = '10px system-ui'; g.fillStyle = 'rgba(163,179,197,.8)'; g.textBaseline = 'top';
         g.textAlign = 'left'; g.fillText('behind', 3, top + 2); g.textAlign = 'right'; g.fillText('behind', W - 3, top + 2);
         g.textAlign = 'center'; g.fillText('left', X(-90 * DEG), top + 2); g.fillText('right', X(90 * DEG), top + 2);
@@ -4980,6 +5035,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
           if (f.moving) { g.strokeStyle = k.c; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 3, 0, 2 * Math.PI); g.stroke(); }
           g.fillStyle = '#fff'; g.fillText(`${k.name}${f.stuck ? ' (stuck)' : ''} ${Math.round(f.dist)} cm`, x, y - r - 8);
         }
+        if (Math.abs(tilt) > 0.05) { g.fillStyle = 'rgba(163,179,197,.85)'; g.font = '11px system-ui'; g.fillText(`${tilt > 0 ? 'looking up' : 'looking down'} ${Math.round(Math.abs(tilt) / DEG)}°`, cx, cy + R + 10); g.font = '600 11px system-ui'; }
         if (!s.front.length) { g.fillStyle = 'rgba(163,179,197,.7)'; g.font = '11px system-ui'; g.fillText(deep < 0.15 ? 'a wall, close' : 'nothing ahead', cx, cy); }
       },
     };

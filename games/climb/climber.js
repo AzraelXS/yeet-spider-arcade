@@ -40,7 +40,7 @@
 
   YS.Climber = function (sdf) {
     const rig = YS.Spider(YS.World(), { walk: false, scale: SIZE }), legs = rig.legs, rest = rig.restLocal;
-    const C = { rig, uppies: { w: 0, l: 0, r: 0 }, uppiesWant: { w: 0, l: 0, r: 0 }, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false };
+    const C = { rig, uppies: { w: 0, l: 0, r: 0 }, uppiesWant: { w: 0, l: 0, r: 0 }, state: 'stick', p: [0, 0, 0], v: [0, 0, 0], n: [0, 1, 0], up: [0, 1, 0], f: [0, 0, 1], line: null, strands: [], airT: 0, y0: 0, land: null, hit: 0, squash: 0, full: false, lean: 0, leanWant: 0 }; // lean: the body tipped up (+) or down (radians), easing toward leanWant (driver.js tilt)
     const lens = legs.map(g => [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].map(([a, b]) => len(sub(rest[a], rest[b]))));
     const feet = legs.map(() => ({ p: [0, 0, 0], n: [0, 1, 0], from: null, t: 1 }));
     let acc = 0, landT = 0;
@@ -82,6 +82,7 @@
     C.puppet = (o, dt) => {
       const far = len(sub(o.p, C.p)) > 3 * L;
       if (o.u) C.uppiesWant = o.u;
+      C.leanWant = o.lt || 0;
       C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
       if (far) plant();
       stepFeet(dt);
@@ -249,6 +250,7 @@
     const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
     function stepFeet(dt) {
       const U = C.uppies, W = C.uppiesWant, k = damp(16, dt); // front legs ease toward where the game wants them
+      C.lean += ((C.state === 'stick' ? C.leanWant : 0) - C.lean) * damp(8, dt);
       U.w += ((C.hanging() ? 0 : W.w) - U.w) * damp(11, dt); U.l += (W.l - U.l) * k; U.r += (W.r - U.r) * k;
       const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
       const busy = [0, 1].map(k => feet.some((ft, l) => grp(l) === k && ft.t < 1));
@@ -279,6 +281,17 @@
       return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
     }
     C.drawFrame = drawFrame;
+    // the body as drawn, tipped by its lean: sitting back (up) rocks it on the abdomen, so the front rises; leaning
+    // forward rocks it on the front legs' hips. Only for show and the eyes: the mouth, the line and what it stands on
+    // stay with drawFrame
+    const LEAN_ON = [-1.3, 0.3]; // the pivot, z along the body (full-size units): sitting back, leaning forward
+    function tipped(F) {
+      const a = C.lean; if (Math.abs(a) < 1e-4) return F;
+      const c = Math.cos(a), s = Math.sin(a), pz = (a > 0 ? LEAN_ON[0] : LEAN_ON[1]) * SIZE;
+      const y = sub(mul(F.y, c), mul(F.z, s)), z = add(mul(F.z, c), mul(F.y, s));
+      return { o: sub(add(F.o, mul(F.z, pz)), mul(z, pz)), x: F.x, y, z };
+    }
+    C.eyeFrame = () => tipped(drawFrame());
     C.mouth = () => { const F = drawFrame(), M = YS.spiderShape.MOUTH; return add(F.o, add(mul(F.z, M[2] * SIZE), mul(F.y, M[1] * SIZE))); };
     // where the line meets the spider, as points after the line's last fixed point: it leaves from the spinnerets at
     // the tip of the abdomen; hanging, the front feet hold it above the head (hand over hand) and the dragline runs
@@ -300,7 +313,7 @@
     }
     // joint positions, indexed like a YS.Spider's particles
     C.pose = () => {
-      const F = drawFrame(), R = [];
+      const F = tipped(drawFrame()), R = [];
       for (const i of rig.body) R[i] = toWorld(F, rest[i]);
       legs.forEach((g, l) => {
         const L = lens[l], total = L[0] + L[1] + L[2], hip = R[g.hip];

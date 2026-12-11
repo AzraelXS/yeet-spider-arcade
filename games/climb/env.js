@@ -7,7 +7,8 @@
 // An action is held for one decision (YS.ENV.REPEAT frames of 1/60 s: a tenth of a second, a spider's
 // glance-and-hold), in the same terms as a person's controls:
 //   { move: [x, y],      walk right / ahead, -1..1 (on a line: y reels, x swings)
-//     look: [yaw, pitch], turn the aim this much over the decision (radians, + right / + down; at most ±LOOK)
+//     look: [yaw, pitch], yaw: turn the aim this much over the decision (radians, + right; at most ±LOOK). pitch:
+//                         where the eyes look, outright (-LOOK..LOOK, + down; ±LOOK as far as they tip: driver.js lookAt)
 //     sneak, leap,        held: leap held is aiming (power builds for T.CHARGE s), let go to leap
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
@@ -170,6 +171,7 @@
         // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
         // has the spider (as hunter.js): it has the silk too (a glue mid-swing clamps the line early, and the swing misses)
         const own = !pouncing && !lined;
+        if (own) d.lookAt(-Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[1] || 0)) / E.LOOK); // where its eyes look, up or down (driver.js lookAt)
         if (own && a.glue) d.glue();
         if (own && a.snip) d.cutLine();
         if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
@@ -185,7 +187,7 @@
     };
     env.frame = () => {
       const M = env.match, d = env.d, sp = d.sp, info = env.info, lk = cur.lk, clampL = x => Math.max(-E.LOOK, Math.min(E.LOOK, +x || 0));
-      if (lk[0] || lk[1]) d.look(clampL(lk[0]) / E.REPEAT, clampL(lk[1]) / E.REPEAT);
+      if (lk[0]) d.look(clampL(lk[0]) / E.REPEAT, 0); // (up and down: said outright, in act)
       const y0 = sp.p[1];
       if (env.coach) env.coach.poll(E.DT); // it thinks on what the spider senses as the decision starts, like the brain
       M.step(E.DT);
@@ -209,7 +211,7 @@
       let reward = cur.reward;
       if (d.charge >= 0 || d.pilot.lining) did.leap = true;
       const n = did.n || 1;
-      info.act = { move: [did.x / n, did.y / n], look: [did.yaw, did.pitch], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
+      info.act = { move: [did.x / n, did.y / n], look: [did.yaw, -d.lookV() * E.LOOK], sneak: did.sneak, leap: did.leap, glue: did.glue, snip: did.snip, light: did.light, fan: did.fan };
       did = null; cur = null;
       env.t += E.DT * E.REPEAT; env.steps++; info.steps = env.steps;
       for (const { gold, pounce } of meals) {
@@ -282,6 +284,7 @@
     let t = 0, next = 0, rec = null, letGo = false;
     const fresh = () => ({ hold: false, charging: false, release: false, glue: false, snip: false, light: false, fan: false });
     px.look = (x, y) => { want[0] += x; want[1] += y; };
+    px.setPitch = () => {}; // (a leap's pitch: the instinct's, nothing a brain says)
     px.glue = () => { rec.glue = true; }; px.cutLine = () => { rec.snip = true; };
     px.flip = k => { rec[k === 'light' ? 'light' : 'fan'] = true; };
     px.aimDown = () => { rec.hold = true; }; px.aimUp = () => { letGo = true; };

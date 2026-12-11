@@ -148,8 +148,11 @@ exactly the game a person does:
   the same from the same controls, every time. Each match has its own copy of the kitchen's solids (`sdf.js`), and
   `sdf.solid(p)` looks only at the ones near p (a grid made as it goes, giving exactly the answer a full look would).
 - **driver.js** `YS.ClimbDriver(climber, match)`: one spider's controls, the only way anything plays it. Verbs:
-  `look(dx, dy)` (turn the aim: "ahead", and where a leap goes), `aimDown()` / `aimUp()` (hold to power a leap,
-  let go to leap), `glue()`, `cutLine()`, `flip('light' | 'fan')`, `ups.down/up/move/play` (uppies); and axes
+  `look(dx, dy)` (turn the aim: "ahead", and where a leap goes; up and down also tip the big front eyes, `tilt()`:
+  the spider sits back to look up, up to 40°, and leans forward to look down, up to 29°, its drawn body tipping half
+  as far; while a leap is held they stay put, and the aim goes back to them when it ends), `setPitch(p)` (a leap's
+  pitch alone: the pounce instinct's), `aimDown()` / `aimUp()` (hold to power a leap, let go to leap; `pushPower(dp)`:
+  a person setting how far, by looking up or down while holding, after which it stops building by itself), `glue()`, `cutLine()`, `flip('light' | 'fan')`, `ups.down/up/move/play` (uppies); and axes
   `{x, y, slow, sneak, crab}` from its pilot. A pilot is `{poll(dt), axes()}`. `crab`: the crab walk, the spider
   keeps facing ahead (its aim) as it walks, so x steps sideways and y < 0 backs up (else it turns to face where it
   walks). A person's hands always crab; robots do while `YS.ClimbDriver.ROBOT_CRAB` (true since phase 9). A
@@ -166,7 +169,7 @@ exactly the game a person does:
   setting, by brain name (`'b:' + name`), for the brains page.
 - **The eye view** (eyes.js `YS.EyeView(canvas)`, game.js; the Eyes button, V): a small panel of what a spider's
   eyes tell it, drawn from `YS.SpiderSenses` ten times a second, only while open: the four motion eyes all the way
-  round (moving things as smudges), the front eyes' tunnel (each thing named, with its distance; depth tints it),
+  round (moving things as smudges; a bright strip shows how high or low the front eyes look), the front eyes' tunnel (each thing named, with its distance; depth tints it),
   the light eyes and the buzz. V cycles: the spider being driven, each robot, off. It only reads (no noise, no
   randomness), so play is unchanged with it open.
 - **The brain view** (brainview.js `YS.BrainView(canvas, {inputs, outputs})`, game.js; the Brain button, N, shown
@@ -180,7 +183,8 @@ exactly the game a person does:
 - **scene.js** `YS.ClimbScene(g, sdf)`: the drawing helpers (kitchen shapes, silk, lines, shadows, the fading
   spider, `spiderOf(climber, {look, squint, eat})`), shared by the Fly hunt and the brains page's clips.
 - **senses.js** `YS.SpiderSenses(match, driver, {noise})`: what one spider can tell, the way a jumping spider can:
-  the big front eyes (a narrow cone: what, exactly where, how far, still things too, plus depth straight ahead), the
+  the big front eyes (a narrow cone, tipped up or down as the spider looks, `driver.tilt()`: what, exactly where, how
+  far, still things too, plus depth straight ahead; `s.tilt`), the
   side eyes (motion only: exact bearing, rough distance, never what), the little top eyes (light, left and right),
   the leg hairs (the nearest fly's buzz) and its own body. Line of sight for everything. `s.vec` is a
   `Float32Array(YS.SENSES.size)` laid out by `YS.SENSES.layout` (named and grouped, for a brain and its view).

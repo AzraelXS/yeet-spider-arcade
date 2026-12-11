@@ -9,8 +9,8 @@
 // The brain's inputs: the senses, then (brains made since phase 4, meta.memory) a short memory, YS.HUNTER.MEMORY:
 // what it did last decision, what its front eyes last saw and how long ago, and how long it has been watching prey.
 // A spider has that much: a jumping spider remembers prey that went out of sight, and knows what its legs just did.
-// The brain's outputs: walk x, y and look yaw, pitch (as numbers; look as a share of the most a tenth of a second
-// can turn), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
+// The brain's outputs: walk x, y and look yaw, pitch (as numbers; yaw as a share of the most a tenth of a second
+// can turn, pitch as how far up or down its eyes look, outright: driver.js lookAt), then one "how sure" (a logit) for each of sneak, leap held, web, snip, light, fan.
 // Practising (RL, the robot gym): the numbers are the middle of a bell curve (its width, meta.std, is learned too),
 // the yes/no ones a coin with those odds: YS.Hunter.sample rolls an action and says how likely it was (logp).
 (function (YS) {
@@ -170,7 +170,7 @@
       d.energy = Math.max(0, d.energy - E.DRAIN * dt);
       if ((d.caught || 0) > ate) { d.energy = Math.min(1, d.energy + ((d.caught || 0) - ate >= 3 ? E.GOLD_MEAL : E.MEAL)); ate = d.caught || 0; } // (a golden fly counts 3)
       if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } // (a swing: till it lands)
-      if (look[0] || look[1]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, look[1] * k); }
+      if (look[0]) { const k = Math.min(1, dt * HZ); d.look(look[0] * k, 0); } // (up and down: said outright, below)
       if (t < next) return;
       next = t + 1 / HZ;
       const s = YS.SpiderSenses(match, d, {}), a = P.action = me.act(s.vec, P.keep); P.n++;
@@ -178,7 +178,7 @@
       // lining up under a wall fly: the instinct has the legs and the aim till it swings (then the pounce has it)
       if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
-      A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look;
+      A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look; d.lookAt(-a.look[1] / LOOK); // (where its eyes look: driver.js lookAt)
       if (a.glue) d.glue();
       if (a.snip) d.cutLine();
       // the room's switches are everyone's: a robot flips one at most every FLIP_EVERY s (a brain that taps them often

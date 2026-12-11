@@ -3,6 +3,8 @@
 //   axes {x, y, slow, sneak}   x/y -1..1: walk right/ahead (on a line: y reels, x swings); slow: Shift's crawl
 //   look(dx, dy)               turn the aim (radians): where "ahead" is, and where a leap goes
 //   aimDown() / aimUp()        hold to aim a leap (power builds for T.CHARGE seconds), let go to leap; hanging: let go of the line
+//   pushPower(dp)              a person setting a held leap's power (then it stops building)
+//   setPitch(p) · tilt() · lookAt(v) / lookV()   a leap's pitch alone · the front eyes' tilt · a robot's up-down look, outright
 //   glue() · cutLine() · flip('light' | 'fan')
 //   ups.down() / ups.up() / ups.move(dx, dy) / ups.play(i)   uppies: tap for a gesture, hold and move to wave
 // A pilot: {poll(dt): called each frame before the spider moves, axes(): what it holds}. The aim is the driver's
@@ -16,6 +18,9 @@
   // aiming a leap (higher as the power builds) and reaches ahead in the first moments of the leap. Held (Q, the Uppies
   // button, the pad's Y) the player works them: up and down raises them, side to side tips one up and the other down;
   // a quick tap does a random gesture ----
+  // the aim's pitch at rest (a little down, along the surface), and how far the front eyes tilt from it: sitting back
+  // to look up, leaning forward to look down (radians)
+  const REST = -0.3, SIT = 0.7, LEAN = 0.5;
   const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
   const GESTURES = [ // u = seconds in; returns [left, right] lift
     { name: 'Uppies!', dur: 1.5, f: u => { const a = 0.2 + 0.8 * smooth01(u / 0.5); return [a, a]; } },
@@ -31,16 +36,33 @@
     const rnd = opt.rnd || Math.random, fan = match.fan;
     const D = {
       sp, pilot: opt.pilot || null, charge: -1, eatT: 0, caught: 0, sneaking: false, riding: false, inp: null,
-      aim: { up: sp.up.slice(), h: [0, 0, 1], pitch: -0.3 },
+      aim: { up: sp.up.slice(), h: [0, 0, 1], pitch: REST },
+      gaze: REST, // the pitch the big front eyes look at: the aim's, but held still while a leap is held (see tilt)
       say() {}, feel() {},
     };
     const aim = D.aim;
     D.fwd = () => add(mul(aim.h, Math.cos(aim.pitch)), mul(aim.up, Math.sin(aim.pitch)));
     D.power = () => Math.min(1, D.charge / T.CHARGE);
-    D.look = (dx, dy) => { aim.h = norm(rot(aim.h, aim.up, -dx)); aim.pitch = clamp(aim.pitch - dy, -1.35, 1.3); };
-    D.aimDown = () => { if (sp.hanging()) { sp.cut(); sp.leap(sp.v); D.say('Let go!', 700); return; } if (sp.state === 'stick') D.charge = 0; };
-    D.aimUp = () => { if (D.charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(D.fwd(), D.power())); D.feel('leap'); ups.reach = true; } D.charge = -1; };
-    D.cancel = () => { D.charge = -1; };
+    // looking up and down: the aim, and the eyes with it (a held leap's aim moves alone: its arc goes above what it
+    // leaps at, and the eyes stay on that). The pounce instinct pitches a leap with setPitch, which leaves the eyes be
+    D.look = (dx, dy) => { aim.h = norm(rot(aim.h, aim.up, -dx)); aim.pitch = clamp(aim.pitch - dy, -1.35, 1.3); if (D.charge < 0 && dy) D.gaze = clamp(D.gaze - dy, -1.35, 1.3); };
+    D.setPitch = p => { aim.pitch = clamp(p, -1.35, 1.3); };
+    // how far the front eyes tilt from where they rest (radians, + up): the spider sits back to look up, leans forward
+    // to look down (a jumping spider tips its front up, and the retinas in its big eyes swing too). senses.js looks
+    // along it, climber.js tips the body (part of the way)
+    D.tilt = () => clamp(D.gaze - REST, -LEAN, SIT);
+    // a robot's up-and-down look, said outright (hunter.js, env.js): v -1..1, how far up (+) or down its eyes tip, all
+    // the way being as far as they go. Not nudged, as a person's mouse is: a brain's small habits and its practice's
+    // wobble would add up, tipping its eyes as far as they go. lookV() says it back. Not while a leap is held
+    D.lookAt = v => { if (D.charge >= 0) return; aim.pitch = D.gaze = REST + clamp(v, -1, 1) * (v > 0 ? SIT : LEAN); };
+    D.lookV = () => { const t = D.tilt(); return t > 0 ? t / SIT : t / LEAN; };
+    const done = () => { D.charge = -1; D.manual = false; aim.pitch = D.gaze; };
+    // a person setting how far a held leap goes (pilot.js): power up or down by dp (of the whole), and it no longer
+    // grows by itself
+    D.pushPower = dp => { if (D.charge < 0) return; D.manual = true; D.charge = clamp(D.charge + dp * T.CHARGE, 0, T.CHARGE); }; // a leap let go or dropped: the aim goes back to where the eyes look
+    D.aimDown = () => { if (sp.hanging()) { sp.cut(); sp.leap(sp.v); D.say('Let go!', 700); return; } if (sp.state === 'stick') { D.charge = 0; D.manual = false; } };
+    D.aimUp = () => { if (D.charge >= 0 && sp.state === 'stick') { sp.leap(sp.leapV(D.fwd(), D.power())); D.feel('leap'); ups.reach = true; } if (D.charge >= 0) done(); };
+    D.cancel = () => { if (D.charge >= 0) done(); };
     D.glue = () => {
       const r = sp.glue();
       if (r) D.say({ anchor: 'Safety line on', strand: 'Web strand placed', clamp: 'Line caught' }[r], 800);
@@ -87,12 +109,13 @@
         sp.uppiesWant = { w, l, r };
       },
     };
-    D.release = () => { D.charge = -1; ups.held = false; }; // the window lost focus: let go of everything
+    D.release = () => { if (D.charge >= 0) done(); ups.held = false; }; // the window lost focus: let go of everything
 
     // ---- each frame, before the spider moves: the aim held, the pilot's turn, the legs, and what it walks ----
     D.before = dt => {
-      if (D.charge >= 0) { D.charge += dt; if (sp.state !== 'stick') D.charge = -1; }
+      if (D.charge >= 0) { if (!D.manual) D.charge += dt; if (sp.state !== 'stick') done(); }
       if (D.charge >= 0) sp.face(D.fwd(), 8, dt);
+      sp.leanWant = D.tilt() * 0.5; // (the body tips half as far as the eyes: their retinas swing the rest)
       if (D.pilot) D.pilot.poll(dt);
       ups.tick(dt);
       D.inp = D.input(D.pilot ? D.pilot.axes() : null);
@@ -111,10 +134,11 @@
       const q = turn(aim.up, sp.up, aim.h, damp(7, dt));
       aim.h = q(aim.h); aim.up = norm(q(aim.up)); aim.h = norm(flat(aim.h, aim.up));
     };
-    D.resetAim = () => { aim.up = sp.up.slice(); aim.h = [0, 0, 1]; aim.pitch = -0.3; D.charge = -1; };
+    D.resetAim = () => { aim.up = sp.up.slice(); aim.h = [0, 0, 1]; aim.pitch = D.gaze = REST; D.charge = -1; };
     return D;
   };
   YS.ClimbDriver.GESTURES = GESTURES;
+  YS.ClimbDriver.TILT = { REST, SIT, LEAN };
   // robots crab-walk too (their pilots' axes say crab): facing where they look, as a jumping spider keeps its big
   // front eyes on its prey, and as a person's spider now walks (so a brain copying her hunts moves as she did).
   // Off: robots face where they walk, as before phase 9 (to compare)

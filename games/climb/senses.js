@@ -3,7 +3,8 @@
 //   const s = YS.SpiderSenses(match, driver, { noise })   s.vec: Float32Array(YS.SENSES.size); the rest says the same
 //   in plain parts (front, blips, buzz, light, depth, body), for a scripted robot and for showing what it sees.
 //
-// Eight eyes, as on Phidippus audax, all on the body (which way the body faces, not the camera):
+// Eight eyes, as on Phidippus audax, all on the body (which way the body faces, not the camera). The big front pair
+// tip up and down as the spider looks (driver.js tilt: it sits back, or leans; its retinas swing too); the rest stay:
 //   AME (2, the big front pair): a narrow cone straight ahead, sharp. They see still things too: what each one is
 //     (a fly, a golden fly, a spider, a fan blade), exactly where (bearing) and how far, whether it moves or is stuck
 //     in silk. Plus how deep the view is straight ahead (their depth sense: how far the surface is along 5 rays).
@@ -76,11 +77,17 @@
   // opt: {noise: radians of wobble in every bearing, rnd}
   YS.SpiderSenses = function (match, d, opt = {}) {
     const sp = d.sp, sdf = match.sdf, rnd = opt.rnd || Math.random, noise = opt.noise || 0;
-    const F = sp.drawFrame(), SH = YS.spiderShape, eye = outF(F, mul([0, 0.3, SH.FACE_Z], T.SIZE));
+    const F = sp.drawFrame(), SH = YS.spiderShape, eye = outF(sp.eyeFrame ? sp.eyeFrame() : F, mul([0, 0.3, SH.FACE_Z], T.SIZE)); // (the face, as the body leans)
+    // the big front eyes look along the body tipped up or down as far as it looks (driver.js tilt): sitting back to see
+    // a fly on a shelf above, leaning forward to see one below the edge. Everything else is the body's own
+    const tilt = d.tilt ? d.tilt() : 0, c = Math.cos(tilt), sn = Math.sin(tilt);
+    const G = { x: F.x, y: sub(mul(F.y, c), mul(F.z, sn)), z: add(mul(F.z, c), mul(F.y, sn)) };
     const v = new Float32Array(S.size);
-    const local = q => { const r = sub(q, eye); return [dot(r, F.x), dot(r, F.y), dot(r, F.z)]; };
-    const bearing = (q, n = noise) => { const l = local(q); return { yaw: Math.atan2(-l[0], l[2]) + (n && gauss(rnd) * n), pitch: Math.atan2(l[1], Math.hypot(l[0], l[2])) + (n && gauss(rnd) * n), dist: len(l) }; };
-    const dir = (yaw, pitch) => add(add(mul(F.z, Math.cos(pitch) * Math.cos(yaw)), mul(F.x, -Math.cos(pitch) * Math.sin(yaw))), mul(F.y, Math.sin(pitch)));
+    const localIn = (E, q) => { const r = sub(q, eye); return [dot(r, E.x), dot(r, E.y), dot(r, E.z)]; };
+    const bearingIn = (E, q, n = noise) => { const l = localIn(E, q); return { yaw: Math.atan2(-l[0], l[2]) + (n && gauss(rnd) * n), pitch: Math.atan2(l[1], Math.hypot(l[0], l[2])) + (n && gauss(rnd) * n), dist: len(l) }; };
+    const bearing = (q, n) => bearingIn(F, q, n), gazeAt = (q, n) => bearingIn(G, q, n);
+    const dirIn = (E, yaw, pitch) => add(add(mul(E.z, Math.cos(pitch) * Math.cos(yaw)), mul(E.x, -Math.cos(pitch) * Math.sin(yaw))), mul(E.y, Math.sin(pitch)));
+    const dir = (yaw, pitch) => dirIn(G, yaw, pitch);
     // how far the eye sees from a toward b before something solid is in the way: a march along the line, in steps of
     // at least 0.35 cm (an eye just above a worktop looks along it, and finer steps there cost far more than they tell),
     // over only the solids whose bounding balls come near the line. That is exact for what blocks it: a solid whose
@@ -102,12 +109,12 @@
       return D;
     };
     const clear = (q, dist) => march(eye, q) >= dist - 0.4 * L;
-    const out = { vec: v, front: [], blips: [], buzz: null, light: { left: 0, right: 0 }, depth: [], eye, frame: F };
+    const out = { vec: v, front: [], blips: [], buzz: null, light: { left: 0, right: 0 }, depth: [], eye, frame: F, tilt };
 
     // ---- the front eyes ----
     const all = things(match, d), front = [];
     for (const t of all) {
-      const b = bearing(t.p);
+      const b = gazeAt(t.p);
       if (b.dist > S.FRONT_RANGE || Math.hypot(b.yaw, b.pitch) > S.FRONT_CONE || !clear(t.p, b.dist)) continue;
       const dist = b.dist * (1 + (noise && 0.1 * gauss(rnd) * noise));
       front.push({ kind: t.kind, yaw: b.yaw, pitch: b.pitch, dist, moving: t.speed > S.MOVE_MIN, stuck: t.stuck, at: add(eye, mul(dir(b.yaw, b.pitch), dist)) });

@@ -2,6 +2,7 @@
 // on-screen buttons and a game controller, all turned into the driver's verbs (driver.js), the same ones a robot uses.
 //   const pilot = YS.HumanPilot(driver, { canvas, reset, toggleSound, robot, wheel, treat, zoomRange, zoom(f) })   driver.pilot = pilot
 //   pilot.drive(otherDriver)   the same hands on another spider's controls (taking the wheel of a robot), and back
+// Holding a leap, looking up and down (mouse, right stick, right thumb) sets how far it goes, with the arc to show it.
 // The game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
 // X or RB glues a web, B or LB snips, LT sneaks, Y uppies, View resets, Menu mutes. Xbox pads report the 'standard'
 // layout in Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5) is handled too.
@@ -28,16 +29,19 @@
     addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') d.aimUp(); else if (e.code === 'KeyQ') d.ups.up(); });
     addEventListener('blur', () => { keys.clear(); d.release(); });
     const locked = P.locked = () => document.pointerLockElement === canvas;
+    // looking (radians: right, down). Holding a leap, up and down say how far it goes instead (up: further), from where
+    // it has got to; it stops growing by itself once moved, and the eyes stay where they looked when it was pressed
+    const look = (dx, dy) => { if (d.charge >= 0) { d.look(dx, 0); if (dy) d.pushPower(-dy * 1.5); } else d.look(dx, dy); };
     canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) d.aimDown(); else if (e.button === 2) d.glue(); } });
     addEventListener('mouseup', e => { if (locked() && e.button === 0) d.aimUp(); });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
-    document.addEventListener('mousemove', e => { if (d.ups.held) d.ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) d.look(e.movementX * 0.0026, e.movementY * 0.0026); });
+    document.addEventListener('mousemove', e => { if (d.ups.held) d.ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) look(e.movementX * 0.0026, e.movementY * 0.0026); });
     document.addEventListener('pointerlockchange', () => { if (!locked()) d.cancel(); });
     let stickId = null;
     YS.Pointers(canvas, {
       down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; return true; },
       drag(p, dx, dy) {
-        if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !d.ups.held) d.look(dx * 0.006, dy * 0.006);
+        if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !d.ups.held) look(dx * 0.006, dy * 0.006);
       },
       up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
       zoomRange: o.zoomRange, zoom: o.zoom,
@@ -65,8 +69,8 @@
       const lm = Math.hypot(Ls[0], Ls[1]);
       pad.sneak = LT > 0.35 || lm > 0 && lm < 0.55;
       const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed; holding Y it works the uppies instead
-      if (bt(3) && rl > 0) d.ups.move(R[0] * 3 * dt, R[1] * 3 * dt);
-      else if (rl > 0) d.look(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
+      if (bt(3) && rl > 0) d.ups.move(R[0] * (2 + 6 * rl) * dt, R[1] * (2 + 6 * rl) * dt); // (as quick as a mouse, pushed all the way)
+      else if (rl > 0) look(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
       const now = {
         leap: bt(0) || RT > 0.5, glue: bt(2) || bt(5), snip: bt(1) || bt(4),
         reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7), uppies: bt(3),
@@ -79,7 +83,7 @@
     }
     // a little rumble, where the pad and browser support it
     P.rumble = (strong, weak, ms) => { const a = pad.gp && pad.gp.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); };
-    addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim, let go to leap. X webs, B snips, LT sneaks. Tap Y for uppies, hold Y and use the right stick to wave.'; });
+    addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT sneaks. Tap Y for uppies, hold Y and use the right stick to wave.'; });
     addEventListener('gamepaddisconnected', () => YS.ui.toast('Controller gone', 1200));
 
     const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
