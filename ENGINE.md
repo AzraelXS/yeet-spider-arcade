@@ -288,7 +288,7 @@ exactly the game a person does:
   change in that (potential-based, so they can't be farmed). For the first 30 lessons it also keeps copying the
   scripted robot a little (and, ticked, the player's lessons). It moves up a level when its last 40 hunts there average `YS.ENV.CURRICULUM[level]`
   flies a minute (about 60% of the steady scripted robot), or, once it's halfway there, when it hunts that well its own way
-  (unrolled, as in the Fly hunt: 14 set hunts, every 10 lessons). A curve for each level, a row for each lesson, and a hack watch (falls, fan rides, switch flips,
+  (unrolled, as in the Fly hunt: 14 set hunts, every 10 lessons; on a level below the highest it ever reached, straight away and whatever it rolls). Before a Train, a level it falls clearly short on (under 75% of the goal, its own way) sends it back there to climb up again. A curve for each level, a row for each lesson, and a hack watch (falls, fan rides, switch flips,
   hints earned without catches). **How does it hunt?** benches the brain, the scripted robot and random buttons on the same seeds, or (every level) the brain against the scripted
   robot at each practice level. **Lessons from the Fly hunt** (shown with recordings): fine-tunes the open brain by
   copying its lessons: what the player did at the wheel (3 times over), what the brain did in the 2 s before each

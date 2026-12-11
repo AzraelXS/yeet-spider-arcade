@@ -315,8 +315,10 @@ async function measure(hunts = 12) {
 }
 // before a Train: has it slipped on a level below where it is? (a change to the game can do that: new eyes, say)
 // A few hunts each, its own way, from the first; one it falls short on gets more hunts before it counts, so a bad
-// run of luck doesn't send it back. -> the lowest level it fails, or `upTo` if none
-const RECHECK = { hunts: 8, more: 16 };
+// run of luck doesn't send it back, and it counts only when clearly short (under SLIP of the bar): a brain that
+// passed level 12 caught 5.8 flies a minute on level 1, whose bar is 6, and was sent back to the start for it.
+// -> the lowest level it fails, or `upTo` if none
+const RECHECK = { hunts: 8, more: 16 }, SLIP = 0.75;
 async function slipped(upTo, onLevel) {
   for (let L = 0; L < upTo; L++) {
     const need = ENV.CURRICULUM[L]; if (need === undefined) return L;
@@ -324,7 +326,7 @@ async function slipped(upTo, onLevel) {
     const a = await bench({ level: L, policy: 'brain', hunts: RECHECK.hunts });
     if (a.perMin >= need) continue;
     const b = await bench({ level: L, policy: 'brain', hunts: RECHECK.more });
-    if ((a.perMin * a.hunts * a.minutes + b.perMin * b.hunts * b.minutes) / (a.hunts * a.minutes + b.hunts * b.minutes) < need) return L;
+    if ((a.perMin * a.hunts * a.minutes + b.perMin * b.hunts * b.minutes) / (a.hunts * a.minutes + b.hunts * b.minutes) < need * SLIP) return L;
   }
   return upTo;
 }
@@ -483,10 +485,13 @@ async function practise(opt = {}) {
       // Its practice hunts roll their actions (a wobble on every walk and look, and coin tosses for the buttons), and
       // hunt worse than it does for real (the Fly hunt plays its likelier choices): at level 2 it caught 0.3 flies a
       // minute rolling and 0.65 for real. So once it is halfway there, every OWN_EVERY lessons it also hunts its own
-      // way, on OWN_HUNTS set hunts, and that counts too
+      // way, on OWN_HUNTS set hunts, and that counts too. Climbing back through levels it passed before (opt.back: the
+      // level it had reached), it hunts its own way straight away and every OWN_EVERY lessons after, however it rolls: a leap-happy brain can
+      // catch nothing rolling (every leap a coin toss) and plenty for real, and would never get to show it
       const need = ENV.CURRICULUM[P.level], enough = (lastHunts[P.level] || []).length >= 20;
       let up = need !== undefined && enough && perMin[P.level] >= need;
-      if (need !== undefined && enough && !up && !warm && perMin[P.level] >= need / 2 && it - ownAt >= OWN_EVERY) {
+      const again = P.level < (opt.back || 0); // (and needn't wait for 20 rolled hunts first)
+      if (need !== undefined && !up && !warm && (again || enough && perMin[P.level] >= need / 2) && it - ownAt >= OWN_EVERY) {
         ownAt = it; const own = await bench({ level: P.level, policy: 'brain', hunts: OWN_HUNTS });
         row.own = own.perMin; up = own.perMin >= need;
       }
@@ -720,7 +725,10 @@ async function trainSimple(name, b) {
       }
     }
     if ($('sstop').disabled) throw new Error('stopped');
+    // back: the highest level it ever reached (its curve), for climbing back through the ones below it: a Train that
+    // was stopped part way back keeps that
     let from = Math.max(0, Math.min(TOP, Math.floor(levelOf(brain.meta) ?? brain.meta.level ?? 0)));
+    const back = Math.min(TOP, Math.floor(Math.max(0, ...YS.Hunter.curve.points(brain.meta).map(p => p.skill))));
     if (from > 0) { // has it slipped on an easier level? then it starts there, and climbs back up
       const low = await slipped(from, L => sout(learned + `${name} checks it can still do the easier levels: ${levelText(L)}…`));
       if ($('sstop').disabled) throw new Error('stopped');
@@ -729,7 +737,7 @@ async function trainSimple(name, b) {
     }
     sout(learned + `Step 2 of 2: ${name} practises, starting at ${levelText(from)}…`); started = true;
     const climb = [], tp = performance.now(); $('sclimb').hidden = false; climbFrom = levelOf(brain.meta) ?? from; drawClimb(climb);
-    await practise({ iters: lessons, level: from, lessons: false, picks: false, onLesson: row => {
+    await practise({ iters: lessons, level: from, back, lessons: false, picks: false, onLesson: row => {
       const here0 = row.own ?? row.here, m = (performance.now() - tp) / 60000;
       if (here0 != null && (practising.hist.length > 2 || row.up)) climb.push({ m, sk: YS.ClimbEnv.skill(row.level, here0) }); // (once it has hunted enough there to tell)
       if (row.up) climb.push({ m, sk: row.level + 1, up: true });
