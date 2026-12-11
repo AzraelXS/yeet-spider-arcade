@@ -10,7 +10,7 @@ const sp = match.climber(KIT.start), me = match.add(YS.ClimbDriver(sp, match, { 
 // playing together, when served by the home server (together.js). Each spider starts in its own spot along the
 // counter (the server's number for the page picks it); one still waiting at the start when the others are found
 // moves over to it
-const crew = match.crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < L) sp.place(startAt(n)); }, fan);
+const crew = match.crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < L) sp.place(startAt(n)); }, fan, { cooker: match.cooker });
 
 const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
 const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085 });
@@ -68,6 +68,7 @@ me.feel = (kind, x) => {
   else if (kind === 'fling') rumble(0.6, 0.6, 250);
   else if (kind === 'lineCut') rumble(0.3, 0.3, 120);
   else if (kind === 'caught') rumble(0.5, 0.2, 150);
+  else if (kind === 'burn') { sfx.yelp(); sfx.sizzle(1); cam.shake(0.2, 0.4 * L); rumble(0.6, 0.8, 220); }
   else if (kind === 'thud') { cam.shake(0.25, 0.6 * L); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
 };
 const flip = me.flip;
@@ -388,6 +389,22 @@ const sfx = (() => {
         if (pan) pan.pan.setTargetAtTime(clamp(dot(norm(sub(best.p, cam.eye)), cam.basis.x), -1, 1) * 0.8, t, 0.05);
       }
     },
+    // a fly hitting a hot ring: a crackling hiss (k: how loud, 0..1, for how near)
+    sizzle(k = 1) {
+      if (!ac || !on) return;
+      const t = ac.currentTime, n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.7, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) { const u = i / d.length; d[i] = (Math.random() * 2 - 1) * (1 - u) * (1 - u) * (Math.random() < 0.02 ? 3 : 0.5); }
+      const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+      n.buffer = buf; const g2 = ac.createGain(); g2.gain.value = 0.22 * k; n.connect(hp); hp.connect(g2); g2.connect(ac.destination); n.start(t);
+    },
+    // a spider with hot feet: a squeaky "eep!" that jumps up and wobbles down
+    yelp() {
+      if (!ac || !on) return;
+      const t = ac.currentTime, o = ac.createOscillator(), g2 = ac.createGain();
+      o.type = 'square'; o.frequency.setValueAtTime(700, t); o.frequency.exponentialRampToValueAtTime(1500, t + 0.06); o.frequency.exponentialRampToValueAtTime(900, t + 0.3);
+      g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.08, t + 0.02); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+      o.connect(g2); g2.connect(ac.destination); o.start(t); o.stop(t + 0.35);
+    },
     crunch() {
       if (!ac || !on) return;
       const t = ac.currentTime, n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.25, ac.sampleRate), d = buf.getChannelData(0);
@@ -413,6 +430,7 @@ YS.loop(dt => {
   g.begin(cam);
   g.drawAll(S.scenery);
   S.fan(fan);
+  S.cooker(match.cooker, match.t);
   S.strands();
   lineOf(sp);
   // the others playing (together.js): dressed in their own outfits, trailing their own silk
@@ -426,7 +444,7 @@ YS.loop(dt => {
   for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
   g.drawAll(flies.parts(g, match.t));
   g.blended(() => {
-    S.lampPool(fan);
+    S.lampPool(fan); S.hobGlow(match.cooker);
     shadows(sp); for (const o of crewSp) shadows(o.c);
   });
   const D = driven, Dsp = D.sp;
@@ -447,6 +465,7 @@ YS.loop(dt => {
   pointer();
   crew.label(cam, canvas.clientWidth, canvas.clientHeight); labelRobots();
   sfx.buzz(flies, cam); sfx.whirr(fan, cam);
+  for (const f of match.cooker.puffs) if (!f.heard) { f.heard = true; sfx.sizzle(clamp(1 - len(sub(f.p, cam.eye)) / 250, 0.15, 1)); } // a fly crisped
   lookThrough(dt);
   brainTick(dt);
   hud();

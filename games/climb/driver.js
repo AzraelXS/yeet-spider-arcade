@@ -5,7 +5,7 @@
 //   aimDown() / aimUp()        hold to aim a leap (power builds for T.CHARGE seconds), let go to leap; hanging: let go of the line
 //   pushPower(dp)              a person setting a held leap's power (then it stops building)
 //   setPitch(p) · tilt() · lookAt(v) / lookV()   a leap's pitch alone · the front eyes' tilt · a robot's up-down look, outright
-//   glue() · cutLine() · flip('light' | 'fan')
+//   glue() · cutLine() · flip('light' | 'fan' | 'hob')   (the hob: the cooker's burners, cooker.js)
 //   ups.down() / ups.up() / ups.move(dx, dy) / ups.play(i)   uppies: tap for a gesture, hold and move to wave
 // A pilot: {poll(dt): called each frame before the spider moves, axes(): what it holds}. The aim is the driver's
 // own: a person's camera follows it, a robot just turns it. Things worth telling the player come out through
@@ -33,7 +33,7 @@
 
   // sp: a YS.Climber. match: the ClimbMatch it plays in (for the fan). opt: {rnd, pilot}
   YS.ClimbDriver = function (sp, match, opt = {}) {
-    const rnd = opt.rnd || Math.random, fan = match.fan;
+    const rnd = opt.rnd || Math.random, fan = match.fan, hob = match.cooker;
     const D = {
       sp, pilot: opt.pilot || null, charge: -1, eatT: 0, caught: 0, sneaking: false, riding: false, inp: null,
       aim: { up: sp.up.slice(), h: [0, 0, 1], pitch: REST },
@@ -70,8 +70,8 @@
     };
     // lineOnly: only the line it trails, never a strand (a robot's snip: they snipped webs they came across)
     D.cutLine = lineOnly => { if (lineOnly && !sp.line) return null; const r = sp.snip(); if (r) D.say(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); return r; };
-    D.flipped = kind => { D.feel('flip', kind); D.say(kind === 'light' ? (fan.light ? 'Light on' : 'Light off') : (fan.spin ? 'Fan on!' : 'Fan off'), 900); };
-    D.flip = kind => { fan.flip(kind); D.flipped(kind); };
+    D.flipped = kind => { D.feel('flip', kind); D.say(kind === 'light' ? (fan.light ? 'Light on' : 'Light off') : kind === 'hob' ? (hob.on ? 'Hob on: hot hot hot!' : 'Hob off') : (fan.spin ? 'Fan on!' : 'Fan off'), 900); };
+    D.flip = kind => { if (kind === 'hob') { if (!hob) return; hob.flip(); } else fan.flip(kind); D.flipped(kind); };
 
     const ups = D.ups = {
       held: false, heldT: 0, moved: 0, l: 0.2, r: 0.2, reach: false, gest: null, t: 0,

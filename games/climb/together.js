@@ -25,7 +25,9 @@
   const now = () => performance.now() / 1000;
 
   // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot.
-  // fan: the kitchen's fan (fan.js), or none. opt.offline: never connect and say nothing (a replay, recorder.js)
+  // fan: the kitchen's fan (fan.js), or none. opt.offline: never connect and say nothing (a replay, recorder.js).
+  // opt.cooker: the hob (cooker.js). Its switch rides on the fan's messages (hob: on or off), and so do the host's
+  // crisped flies (cr: where each was), for the others to see the smoke
   YS.ClimbTogether = function (sp, sdf, flies, joined, fan, opt = {}) {
     const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
     const tags = opt.offline ? null : document.getElementById('tags'), toast = opt.offline ? () => {} : (m, ms) => YS.ui.toast(m, ms);
@@ -81,7 +83,10 @@
     function join(p) { const o = add1(p); toast(p.bot ? `${p.owner || 'Someone'} brought a robot friend: ${o.name}!` : `${o.name} joined the hunt!`, 1500); sendT = SEND; }
     function leave(p) { const o = others.get(p.id); if (o) toast(`${o.name} went home`, 1300); drop(p.id); }
     function host(mine) { if (mine) { flies.adopt(); if (fan) fan.adopt(); } }
-    if (fan) fan.onFlip = () => { if (net) net.send({ t: 'fan', light: fan.light, spin: fan.spin }); };
+    const ck = opt.cooker, hobOf = () => ck ? { hob: ck.on } : {};
+    if (fan) fan.onFlip = () => { if (net) net.send({ t: 'fan', light: fan.light, spin: fan.spin, ...hobOf() }); };
+    if (fan && ck) ck.onFlip = fan.onFlip;
+    if (fan && ck) ck.onCrisp = fl => { if (net && net.isHost() && others.size) net.send({ t: 'fan', ...fan.snap(), hob: ck.on, cr: [v3(fl.p)] }); };
     function lost() { const had = others.size; for (const id of [...others.keys()]) drop(id); if (had) toast('Lost the arcade server', 1500); }
     function full() { toast('The kitchen is full!', 1800); }
     function message(m) {
@@ -89,7 +94,13 @@
       if (m.t === 'bot') { const b = bots.find(x => x.key === m.ref); if (b) { b.id = b.d.netId = Number.isInteger(m.id) ? m.id : null; if (!b.id) toast('No room for a robot in this kitchen', 1500); } return; }
       if (m.t === 'flies') { if (!net.isHost() && m.from === net.host) flies.follow(m.f); return; }
       if (m.t === 'eat') { if (net.isHost() && Number.isInteger(m.i) && ok3(m.p)) flies.claim(m.i, m.p, m.from); return; }
-      if (m.t === 'fan' && fan) { if (m.from === net.host && !net.isHost()) fan.follow(m); else fan.set(m.light, m.spin); return; } // the host's, or a flip
+      if (m.t === 'fan' && fan) { // the host's, or a flip
+        const theHost = m.from === net.host && !net.isHost();
+        if (theHost) fan.follow(m); else fan.set(m.light, m.spin);
+        if (ck && typeof m.hob === 'boolean') { if (theHost) ck.follow(m.hob); else ck.set(m.hob); }
+        if (ck && theHost && Array.isArray(m.cr)) for (const p of m.cr.slice(0, 4)) if (ok3(p)) ck.crisp({ p });
+        return;
+      }
       if (m.t === 'web+') return strandIn(m.s);
       if (m.t === 'web-' && Array.isArray(m.ids)) strandsOut(m.ids.filter(i => typeof i === 'string'));
     }
@@ -184,7 +195,7 @@
         net.send(m);
         for (const b of bots) if (b.id) net.send(spiderMsg(b));
       }
-      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) { net.send({ t: 'flies', f: flies.snap() }); if (fan) net.send({ t: 'fan', ...fan.snap() }); } }
+      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) { net.send({ t: 'flies', f: flies.snap() }); if (fan) net.send({ t: 'fan', ...fan.snap(), ...hobOf() }); } }
     }
     // a robot of this page, as the others see it (like this page's own spider, speaking 'as' the robot)
     function spiderMsg(b) {

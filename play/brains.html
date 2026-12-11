@@ -2126,7 +2126,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     floor: [0.5, 0.42, 0.34], wall: [0.42, 0.52, 0.55], ceil: [0.6, 0.6, 0.57], cab: [0.28, 0.4, 0.44], top: [0.74, 0.71, 0.66], wood: [0.5, 0.31, 0.18],
     steel: [0.6, 0.64, 0.68], red: [0.78, 0.2, 0.16], yellow: [0.95, 0.75, 0.2], orange: [1, 0.5, 0.12], green: [0.4, 0.62, 0.25], dark: [0.15, 0.16, 0.18], cream: [0.9, 0.86, 0.76], blue: [0.25, 0.42, 0.7],
     white: [0.93, 0.93, 0.9], tile: [0.86, 0.88, 0.86], clay: [0.72, 0.38, 0.24], leaf: [0.26, 0.55, 0.28], apple: [0.75, 0.12, 0.1], banana: [0.98, 0.84, 0.3],
-    coffee: [0.24, 0.14, 0.08], cookie: [0.78, 0.55, 0.3], sky: [0.62, 0.8, 0.95], paper: [0.97, 0.96, 0.92], brass: [0.85, 0.65, 0.3],
+    coffee: [0.24, 0.14, 0.08], ring: [0.3, 0.3, 0.31], cookie: [0.78, 0.55, 0.3], sky: [0.62, 0.8, 0.95], paper: [0.97, 0.96, 0.92], brass: [0.85, 0.65, 0.3],
   };
   const box = (x0, y0, z0, x1, y1, z1, col, o) => ({ type: 'box', min: [x0, y0, z0], max: [x1, y1, z1], col, o });
   const cyl = (x, y, z, r, h, col, o) => ({ type: 'cyl', c: [x, y, z], r, h, col, o }); // upright; (x, y, z) = centre of its base
@@ -2143,10 +2143,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
     box(-X, -W, -Z - W, X, H + W, -Z, C.wall, { e: 0.28, chk: 6 }), box(-X, -W, Z, X, H + W, Z + W, C.wall, { e: 0.28, chk: 6 }),
     box(-X, 0, -Z, -X + 1.5, 10, Z, C.cream), box(X - 1.5, 0, -Z, X, 10, Z, C.cream), box(-X, 0, Z - 1.5, X, 10, Z, C.cream),
 
-    // the counter along the back wall: kickboard, cupboards, a stone worktop 91 cm up, drawer handles
-    box(-X, 0, -Z, 100, 10, -100, C.dark), box(-X, 10, -Z, 100, 87, -95, C.cab), box(-X, 87, -Z, 102, 91, -92, C.top),
+    // the counter along the back wall: kickboard, cupboards, a stone worktop 91 cm up (either side of the cooker), drawer handles
+    box(-X, 0, -Z, 100, 10, -100, C.dark), box(-X, 10, -Z, 100, 87, -95, C.cab), box(-X, 87, -Z, -150, 91, -92, C.top), box(-90, 87, -Z, 102, 91, -92, C.top),
     box(-X, 91, -Z, 100, 145, -Z + 1, C.tile, { chk: 4, e: 0.2 }), // a centimetre of tiles behind it
-    ...[-180, -120, -60, 0, 65].map(x => box(x - 7, 78.4, -95, x + 7, 79.6, -92.6, C.steel, STEEL)),
+    ...[-180, -60, 0, 65].map(x => box(x - 7, 78.4, -95, x + 7, 79.6, -92.6, C.steel, STEEL)),
     // upper cupboards (with two door handles) and an open shelf of jars
     box(-196, 145, -Z, -56, 215, -120, C.cab), box(-131, 148, -120, -129.8, 162, -117.6, C.steel, STEEL), box(-122.2, 148, -120, -121, 162, -117.6, C.steel, STEEL),
     box(-30, 150, -Z, 90, 153, -130, C.wood),
@@ -2159,11 +2159,20 @@ gl_FragColor=vec4(col,uAlpha);}`;
     box(124, 60, -90, 127, 115, -86, C.dark), box(124, 130, -90, 127, 170, -86, C.dark),
     box(155, 102, -89.5, 159, 106, -88.3, C.red),
 
+    // the cooker, in the run of counter: a 60 cm oven with a black glass hob on top, level with the worktop, four
+    // burner rings on it (cooker.js lights them), a panel along the back with the switch for them, a door with a
+    // window and a handle, and a slim hood under the cupboard above. A red kettle sits on the back right ring
+    box(-150, 0, -Z, -90, 87, -93, C.steel, STEEL), box(-150, 87, -Z, -90, 91, -92, C.dark, { spec: 0.9 }),
+    box(-150, 91, -Z, -90, 99, -149, C.steel, STEEL),
+    ...[[-135, -107, 8], [-105, -107, 6], [-135, -136, 6], [-105, -136, 7]].map(([x, z, r], i) => cyl(x, 91, z, r, 0.3, C.ring, { burner: i + 1, spec: 0.3 })),
+    ...chain([[-144, 76, -93], [-144, 76, -89.5], [-96, 76, -89.5], [-96, 76, -93]], 0.7, C.steel, STEEL), // the oven door's handle
+    box(-150, 138, -Z, -90, 145, -128, C.steel, STEEL),                                    // the hood
+    cyl(-105, 91.3, -136, 8.5, 17, C.red, SHINY), sph(-105, 109.3, -136, 1.6, C.dark),     // the kettle, its knob,
+    cap([-97, 97, -136], [-91, 104, -136], 1.4, C.red, SHINY),                                // its spout
+    ...chain([[-110, 108.3, -136], [-110, 115, -136], [-100, 115, -136], [-100, 108.3, -136]], 1.1, C.dark), // and handle
+
     // on the worktop (91 cm up), left to right
     box(-185, 91, -140, -159, 110, -122, C.steel, STEEL), box(-159, 95, -133, -156, 97, -129, C.dark), // toaster and its lever
-    cyl(-120, 91, -130, 9.5, 1.5, C.dark), cyl(-120, 92.5, -130, 9, 20, C.red, SHINY),      // kettle on its base,
-    cap([-111.5, 99, -130], [-104, 108, -130], 1.6, C.red, SHINY),                            // its spout
-    ...chain([[-125, 112, -130], [-125, 118, -130], [-115, 118, -130], [-115, 112, -130]], 1.2, C.dark), // and handle
     cyl(-70, 91, -125, 12, 6, C.white, { spec: 0.4 }),                                       // fruit bowl:
     sph(-74, 101, -128, 4, C.orange), sph(-64, 101, -121, 4, C.green), sph(-66, 100.8, -131, 3.8, C.apple, { spec: 0.6 }),
     ...chain([[-81, 99.5, -116], [-74, 98.8, -112], [-65, 99.2, -111], [-58, 100.6, -114]], 1.8, C.banana),
@@ -2221,7 +2230,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // from across the room
   const D = 0.25;
   const decor = [
-    ...[-150, -90, -30, 30].map(x => box(x - 0.3, 12, -95, x + 0.3, 85, -95 + D, C.dark)), box(-X, 71.7, -95, 100, 72.3, -95 + D, C.dark), // door and drawer seams
+    ...[-30, 30].map(x => box(x - 0.3, 12, -95, x + 0.3, 85, -95 + D, C.dark)), box(-X, 71.7, -95, -150, 72.3, -95 + D, C.dark), box(-90, 71.7, -95, 100, 72.3, -95 + D, C.dark), // door and drawer seams
+    box(-142, 16, -93, -98, 66, -93 + D, C.dark, { spec: 0.9 }), box(-150, 71.7, -93, -90, 72.3, -93 + D, C.dark), // the oven's window, and its door's top
+    ...[-142, -134, -106, -98].map(x => box(x - 1.5, 80.5, -93, x + 1.5, 83.5, -93 + D, C.dark)), // the oven's dials (pretend ones)
+    box(-127.5, 94, -149, -125.5, 97, -149 + D, C.orange, { e: 0.4 }), box(-127, 94.2, -149, -126, 95.6, -149 + 2 * D, C.yellow, { e: 0.6 }), // the switch's label: a flame
     box(-126.3, 147, -120, -125.7, 213, -120 + D, C.dark),
     box(120, 124.7, -90, 190, 125.3, -90 + D, C.dark), box(140, 72, -90, 161, 102, -90 + D, C.paper, { e: 0.2 }), // freezer seam, the drawing
     box(146, 80, -90, 151, 85, -90 + 2 * D, C.orange), box(152, 88, -90, 157, 94, -90 + 2 * D, C.leaf), // ...of a sun and a tree, more or less
@@ -2248,7 +2260,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
     plate: { min: [58, 118, Z - 3], max: [69.5, 129.5, Z] }, levers: { light: [61.2, 123.75], fan: [66.3, 123.75] }, face: Z - 0.6,
   };
 
-  YS.KITCHEN = { solids, decor, lures, fan, start: [-5, 91.3, -100] };
+  // the cooker's switch, on the face of the hob's back panel (z = face): the lever's middle (x, y), and the little light
+  // beside it that is red while the rings are on. hob: the height of the hob's glass (the rings sit on it)
+  const cooker = { lever: [-120, 95], lamp: [-114, 95], face: -149, hob: 91 };
+
+  YS.KITCHEN = { solids, decor, lures, fan, cooker, start: [-5, 91.3, -100] };
 })(globalThis.YS = globalThis.YS || {});
 
 // climb · climber: a spider that sticks to anything. Sticking is a state, not a force:
@@ -2996,6 +3012,102 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
 })(globalThis.YS = globalThis.YS || {});
 
+// climb · cooker: the oven on the back counter, its hob of four burners, and the switch for them (the cooker itself
+// is in kitchen.js: KIT.cooker says where the burners and the switch are).
+//   - the switch: a lever on the hob's back panel. Walk into it, or land a leap on it, to flip it (as the wall switch,
+//     fan.js). O (for oven) flips it from the keyboard. The burners are off to start with
+//   - lit, the rings glow orange, and the air over each is hot:
+//     - a fly that touches a lit ring, or flies or lands in the hot air over it, is burnt to a crisp: a puff of smoke,
+//       a blackened fly that tumbles and shrinks away, a sizzle (game.js). It comes back later, as an eaten one does
+//     - a spider that steps on one yelps, hops off in a hurry, and is sent back to the start (match.js)
+//   - a spider feels the heat on its leg hairs before it gets there: senses.js puts it in the feet's numbers
+// Playing together, the switch is everyone's (as the fan's): a flip is sent to all.
+(function (YS) {
+  const { sub, len } = YS.math;
+  const COOK = YS.COOKER = {
+    AIR: 12,    // cm: how high over a lit ring the air burns a fly
+    FEEL: 5,    // cm: how far from a lit ring's edge (and above it) a spider's feet feel its heat
+    TOUCH: 0.3, // cm: a spider whose body comes this far in over a lit ring's edge (and is down on the hob) is burnt
+    BACK: 0.7,  // s: a burnt spider hops off, and is back at the start this long after
+    PUFF: 1.4,  // s: a crisped fly's smoke lasts this long
+  };
+
+  YS.Cooker = function (sdf, KIT) {
+    const K = KIT.cooker, rings = KIT.solids.filter(s => s.o && s.o.burner), Z = K.face, H = K.hob;
+    const C = { on: false, puffs: [] };
+    let held = 0;
+    // the lever: stands up (on) or down (off) from the middle of the panel, out of its face (toward the front, +z)
+    const lever = { type: 'box', min: [0, 0, 0], max: [0, 0, 0], col: [0.95, 0.95, 0.92], o: { spec: 0.6 } };
+    const lamp = { type: 'box', min: [K.lamp[0] - 0.6, K.lamp[1] - 0.6, Z], max: [K.lamp[0] + 0.6, K.lamp[1] + 0.6, Z + 0.25], col: [1, 0.2, 0.1], o: {} };
+    function setLever() {
+      const [x, y] = K.lever;
+      lever.min = [x - 0.8, C.on ? y : y - 2.8, Z]; lever.max = [x + 0.8, C.on ? y + 2.8 : y, Z + 1.1];
+    }
+    setLever();
+    sdf.solids.push(lever);
+
+    // how far p is in from a ring's edge, flat (positive: over the ring), and how high over the hob
+    const flat = (r, p) => r.r - Math.hypot(p[0] - r.c[0], p[2] - r.c[2]);
+    // the lit ring p is over, and how hot it is there, 0..1 (within FEEL of its edge and over it: a foot's warmth)
+    C.heat = p => {
+      if (!C.on) return 0;
+      let best = 0;
+      for (const r of rings) {
+        const up = p[1] - H, inn = flat(r, p);
+        if (up < -1 || up > COOK.FEEL || inn < -COOK.FEEL) continue;
+        best = Math.max(best, Math.min(1, 1 + inn / COOK.FEEL) * (1 - Math.max(0, up) / COOK.FEEL));
+      }
+      return best;
+    };
+    // is p in the burning air over a lit ring (a fly)?
+    C.burns = p => C.on && rings.some(r => flat(r, p) > -0.3 && p[1] > H - 0.5 && p[1] < H + COOK.AIR);
+    // is a spider standing (or lying) on a lit ring? c: a Climber
+    C.scorches = c => C.on && rings.some(r => flat(r, c.p) > COOK.TOUCH && c.p[1] < H + 1.6);
+    // a burnt fly: where, and its paint, for the smoke and the tumbling crisp (game.js draws them)
+    C.crisp = fl => { C.puffs.push({ p: fl.p.slice(), fwd: (fl.fwd || [0, 0, 1]).slice(), up: (fl.up || [0, 1, 0]).slice(), seed: fl.seed || 0, t: 0 }); if (C.onCrisp) C.onCrisp(fl); };
+    C.update = dt => {
+      held = Math.max(0, held - dt);
+      for (const f of C.puffs) f.t += dt;
+      if (C.puffs.length && C.puffs[0].t > COOK.PUFF) C.puffs = C.puffs.filter(f => f.t <= COOK.PUFF);
+    };
+
+    // ---- the switch (as fan.js's: resting after a flip until that spider has kept clear of it a moment) ----
+    const PUSH = 1, CLEAR = 1.3, REST = 1.2;
+    const sw = c => c ? c._hob || (c._hob = { armed: true, calm: 0 }) : { armed: true, calm: 0 };
+    const near = (p, b, m) => p.every((v, i) => v >= b.min[i] - m && v <= b.max[i] + m);
+    // spider c landing at p: on the lever (or right by it), it flips. Returns 'hob' | null
+    C.press = (p, c) => {
+      if (!near(p, lever, 1.2)) return null;
+      const S = sw(c); C.flip(); S.armed = false; S.calm = 0;
+      return 'hob';
+    };
+    // every frame, a spider walking about: bumping the lever flips it. Returns 'hob' | null
+    C.nudge = (c, dt) => {
+      if (c.state !== 'stick') return null;
+      const S = sw(c), d = sdf.eval(lever, c.p).d;
+      if (d > CLEAR) { S.calm += dt; if (S.calm > REST) S.armed = true; } else S.calm = 0;
+      if (!S.armed || d > PUSH) return null;
+      C.flip(); S.armed = false; S.calm = 0;
+      return 'hob';
+    };
+    C.flip = () => { C.on = !C.on; held = 1.5; setLever(); if (C.onFlip) C.onFlip(); };
+    C.set = on => { if (!!on !== C.on) { C.on = !!on; setLever(); } };
+    // playing together: what the host says, unless just flipped here
+    C.follow = on => { if (!held) C.set(on); };
+
+    // ---- drawing: the rings (dull, or glowing hot), the lever, the little red light that says it is on ----
+    const HOT = [1, 0.36, 0.08];
+    C.shapes = t => [
+      ...rings.map((r, i) => C.on ? { ...r, col: HOT, o: { ...r.o, e: 0.85 + 0.1 * Math.sin(t * 2.3 + i * 1.7), spec: 0.2 } } : r),
+      lever, ...(C.on ? [{ ...lamp, o: { e: 1 } }] : []),
+    ];
+    // where the rings glow (scene.js lays a soft disc of light on each)
+    C.glows = () => C.on ? rings.map(r => ({ p: [r.c[0], H + r.h + 0.05, r.c[2]], r: r.r * 1.5 })) : [];
+    C.rings = rings;
+    return C;
+  };
+})(globalThis.YS = globalThis.YS || {});
+
 // climb · together: the fly hunt with everyone else on the home server (engine/net.js, server.py /api/live).
 //   - the others' spiders show up in their own outfits, with their names (and flies caught) over them. Each page
 //     sends its spider's body 20 times a second; here it is shown a moment late, smoothly between those, and the
@@ -3023,7 +3135,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const now = () => performance.now() / 1000;
 
   // joined(slot): called on coming into a room with others in it; slot (0..4) is this page's own start spot.
-  // fan: the kitchen's fan (fan.js), or none. opt.offline: never connect and say nothing (a replay, recorder.js)
+  // fan: the kitchen's fan (fan.js), or none. opt.offline: never connect and say nothing (a replay, recorder.js).
+  // opt.cooker: the hob (cooker.js). Its switch rides on the fan's messages (hob: on or off), and so do the host's
+  // crisped flies (cr: where each was), for the others to see the smoke
   YS.ClimbTogether = function (sp, sdf, flies, joined, fan, opt = {}) {
     const others = new Map(); // id -> {id, name, look, c (a Climber), buf: [{ts, o}], off, sneak, squint, eat, caught, seen, tag}
     const tags = opt.offline ? null : document.getElementById('tags'), toast = opt.offline ? () => {} : (m, ms) => YS.ui.toast(m, ms);
@@ -3079,7 +3193,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
     function join(p) { const o = add1(p); toast(p.bot ? `${p.owner || 'Someone'} brought a robot friend: ${o.name}!` : `${o.name} joined the hunt!`, 1500); sendT = SEND; }
     function leave(p) { const o = others.get(p.id); if (o) toast(`${o.name} went home`, 1300); drop(p.id); }
     function host(mine) { if (mine) { flies.adopt(); if (fan) fan.adopt(); } }
-    if (fan) fan.onFlip = () => { if (net) net.send({ t: 'fan', light: fan.light, spin: fan.spin }); };
+    const ck = opt.cooker, hobOf = () => ck ? { hob: ck.on } : {};
+    if (fan) fan.onFlip = () => { if (net) net.send({ t: 'fan', light: fan.light, spin: fan.spin, ...hobOf() }); };
+    if (fan && ck) ck.onFlip = fan.onFlip;
+    if (fan && ck) ck.onCrisp = fl => { if (net && net.isHost() && others.size) net.send({ t: 'fan', ...fan.snap(), hob: ck.on, cr: [v3(fl.p)] }); };
     function lost() { const had = others.size; for (const id of [...others.keys()]) drop(id); if (had) toast('Lost the arcade server', 1500); }
     function full() { toast('The kitchen is full!', 1800); }
     function message(m) {
@@ -3087,7 +3204,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (m.t === 'bot') { const b = bots.find(x => x.key === m.ref); if (b) { b.id = b.d.netId = Number.isInteger(m.id) ? m.id : null; if (!b.id) toast('No room for a robot in this kitchen', 1500); } return; }
       if (m.t === 'flies') { if (!net.isHost() && m.from === net.host) flies.follow(m.f); return; }
       if (m.t === 'eat') { if (net.isHost() && Number.isInteger(m.i) && ok3(m.p)) flies.claim(m.i, m.p, m.from); return; }
-      if (m.t === 'fan' && fan) { if (m.from === net.host && !net.isHost()) fan.follow(m); else fan.set(m.light, m.spin); return; } // the host's, or a flip
+      if (m.t === 'fan' && fan) { // the host's, or a flip
+        const theHost = m.from === net.host && !net.isHost();
+        if (theHost) fan.follow(m); else fan.set(m.light, m.spin);
+        if (ck && typeof m.hob === 'boolean') { if (theHost) ck.follow(m.hob); else ck.set(m.hob); }
+        if (ck && theHost && Array.isArray(m.cr)) for (const p of m.cr.slice(0, 4)) if (ok3(p)) ck.crisp({ p });
+        return;
+      }
       if (m.t === 'web+') return strandIn(m.s);
       if (m.t === 'web-' && Array.isArray(m.ids)) strandsOut(m.ids.filter(i => typeof i === 'string'));
     }
@@ -3182,7 +3305,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         net.send(m);
         for (const b of bots) if (b.id) net.send(spiderMsg(b));
       }
-      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) { net.send({ t: 'flies', f: flies.snap() }); if (fan) net.send({ t: 'fan', ...fan.snap() }); } }
+      if (flyT >= FLY_SEND) { flyT = 0; if (net.isHost() && others.size) { net.send({ t: 'flies', f: flies.snap() }); if (fan) net.send({ t: 'fan', ...fan.snap(), ...hobOf() }); } }
     }
     // a robot of this page, as the others see it (like this page's own spider, speaking 'as' the robot)
     function spiderMsg(b) {
@@ -3246,10 +3369,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // the spiders played on this page, each a Climber with a ClimbDriver (driver.js) and whoever drives it. game.js draws
 // it and plays the page's own spider; a robot's page or a trainer can run it with no page at all.
 //   const M = YS.ClimbMatch({ rnd, pace });   pace: how fast the flies go (1, or less for practice)
-//     M.add(driver)   M.step(dt)   M.sdf, M.fan, M.flies, M.drivers, M.t
+//     M.add(driver)   M.step(dt)   M.sdf, M.fan, M.cooker, M.flies, M.drivers, M.t
 // The first driver added is the page's own spider ("me" playing together, through M.crew: together.js).
 (function (YS) {
-  const { add, sub, dot, len } = YS.math;
+  const { add, sub, mul, dot, len } = YS.math;
   const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
 
   // a seeded random number generator (mulberry32): seed -> function giving 0..1. A match given one plays the same
@@ -3262,10 +3385,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // the ceiling fan, its lamp and their wall switch (fan.js). The lamp draws flies while it is on; the air under the
     // fan blows down on a falling spider
     const fan = YS.Fan(sdf, KIT);
+    // the cooker's hob (cooker.js): off to start with. Lit, it burns flies to a crisp, and sends a spider that steps
+    // on a ring back to the start (after a yelp and a hop)
+    const cooker = YS.Cooker(sdf, KIT);
     // (this match's own copy of the lures: the lamp's follows this match's light)
     const lures = KIT.lures.map(l => l.lamp ? { ...l, on: () => fan.light } : l);
     const flies = YS.Flies(sdf, rnd, lures, { busy: fan.busy, knock: fan.knock, pace: opt.pace });
-    const M = { sdf, fan, flies, drivers: [], t: 0, crew: null, rnd };
+    const M = { sdf, fan, cooker, flies, drivers: [], t: 0, crew: null, rnd };
     // each spider starts in its own spot along the counter
     M.startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
     // a new spider on the kitchen counter: its Climber, ready for a driver
@@ -3306,6 +3432,27 @@ gl_FragColor=vec4(col,uAlpha);}`;
       d.say(fl.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][d.caught % 4], 900);
     }
 
+    // a spider on a lit ring: "Ow, hot!", a hop up and off it, and a moment later it is back at the start (its spot:
+    // slot, as M.reset). d.burnT counts down the hop. It feels 'burn' (env.js counts them)
+    function scorch(d, dt) {
+      const sp = d.sp;
+      if (d.burnT > 0) {
+        if ((d.burnT -= dt) > 0) return;
+        d.burnT = 0;
+        sp.cut(); sp.place(M.startAt(d.slot != null ? d.slot : d === M.drivers[0] && M.crew ? M.crew.slot() : Math.max(0, M.drivers.indexOf(d)))); d.resetAim();
+        d.say('Back to the start. Phew!', 1000);
+        return;
+      }
+      if (!cooker.scorches(sp)) return;
+      const r = cooker.rings.reduce((a, b) => Math.hypot(sp.p[0] - a.c[0], sp.p[2] - a.c[2]) < Math.hypot(sp.p[0] - b.c[0], sp.p[2] - b.c[2]) ? a : b);
+      let out = [sp.p[0] - r.c[0], 0, sp.p[2] - r.c[2]]; const o = Math.hypot(out[0], out[2]);
+      out = o > 0.5 ? mul(out, 1 / o) : [0, 0, 1];
+      if (d.charge >= 0) d.charge = -1;
+      sp.cut(); sp.leap(add(mul(out, 22), [0, 48, 0]));
+      d.burnT = YS.COOKER.BACK;
+      d.say(['Ow ow ow, hot!', 'Yowch! Hot feet!', 'Eek, too hot!'][Math.floor(rnd() * 3)], 1100); d.feel('burn');
+    }
+
     // ---- one frame ----
     M.step = dt => {
       const ds = M.drivers, me = ds[0], crew = M.crew;
@@ -3344,14 +3491,22 @@ gl_FragColor=vec4(col,uAlpha);}`;
         }
         sp.step(dt, d.inp);
         // landed on the switch, or walked into a lever
-        const k = d.wasAir && sp.state === 'stick' ? fan.press(sp.contact(), sp) : fan.nudge(sp, dt);
+        const landed = d.wasAir && sp.state === 'stick', k = landed ? fan.press(sp.contact(), sp) : fan.nudge(sp, dt);
         if (k) d.flipped(k);
+        const h = landed ? cooker.press(sp.contact(), sp) : cooker.nudge(sp, dt);
+        if (h) d.flipped(h);
+        scorch(d, dt);
       }
       if (!solo) sdf.bodies = bodiesFor(me, remote); // left as this page's own spider sees them, for together.js
       // the flies: together, the host runs them (crew.hunt); alone, this page does
       if (me) {
         const prey = ds.map(M.prey), ev = crew ? crew.hunt(dt, prey, M.t) : flies.update(dt, prey.map(x => ({ ...x, id: x.key })), M.t);
         for (const e of ev) ate(ds[e.k || 0], e.fly);
+      }
+      // a lit ring burns any fly that touches it, or flies in the hot air over it, to a crisp (where the flies are run)
+      cooker.update(dt);
+      if (cooker.on && (!crew || crew.isHost())) for (const fl of flies.list) {
+        if ((fl.state === 'fly' || fl.state === 'land' || fl.state === 'stuck') && cooker.burns(fl.p)) { cooker.crisp(fl); fl.state = 'gone'; fl.timer = YS.FLIES.RESPAWN; fl.spot = null; }
       }
       for (const d of ds) {
         const sp = d.sp;
@@ -3384,7 +3539,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // Everything seen needs a clear line of sight (sdf.march): hiding behind the toaster works.
 // Also: the hairs on the legs hear the buzz of the nearest fly in the air (as loud, as near, as the game's own buzz
 // sound is to a person), and the body knows itself: which way is down, how it moves, where it stands, its line, the
-// leap it is holding, where its aim points, how long since it ate, and what each foot touches.
+// leap it is holding, where its aim points, how long since it ate, and what each foot touches. The leg hairs feel heat
+// too: a foot near a lit ring on the cooker's hob (cooker.js) reads less, and below 0 once it is hot (-1: on the ring).
 (function (YS) {
   const { add, sub, mul, dot, len, norm, clamp } = YS.math;
   const { outF } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L, DEG = Math.PI / 180;
@@ -3545,13 +3701,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const nearSilk = sp.state === 'stick' && sdf.strands.some(s => sdf.eval(s, sp.p).d < T.RIDE * 1.6);
     const onSpider = sp.state === 'stick' && !!sdf.bodyAt(sp.p, T.RIDE * 1.6);
     const ab = bearing(add(eye, d.fwd()), 0), aimYaw = ab.yaw, aimPitch = ab.pitch; // where the aim points, from the body
-    const feet = sp.feet.map(ft => clamp(1 - sdf.exact(ft.p).d / (0.3 * T.SIZE), 0, 1));
+    // each foot: how near it is to touching (0..1), less twice the heat it feels (cooker.heat, 0..1): -1..1. (The heat
+    // shares the feet's numbers so a learned brain's inputs stay the same size)
+    const hob = match.cooker, heats = sp.feet.map(ft => hob ? hob.heat(ft.p) : 0);
+    const feet = sp.feet.map((ft, i) => clamp(clamp(1 - sdf.exact(ft.p).d / (0.3 * T.SIZE), 0, 1) - 2 * heats[i], -1, 1));
     const body = [...down, ...vel.map(x => clamp(x / 30, -3, 3)), state === 'stick' ? 1 : 0, state === 'air' ? 1 : 0, hanging ? 1 : 0,
       nearSilk ? 1 : 0, d.riding ? 1 : 0, onSpider ? 1 : 0,
       sp.line ? 1 : 0, sp.line && sp.line.taut ? 1 : 0, sp.lineLen() / T.LINE, d.charge >= 0 ? d.power() : 0, d.charge >= 0 ? 1 : 0,
       aimYaw / Math.PI, aimPitch / (Math.PI / 2), (d.energy != null ? 1 - d.energy : Math.min(1, (d.sinceAte || 0) / 60)), ...feet];
     body.forEach((x, i) => { v[o + i] = x; });
-    out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet };
+    out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet, heat: Math.max(0, ...heats) };
     return out;
   };
   YS.SpiderSenses.things = things;
@@ -3580,7 +3739,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   aimDown() / aimUp()        hold to aim a leap (power builds for T.CHARGE seconds), let go to leap; hanging: let go of the line
 //   pushPower(dp)              a person setting a held leap's power (then it stops building)
 //   setPitch(p) · tilt() · lookAt(v) / lookV()   a leap's pitch alone · the front eyes' tilt · a robot's up-down look, outright
-//   glue() · cutLine() · flip('light' | 'fan')
+//   glue() · cutLine() · flip('light' | 'fan' | 'hob')   (the hob: the cooker's burners, cooker.js)
 //   ups.down() / ups.up() / ups.move(dx, dy) / ups.play(i)   uppies: tap for a gesture, hold and move to wave
 // A pilot: {poll(dt): called each frame before the spider moves, axes(): what it holds}. The aim is the driver's
 // own: a person's camera follows it, a robot just turns it. Things worth telling the player come out through
@@ -3608,7 +3767,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
   // sp: a YS.Climber. match: the ClimbMatch it plays in (for the fan). opt: {rnd, pilot}
   YS.ClimbDriver = function (sp, match, opt = {}) {
-    const rnd = opt.rnd || Math.random, fan = match.fan;
+    const rnd = opt.rnd || Math.random, fan = match.fan, hob = match.cooker;
     const D = {
       sp, pilot: opt.pilot || null, charge: -1, eatT: 0, caught: 0, sneaking: false, riding: false, inp: null,
       aim: { up: sp.up.slice(), h: [0, 0, 1], pitch: REST },
@@ -3645,8 +3804,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     };
     // lineOnly: only the line it trails, never a strand (a robot's snip: they snipped webs they came across)
     D.cutLine = lineOnly => { if (lineOnly && !sp.line) return null; const r = sp.snip(); if (r) D.say(r === 'line' ? 'Line snipped' : 'Web strand snipped', 700); return r; };
-    D.flipped = kind => { D.feel('flip', kind); D.say(kind === 'light' ? (fan.light ? 'Light on' : 'Light off') : (fan.spin ? 'Fan on!' : 'Fan off'), 900); };
-    D.flip = kind => { fan.flip(kind); D.flipped(kind); };
+    D.flipped = kind => { D.feel('flip', kind); D.say(kind === 'light' ? (fan.light ? 'Light on' : 'Light off') : kind === 'hob' ? (hob.on ? 'Hob on: hot hot hot!' : 'Hob off') : (fan.spin ? 'Fan on!' : 'Fan off'), 900); };
+    D.flip = kind => { if (kind === 'hob') { if (!hob) return; hob.flip(); } else fan.flip(kind); D.flipped(kind); };
 
     const ups = D.ups = {
       held: false, heldT: 0, moved: 0, l: 0.2, r: 0.2, reach: false, gest: null, t: 0,
@@ -3733,6 +3892,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   - landed: snip the line. Caught on the line: climb back up it
 //   - nothing to see: listen for a buzz and go that way; else wander toward the light (flies like the window and
 //     the lamp), stopping now and then to watch, since a still spider sees movement best
+//   - hot feet (a lit ring on the cooker's hob, felt through the leg hairs): back off and turn round
 // It thinks 10 times a second (its level can slow that and blur its eyes); it lets go of a leap whenever the power
 // is right, as a finger would.
 (function (YS) {
@@ -3969,7 +4129,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const K = YS.ClimbPounce(d); // its pounce (and its fixing a still fly with the front eyes)
     const B = { mode: 'wander', senses: null, axes: () => A, level: opt.level || 'normal', get plan() { return K.plan; }, set plan(v) { K.plan = v; } };
     // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null;
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, hotT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null;
 
     // turn the aim by `yaw` (radians, + right) and set its pitch
     const turnBy = yaw => d.look(yaw, 0);
@@ -3985,6 +4145,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
       const prey = YS.ClimbPounce.prey(s);
       if (d.charge >= 0) { K.steer(prey, 1 / lv.hz); return; } // aiming: keep the leap on it, let go when the power is right (in poll)
+      // hot feet (a lit ring on the hob just ahead: senses.js): back off and turn round, before anything else
+      if (s.body.heat > 0.05) { B.mode = 'too hot!'; if (t - hotT > 1.5) { hotT = t; turnBy(Math.PI * (0.75 + 0.5 * rnd())); } A.y = -0.7; return; }
       if (sp.line && !sp.line.taut && !K.bridge()) d.cutLine(); // landed with a line out: a bridge, if it crossed a gap; else snip it, no silk left lying about
       // a friend in front: wave hello now and then
       const pal = s.front.find(f => f.kind === 'spider' && f.dist < 30);
@@ -4078,7 +4240,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
 // Rewards: a fly +1, a golden one +3, +0.5 more for one caught by a pounce (a leap, or just after it lands), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
-// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
+// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
+// a lit ring of the hob: back to the start, cooker.js). The practice levels leave the hob off.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
@@ -4221,8 +4384,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
-      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
-      d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
+      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, steps: 0, level, seed: env.seed };
+      d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'burn') env.info.burns++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
       watch(d);
       return env.observe();
     };
@@ -4236,7 +4399,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const spy = (k, f) => { const g = d[k]; d[k] = (...a) => { if (did) f(...a); return g(...a); }; };
       spy('look', (x, y) => { did.yaw += x; did.pitch += y; });
       spy('glue', () => { did.glue = true; }); spy('cutLine', () => { did.snip = true; });
-      spy('flip', k => { did[k === 'light' ? 'light' : 'fan'] = true; });
+      spy('flip', k => { if (k === 'light' || k === 'fan') did[k] = true; });
       spy('input', a => { if (a) { did.x += a.x; did.y += a.y; did.n++; if (a.sneak) did.sneak = true; } });
     }
 
@@ -4383,7 +4546,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     px.look = (x, y) => { want[0] += x; want[1] += y; };
     px.setPitch = () => {}; // (a leap's pitch: the instinct's, nothing a brain says)
     px.glue = () => { rec.glue = true; }; px.cutLine = () => { rec.snip = true; };
-    px.flip = k => { rec[k === 'light' ? 'light' : 'fan'] = true; };
+    px.flip = k => { if (k === 'light' || k === 'fan') rec[k] = true; };
     px.aimDown = () => { rec.hold = true; }; px.aimUp = () => { letGo = true; };
     px.ups = { play() {} }; px.feel = () => {};
     rec = fresh();
@@ -4826,7 +4989,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const tally = ev => {
       const k = ev[0];
       if (k === 'l') { acc.yaw += ev[1]; acc.pitch += ev[2]; } else if (k === 'g') acc.glue = 1; else if (k === 'x') acc.snip = 1;
-      else if (k === 'f') acc[ev[1] === 'light' ? 'light' : 'fan'] = 1; else if (k === 'qd') acc.uppies = 1; else if (k === 'R') acc.reset = 1;
+      else if (k === 'f') { if (ev[1] === 'light' || ev[1] === 'fan') acc[ev[1]] = 1; } else if (k === 'qd') acc.uppies = 1; else if (k === 'R') acc.reset = 1; // (the hob's switch: no slot in an act)
     };
     R.event = (...ev) => note(ev);
 
@@ -4893,7 +5056,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const wrap = (k, f) => { const g = d[k]; d[k] = function (...a) { if (R.on) f(a); return g.apply(this, a); }; };
     wrap('look', a => { acc.yaw += a[0]; acc.pitch += a[1]; });
     wrap('glue', () => { acc.glue = 1; }); wrap('cutLine', () => { acc.snip = 1; });
-    wrap('flip', a => { acc[a[0] === 'light' ? 'light' : 'fan'] = 1; });
+    wrap('flip', a => { if (a[0] === 'light' || a[0] === 'fan') acc[a[0]] = 1; });
     wrap('input', a => { if (a) { acc.x += a.x; acc.y += a.y; } acc.n++; });
     R.treat = () => { if (R.on) { acc.treat = 1; R.treats++; } };
     // after each frame. her: the player had the wheel this frame
@@ -5002,9 +5165,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   S.silk(a, b, r, glow, web)  S.lineOf(climber, web)  S.disc(p, n, r, colour, alpha, e)  S.shadows(climber)
 //   S.lit(parts, climber)       S.drawSpider(parts, alpha)   S.spiderOf(climber, {look, squint, eat})
 //   S.strands(), S.fan(fan)     the match's web strands and the fan's moving parts
+//   S.cooker(cooker, t), S.hobGlow(cooker)   the hob's rings (glowing while on), its switch, and crisped flies' smoke
 (function (YS) {
   YS.ClimbScene = function (g, sdf) {
-    const { add, sub, mul, cross, len, norm, lerp, clamp, seg, ball, boxM, model } = YS.math, P = YS.palette;
+    const { add, sub, mul, dot, cross, len, norm, lerp, clamp, seg, ball, boxM, model } = YS.math, P = YS.palette;
     const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
     const S = {};
     S.shape = s => s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
@@ -5012,9 +5176,34 @@ gl_FragColor=vec4(col,uAlpha);}`;
       : s.type === 'cyl' ? [[g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
         : s.type === 'cap' ? [[g.M.ring, seg(s.a, s.b, s.r), s.col, { spec: 0.4, ...s.o }], ...[s.a, s.b].map(p => [g.M.ico1, ball(p, s.r), s.col, { spec: 0.4, ...s.o }])]
           : [[g.M.ico1, ball(s.c, s.r), s.col, { spec: 0.4, ...s.o }]];
-    // the kitchen as drawn once at the start: everything but the lamp (it lights up) and what fan.js adds (it moves)
-    S.scenery = [...KIT.solids.filter(s => !(s.o && s.o.lamp)), ...KIT.decor].flatMap(S.shape);
+    // the kitchen as drawn once at the start: everything but the lamp and the hob's rings (they light up) and what
+    // fan.js and cooker.js add (they move)
+    S.scenery = [...KIT.solids.filter(s => !(s.o && (s.o.lamp || s.o.burner))), ...KIT.decor].flatMap(S.shape);
     S.fan = fan => g.drawAll(fan.shapes().flatMap(S.shape));
+    // the hob, and each fly it has burnt to a crisp: black all over, tumbling down and shrinking away (its smoke is
+    // in hobGlow, which is drawn see-through)
+    const CRISP = { body: [0.07, 0.06, 0.05], bodyO: { spec: 0.3 }, wing: [0.2, 0.2, 0.2], eye: [0.12, 0.1, 0.1], eyeGlow: 0 };
+    S.cooker = (ck, t) => {
+      g.drawAll(ck.shapes(t).flatMap(S.shape));
+      for (const f of ck.puffs) {
+        const k = f.t / 0.9; if (k >= 1) continue;
+        const a = f.t * 9 + f.seed, c = Math.cos(a), sn = Math.sin(a), up = norm(add(mul(f.up, c), mul(f.fwd, sn))), z = norm(sub(f.fwd, mul(up, dot(f.fwd, up))));
+        const o = sub(f.p, [0, 12 * f.t * f.t, 0]);
+        g.drawAll(YS.flyParts(g, { o, x: cross(up, z), y: up, z }, YS.FLIES.SCALE * (1 - k), { ...CRISP, flap: 0.05 }));
+      }
+    };
+    // see-through: a soft glow over each lit ring, and grey smoke balls puffing up where a fly was crisped
+    S.hobGlow = ck => {
+      for (const r of ck.glows()) S.disc(r.p, [0, 1, 0], r.r, [1, 0.45, 0.12], 0.22);
+      for (const f of ck.puffs) {
+        const k = f.t / YS.COOKER.PUFF; if (k >= 1) continue;
+        for (let i = 0; i < 6; i++) {
+          const a = f.seed + i * 1.05, spread = (i ? 1 : 0) * (0.8 + 3.5 * Math.sqrt(k));
+          const p = add(f.p, [Math.cos(a) * spread, 1 + 12 * k + (i % 2) * 1.2, Math.sin(a) * spread]);
+          g.draw(g.M.ico1, ball(p, 1 + 3 * Math.sqrt(k)), i ? [0.72, 0.72, 0.75] : [0.4, 0.4, 0.42], { alpha: 0.7 * (1 - k) * (1 - k) });
+        }
+      }
+    };
 
     S.disc = (p, n, r, c, alpha, e = 1) => {
       const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);
@@ -5410,10 +5599,10 @@ function Clip(box) {
     cam.up = d.aim.up; cam.follow({ e: add(view.t, mul(f, -view.arm)), t: add(view.t, f) }, dt, Infinity);
     cam.update(g.resize(), dt);
     g.begin(cam);
-    g.drawAll(S.scenery); S.fan(M.fan); S.strands(); S.lineOf(sp);
+    g.drawAll(S.scenery); S.fan(M.fan); S.cooker(M.cooker, M.t); S.strands(); S.lineOf(sp);
     g.drawAll(S.spiderOf(sp, { squint: d.charge >= 0 || d.sneaking, eat: d.eatT }));
     g.drawAll(M.flies.parts(g, M.t));
-    g.blended(() => { S.lampPool(M.fan); S.shadows(sp); });
+    g.blended(() => { S.lampPool(M.fan); S.hobGlow(M.cooker); S.shadows(sp); });
   }
   return C;
 }

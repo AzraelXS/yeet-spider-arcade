@@ -13,7 +13,8 @@
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
 // Rewards: a fly +1, a golden one +3, +0.5 more for one caught by a pounce (a leap, or just after it lands), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
-// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching.
+// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
+// a lit ring of the hob: back to the start, cooker.js). The practice levels leave the hob off.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
@@ -156,8 +157,8 @@
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
-      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, steps: 0, level, seed: env.seed };
-      d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
+      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, steps: 0, level, seed: env.seed };
+      d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'burn') env.info.burns++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
       watch(d);
       return env.observe();
     };
@@ -171,7 +172,7 @@
       const spy = (k, f) => { const g = d[k]; d[k] = (...a) => { if (did) f(...a); return g(...a); }; };
       spy('look', (x, y) => { did.yaw += x; did.pitch += y; });
       spy('glue', () => { did.glue = true; }); spy('cutLine', () => { did.snip = true; });
-      spy('flip', k => { did[k === 'light' ? 'light' : 'fan'] = true; });
+      spy('flip', k => { if (k === 'light' || k === 'fan') did[k] = true; });
       spy('input', a => { if (a) { did.x += a.x; did.y += a.y; did.n++; if (a.sneak) did.sneak = true; } });
     }
 
@@ -318,7 +319,7 @@
     px.look = (x, y) => { want[0] += x; want[1] += y; };
     px.setPitch = () => {}; // (a leap's pitch: the instinct's, nothing a brain says)
     px.glue = () => { rec.glue = true; }; px.cutLine = () => { rec.snip = true; };
-    px.flip = k => { rec[k === 'light' ? 'light' : 'fan'] = true; };
+    px.flip = k => { if (k === 'light' || k === 'fan') rec[k] = true; };
     px.aimDown = () => { rec.hold = true; }; px.aimUp = () => { letGo = true; };
     px.ups = { play() {} }; px.feel = () => {};
     rec = fresh();

@@ -10,6 +10,7 @@
 //   - landed: snip the line. Caught on the line: climb back up it
 //   - nothing to see: listen for a buzz and go that way; else wander toward the light (flies like the window and
 //     the lamp), stopping now and then to watch, since a still spider sees movement best
+//   - hot feet (a lit ring on the cooker's hob, felt through the leg hairs): back off and turn round
 // It thinks 10 times a second (its level can slow that and blur its eyes); it lets go of a leap whenever the power
 // is right, as a finger would.
 (function (YS) {
@@ -246,7 +247,7 @@
     const K = YS.ClimbPounce(d); // its pounce (and its fixing a still fly with the front eyes)
     const B = { mode: 'wander', senses: null, axes: () => A, level: opt.level || 'normal', get plan() { return K.plan; }, set plan(v) { K.plan = v; } };
     // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null;
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, hotT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null;
 
     // turn the aim by `yaw` (radians, + right) and set its pitch
     const turnBy = yaw => d.look(yaw, 0);
@@ -262,6 +263,8 @@
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
       const prey = YS.ClimbPounce.prey(s);
       if (d.charge >= 0) { K.steer(prey, 1 / lv.hz); return; } // aiming: keep the leap on it, let go when the power is right (in poll)
+      // hot feet (a lit ring on the hob just ahead: senses.js): back off and turn round, before anything else
+      if (s.body.heat > 0.05) { B.mode = 'too hot!'; if (t - hotT > 1.5) { hotT = t; turnBy(Math.PI * (0.75 + 0.5 * rnd())); } A.y = -0.7; return; }
       if (sp.line && !sp.line.taut && !K.bridge()) d.cutLine(); // landed with a line out: a bridge, if it crossed a gap; else snip it, no silk left lying about
       // a friend in front: wave hello now and then
       const pal = s.front.find(f => f.kind === 'spider' && f.dist < 30);

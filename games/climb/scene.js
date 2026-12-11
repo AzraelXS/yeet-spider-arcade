@@ -5,9 +5,10 @@
 //   S.silk(a, b, r, glow, web)  S.lineOf(climber, web)  S.disc(p, n, r, colour, alpha, e)  S.shadows(climber)
 //   S.lit(parts, climber)       S.drawSpider(parts, alpha)   S.spiderOf(climber, {look, squint, eat})
 //   S.strands(), S.fan(fan)     the match's web strands and the fan's moving parts
+//   S.cooker(cooker, t), S.hobGlow(cooker)   the hob's rings (glowing while on), its switch, and crisped flies' smoke
 (function (YS) {
   YS.ClimbScene = function (g, sdf) {
-    const { add, sub, mul, cross, len, norm, lerp, clamp, seg, ball, boxM, model } = YS.math, P = YS.palette;
+    const { add, sub, mul, dot, cross, len, norm, lerp, clamp, seg, ball, boxM, model } = YS.math, P = YS.palette;
     const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
     const S = {};
     S.shape = s => s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
@@ -15,9 +16,34 @@
       : s.type === 'cyl' ? [[g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
         : s.type === 'cap' ? [[g.M.ring, seg(s.a, s.b, s.r), s.col, { spec: 0.4, ...s.o }], ...[s.a, s.b].map(p => [g.M.ico1, ball(p, s.r), s.col, { spec: 0.4, ...s.o }])]
           : [[g.M.ico1, ball(s.c, s.r), s.col, { spec: 0.4, ...s.o }]];
-    // the kitchen as drawn once at the start: everything but the lamp (it lights up) and what fan.js adds (it moves)
-    S.scenery = [...KIT.solids.filter(s => !(s.o && s.o.lamp)), ...KIT.decor].flatMap(S.shape);
+    // the kitchen as drawn once at the start: everything but the lamp and the hob's rings (they light up) and what
+    // fan.js and cooker.js add (they move)
+    S.scenery = [...KIT.solids.filter(s => !(s.o && (s.o.lamp || s.o.burner))), ...KIT.decor].flatMap(S.shape);
     S.fan = fan => g.drawAll(fan.shapes().flatMap(S.shape));
+    // the hob, and each fly it has burnt to a crisp: black all over, tumbling down and shrinking away (its smoke is
+    // in hobGlow, which is drawn see-through)
+    const CRISP = { body: [0.07, 0.06, 0.05], bodyO: { spec: 0.3 }, wing: [0.2, 0.2, 0.2], eye: [0.12, 0.1, 0.1], eyeGlow: 0 };
+    S.cooker = (ck, t) => {
+      g.drawAll(ck.shapes(t).flatMap(S.shape));
+      for (const f of ck.puffs) {
+        const k = f.t / 0.9; if (k >= 1) continue;
+        const a = f.t * 9 + f.seed, c = Math.cos(a), sn = Math.sin(a), up = norm(add(mul(f.up, c), mul(f.fwd, sn))), z = norm(sub(f.fwd, mul(up, dot(f.fwd, up))));
+        const o = sub(f.p, [0, 12 * f.t * f.t, 0]);
+        g.drawAll(YS.flyParts(g, { o, x: cross(up, z), y: up, z }, YS.FLIES.SCALE * (1 - k), { ...CRISP, flap: 0.05 }));
+      }
+    };
+    // see-through: a soft glow over each lit ring, and grey smoke balls puffing up where a fly was crisped
+    S.hobGlow = ck => {
+      for (const r of ck.glows()) S.disc(r.p, [0, 1, 0], r.r, [1, 0.45, 0.12], 0.22);
+      for (const f of ck.puffs) {
+        const k = f.t / YS.COOKER.PUFF; if (k >= 1) continue;
+        for (let i = 0; i < 6; i++) {
+          const a = f.seed + i * 1.05, spread = (i ? 1 : 0) * (0.8 + 3.5 * Math.sqrt(k));
+          const p = add(f.p, [Math.cos(a) * spread, 1 + 12 * k + (i % 2) * 1.2, Math.sin(a) * spread]);
+          g.draw(g.M.ico1, ball(p, 1 + 3 * Math.sqrt(k)), i ? [0.72, 0.72, 0.75] : [0.4, 0.4, 0.42], { alpha: 0.7 * (1 - k) * (1 - k) });
+        }
+      }
+    };
 
     S.disc = (p, n, r, c, alpha, e = 1) => {
       const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);

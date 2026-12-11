@@ -2,10 +2,10 @@
 // the spiders played on this page, each a Climber with a ClimbDriver (driver.js) and whoever drives it. game.js draws
 // it and plays the page's own spider; a robot's page or a trainer can run it with no page at all.
 //   const M = YS.ClimbMatch({ rnd, pace });   pace: how fast the flies go (1, or less for practice)
-//     M.add(driver)   M.step(dt)   M.sdf, M.fan, M.flies, M.drivers, M.t
+//     M.add(driver)   M.step(dt)   M.sdf, M.fan, M.cooker, M.flies, M.drivers, M.t
 // The first driver added is the page's own spider ("me" playing together, through M.crew: together.js).
 (function (YS) {
-  const { add, sub, dot, len } = YS.math;
+  const { add, sub, mul, dot, len } = YS.math;
   const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
 
   // a seeded random number generator (mulberry32): seed -> function giving 0..1. A match given one plays the same
@@ -18,10 +18,13 @@
     // the ceiling fan, its lamp and their wall switch (fan.js). The lamp draws flies while it is on; the air under the
     // fan blows down on a falling spider
     const fan = YS.Fan(sdf, KIT);
+    // the cooker's hob (cooker.js): off to start with. Lit, it burns flies to a crisp, and sends a spider that steps
+    // on a ring back to the start (after a yelp and a hop)
+    const cooker = YS.Cooker(sdf, KIT);
     // (this match's own copy of the lures: the lamp's follows this match's light)
     const lures = KIT.lures.map(l => l.lamp ? { ...l, on: () => fan.light } : l);
     const flies = YS.Flies(sdf, rnd, lures, { busy: fan.busy, knock: fan.knock, pace: opt.pace });
-    const M = { sdf, fan, flies, drivers: [], t: 0, crew: null, rnd };
+    const M = { sdf, fan, cooker, flies, drivers: [], t: 0, crew: null, rnd };
     // each spider starts in its own spot along the counter
     M.startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
     // a new spider on the kitchen counter: its Climber, ready for a driver
@@ -62,6 +65,27 @@
       d.say(fl.gold ? 'Golden fly! +3' : ['Crunch!', 'Got one!', 'Yum, robot fly', 'Snack time'][d.caught % 4], 900);
     }
 
+    // a spider on a lit ring: "Ow, hot!", a hop up and off it, and a moment later it is back at the start (its spot:
+    // slot, as M.reset). d.burnT counts down the hop. It feels 'burn' (env.js counts them)
+    function scorch(d, dt) {
+      const sp = d.sp;
+      if (d.burnT > 0) {
+        if ((d.burnT -= dt) > 0) return;
+        d.burnT = 0;
+        sp.cut(); sp.place(M.startAt(d.slot != null ? d.slot : d === M.drivers[0] && M.crew ? M.crew.slot() : Math.max(0, M.drivers.indexOf(d)))); d.resetAim();
+        d.say('Back to the start. Phew!', 1000);
+        return;
+      }
+      if (!cooker.scorches(sp)) return;
+      const r = cooker.rings.reduce((a, b) => Math.hypot(sp.p[0] - a.c[0], sp.p[2] - a.c[2]) < Math.hypot(sp.p[0] - b.c[0], sp.p[2] - b.c[2]) ? a : b);
+      let out = [sp.p[0] - r.c[0], 0, sp.p[2] - r.c[2]]; const o = Math.hypot(out[0], out[2]);
+      out = o > 0.5 ? mul(out, 1 / o) : [0, 0, 1];
+      if (d.charge >= 0) d.charge = -1;
+      sp.cut(); sp.leap(add(mul(out, 22), [0, 48, 0]));
+      d.burnT = YS.COOKER.BACK;
+      d.say(['Ow ow ow, hot!', 'Yowch! Hot feet!', 'Eek, too hot!'][Math.floor(rnd() * 3)], 1100); d.feel('burn');
+    }
+
     // ---- one frame ----
     M.step = dt => {
       const ds = M.drivers, me = ds[0], crew = M.crew;
@@ -100,14 +124,22 @@
         }
         sp.step(dt, d.inp);
         // landed on the switch, or walked into a lever
-        const k = d.wasAir && sp.state === 'stick' ? fan.press(sp.contact(), sp) : fan.nudge(sp, dt);
+        const landed = d.wasAir && sp.state === 'stick', k = landed ? fan.press(sp.contact(), sp) : fan.nudge(sp, dt);
         if (k) d.flipped(k);
+        const h = landed ? cooker.press(sp.contact(), sp) : cooker.nudge(sp, dt);
+        if (h) d.flipped(h);
+        scorch(d, dt);
       }
       if (!solo) sdf.bodies = bodiesFor(me, remote); // left as this page's own spider sees them, for together.js
       // the flies: together, the host runs them (crew.hunt); alone, this page does
       if (me) {
         const prey = ds.map(M.prey), ev = crew ? crew.hunt(dt, prey, M.t) : flies.update(dt, prey.map(x => ({ ...x, id: x.key })), M.t);
         for (const e of ev) ate(ds[e.k || 0], e.fly);
+      }
+      // a lit ring burns any fly that touches it, or flies in the hot air over it, to a crisp (where the flies are run)
+      cooker.update(dt);
+      if (cooker.on && (!crew || crew.isHost())) for (const fl of flies.list) {
+        if ((fl.state === 'fly' || fl.state === 'land' || fl.state === 'stuck') && cooker.burns(fl.p)) { cooker.crisp(fl); fl.state = 'gone'; fl.timer = YS.FLIES.RESPAWN; fl.spot = null; }
       }
       for (const d of ds) {
         const sp = d.sp;

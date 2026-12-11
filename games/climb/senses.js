@@ -15,7 +15,8 @@
 // Everything seen needs a clear line of sight (sdf.march): hiding behind the toaster works.
 // Also: the hairs on the legs hear the buzz of the nearest fly in the air (as loud, as near, as the game's own buzz
 // sound is to a person), and the body knows itself: which way is down, how it moves, where it stands, its line, the
-// leap it is holding, where its aim points, how long since it ate, and what each foot touches.
+// leap it is holding, where its aim points, how long since it ate, and what each foot touches. The leg hairs feel heat
+// too: a foot near a lit ring on the cooker's hob (cooker.js) reads less, and below 0 once it is hot (-1: on the ring).
 (function (YS) {
   const { add, sub, mul, dot, len, norm, clamp } = YS.math;
   const { outF } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L, DEG = Math.PI / 180;
@@ -176,13 +177,16 @@
     const nearSilk = sp.state === 'stick' && sdf.strands.some(s => sdf.eval(s, sp.p).d < T.RIDE * 1.6);
     const onSpider = sp.state === 'stick' && !!sdf.bodyAt(sp.p, T.RIDE * 1.6);
     const ab = bearing(add(eye, d.fwd()), 0), aimYaw = ab.yaw, aimPitch = ab.pitch; // where the aim points, from the body
-    const feet = sp.feet.map(ft => clamp(1 - sdf.exact(ft.p).d / (0.3 * T.SIZE), 0, 1));
+    // each foot: how near it is to touching (0..1), less twice the heat it feels (cooker.heat, 0..1): -1..1. (The heat
+    // shares the feet's numbers so a learned brain's inputs stay the same size)
+    const hob = match.cooker, heats = sp.feet.map(ft => hob ? hob.heat(ft.p) : 0);
+    const feet = sp.feet.map((ft, i) => clamp(clamp(1 - sdf.exact(ft.p).d / (0.3 * T.SIZE), 0, 1) - 2 * heats[i], -1, 1));
     const body = [...down, ...vel.map(x => clamp(x / 30, -3, 3)), state === 'stick' ? 1 : 0, state === 'air' ? 1 : 0, hanging ? 1 : 0,
       nearSilk ? 1 : 0, d.riding ? 1 : 0, onSpider ? 1 : 0,
       sp.line ? 1 : 0, sp.line && sp.line.taut ? 1 : 0, sp.lineLen() / T.LINE, d.charge >= 0 ? d.power() : 0, d.charge >= 0 ? 1 : 0,
       aimYaw / Math.PI, aimPitch / (Math.PI / 2), (d.energy != null ? 1 - d.energy : Math.min(1, (d.sinceAte || 0) / 60)), ...feet];
     body.forEach((x, i) => { v[o + i] = x; });
-    out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet };
+    out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet, heat: Math.max(0, ...heats) };
     return out;
   };
   YS.SpiderSenses.things = things;

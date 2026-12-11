@@ -7,7 +7,7 @@
     floor: [0.5, 0.42, 0.34], wall: [0.42, 0.52, 0.55], ceil: [0.6, 0.6, 0.57], cab: [0.28, 0.4, 0.44], top: [0.74, 0.71, 0.66], wood: [0.5, 0.31, 0.18],
     steel: [0.6, 0.64, 0.68], red: [0.78, 0.2, 0.16], yellow: [0.95, 0.75, 0.2], orange: [1, 0.5, 0.12], green: [0.4, 0.62, 0.25], dark: [0.15, 0.16, 0.18], cream: [0.9, 0.86, 0.76], blue: [0.25, 0.42, 0.7],
     white: [0.93, 0.93, 0.9], tile: [0.86, 0.88, 0.86], clay: [0.72, 0.38, 0.24], leaf: [0.26, 0.55, 0.28], apple: [0.75, 0.12, 0.1], banana: [0.98, 0.84, 0.3],
-    coffee: [0.24, 0.14, 0.08], cookie: [0.78, 0.55, 0.3], sky: [0.62, 0.8, 0.95], paper: [0.97, 0.96, 0.92], brass: [0.85, 0.65, 0.3],
+    coffee: [0.24, 0.14, 0.08], ring: [0.3, 0.3, 0.31], cookie: [0.78, 0.55, 0.3], sky: [0.62, 0.8, 0.95], paper: [0.97, 0.96, 0.92], brass: [0.85, 0.65, 0.3],
   };
   const box = (x0, y0, z0, x1, y1, z1, col, o) => ({ type: 'box', min: [x0, y0, z0], max: [x1, y1, z1], col, o });
   const cyl = (x, y, z, r, h, col, o) => ({ type: 'cyl', c: [x, y, z], r, h, col, o }); // upright; (x, y, z) = centre of its base
@@ -24,10 +24,10 @@
     box(-X, -W, -Z - W, X, H + W, -Z, C.wall, { e: 0.28, chk: 6 }), box(-X, -W, Z, X, H + W, Z + W, C.wall, { e: 0.28, chk: 6 }),
     box(-X, 0, -Z, -X + 1.5, 10, Z, C.cream), box(X - 1.5, 0, -Z, X, 10, Z, C.cream), box(-X, 0, Z - 1.5, X, 10, Z, C.cream),
 
-    // the counter along the back wall: kickboard, cupboards, a stone worktop 91 cm up, drawer handles
-    box(-X, 0, -Z, 100, 10, -100, C.dark), box(-X, 10, -Z, 100, 87, -95, C.cab), box(-X, 87, -Z, 102, 91, -92, C.top),
+    // the counter along the back wall: kickboard, cupboards, a stone worktop 91 cm up (either side of the cooker), drawer handles
+    box(-X, 0, -Z, 100, 10, -100, C.dark), box(-X, 10, -Z, 100, 87, -95, C.cab), box(-X, 87, -Z, -150, 91, -92, C.top), box(-90, 87, -Z, 102, 91, -92, C.top),
     box(-X, 91, -Z, 100, 145, -Z + 1, C.tile, { chk: 4, e: 0.2 }), // a centimetre of tiles behind it
-    ...[-180, -120, -60, 0, 65].map(x => box(x - 7, 78.4, -95, x + 7, 79.6, -92.6, C.steel, STEEL)),
+    ...[-180, -60, 0, 65].map(x => box(x - 7, 78.4, -95, x + 7, 79.6, -92.6, C.steel, STEEL)),
     // upper cupboards (with two door handles) and an open shelf of jars
     box(-196, 145, -Z, -56, 215, -120, C.cab), box(-131, 148, -120, -129.8, 162, -117.6, C.steel, STEEL), box(-122.2, 148, -120, -121, 162, -117.6, C.steel, STEEL),
     box(-30, 150, -Z, 90, 153, -130, C.wood),
@@ -40,11 +40,20 @@
     box(124, 60, -90, 127, 115, -86, C.dark), box(124, 130, -90, 127, 170, -86, C.dark),
     box(155, 102, -89.5, 159, 106, -88.3, C.red),
 
+    // the cooker, in the run of counter: a 60 cm oven with a black glass hob on top, level with the worktop, four
+    // burner rings on it (cooker.js lights them), a panel along the back with the switch for them, a door with a
+    // window and a handle, and a slim hood under the cupboard above. A red kettle sits on the back right ring
+    box(-150, 0, -Z, -90, 87, -93, C.steel, STEEL), box(-150, 87, -Z, -90, 91, -92, C.dark, { spec: 0.9 }),
+    box(-150, 91, -Z, -90, 99, -149, C.steel, STEEL),
+    ...[[-135, -107, 8], [-105, -107, 6], [-135, -136, 6], [-105, -136, 7]].map(([x, z, r], i) => cyl(x, 91, z, r, 0.3, C.ring, { burner: i + 1, spec: 0.3 })),
+    ...chain([[-144, 76, -93], [-144, 76, -89.5], [-96, 76, -89.5], [-96, 76, -93]], 0.7, C.steel, STEEL), // the oven door's handle
+    box(-150, 138, -Z, -90, 145, -128, C.steel, STEEL),                                    // the hood
+    cyl(-105, 91.3, -136, 8.5, 17, C.red, SHINY), sph(-105, 109.3, -136, 1.6, C.dark),     // the kettle, its knob,
+    cap([-97, 97, -136], [-91, 104, -136], 1.4, C.red, SHINY),                                // its spout
+    ...chain([[-110, 108.3, -136], [-110, 115, -136], [-100, 115, -136], [-100, 108.3, -136]], 1.1, C.dark), // and handle
+
     // on the worktop (91 cm up), left to right
     box(-185, 91, -140, -159, 110, -122, C.steel, STEEL), box(-159, 95, -133, -156, 97, -129, C.dark), // toaster and its lever
-    cyl(-120, 91, -130, 9.5, 1.5, C.dark), cyl(-120, 92.5, -130, 9, 20, C.red, SHINY),      // kettle on its base,
-    cap([-111.5, 99, -130], [-104, 108, -130], 1.6, C.red, SHINY),                            // its spout
-    ...chain([[-125, 112, -130], [-125, 118, -130], [-115, 118, -130], [-115, 112, -130]], 1.2, C.dark), // and handle
     cyl(-70, 91, -125, 12, 6, C.white, { spec: 0.4 }),                                       // fruit bowl:
     sph(-74, 101, -128, 4, C.orange), sph(-64, 101, -121, 4, C.green), sph(-66, 100.8, -131, 3.8, C.apple, { spec: 0.6 }),
     ...chain([[-81, 99.5, -116], [-74, 98.8, -112], [-65, 99.2, -111], [-58, 100.6, -114]], 1.8, C.banana),
@@ -102,7 +111,10 @@
   // from across the room
   const D = 0.25;
   const decor = [
-    ...[-150, -90, -30, 30].map(x => box(x - 0.3, 12, -95, x + 0.3, 85, -95 + D, C.dark)), box(-X, 71.7, -95, 100, 72.3, -95 + D, C.dark), // door and drawer seams
+    ...[-30, 30].map(x => box(x - 0.3, 12, -95, x + 0.3, 85, -95 + D, C.dark)), box(-X, 71.7, -95, -150, 72.3, -95 + D, C.dark), box(-90, 71.7, -95, 100, 72.3, -95 + D, C.dark), // door and drawer seams
+    box(-142, 16, -93, -98, 66, -93 + D, C.dark, { spec: 0.9 }), box(-150, 71.7, -93, -90, 72.3, -93 + D, C.dark), // the oven's window, and its door's top
+    ...[-142, -134, -106, -98].map(x => box(x - 1.5, 80.5, -93, x + 1.5, 83.5, -93 + D, C.dark)), // the oven's dials (pretend ones)
+    box(-127.5, 94, -149, -125.5, 97, -149 + D, C.orange, { e: 0.4 }), box(-127, 94.2, -149, -126, 95.6, -149 + 2 * D, C.yellow, { e: 0.6 }), // the switch's label: a flame
     box(-126.3, 147, -120, -125.7, 213, -120 + D, C.dark),
     box(120, 124.7, -90, 190, 125.3, -90 + D, C.dark), box(140, 72, -90, 161, 102, -90 + D, C.paper, { e: 0.2 }), // freezer seam, the drawing
     box(146, 80, -90, 151, 85, -90 + 2 * D, C.orange), box(152, 88, -90, 157, 94, -90 + 2 * D, C.leaf), // ...of a sun and a tree, more or less
@@ -129,5 +141,9 @@
     plate: { min: [58, 118, Z - 3], max: [69.5, 129.5, Z] }, levers: { light: [61.2, 123.75], fan: [66.3, 123.75] }, face: Z - 0.6,
   };
 
-  YS.KITCHEN = { solids, decor, lures, fan, start: [-5, 91.3, -100] };
+  // the cooker's switch, on the face of the hob's back panel (z = face): the lever's middle (x, y), and the little light
+  // beside it that is red while the rings are on. hob: the height of the hob's glass (the rings sit on it)
+  const cooker = { lever: [-120, 95], lamp: [-114, 95], face: -149, hob: 91 };
+
+  YS.KITCHEN = { solids, decor, lures, fan, cooker, start: [-5, 91.3, -100] };
 })(globalThis.YS = globalThis.YS || {});

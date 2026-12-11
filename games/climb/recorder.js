@@ -43,7 +43,7 @@
     const tally = ev => {
       const k = ev[0];
       if (k === 'l') { acc.yaw += ev[1]; acc.pitch += ev[2]; } else if (k === 'g') acc.glue = 1; else if (k === 'x') acc.snip = 1;
-      else if (k === 'f') acc[ev[1] === 'light' ? 'light' : 'fan'] = 1; else if (k === 'qd') acc.uppies = 1; else if (k === 'R') acc.reset = 1;
+      else if (k === 'f') { if (ev[1] === 'light' || ev[1] === 'fan') acc[ev[1]] = 1; } else if (k === 'qd') acc.uppies = 1; else if (k === 'R') acc.reset = 1; // (the hob's switch: no slot in an act)
     };
     R.event = (...ev) => note(ev);
 
@@ -110,7 +110,7 @@
     const wrap = (k, f) => { const g = d[k]; d[k] = function (...a) { if (R.on) f(a); return g.apply(this, a); }; };
     wrap('look', a => { acc.yaw += a[0]; acc.pitch += a[1]; });
     wrap('glue', () => { acc.glue = 1; }); wrap('cutLine', () => { acc.snip = 1; });
-    wrap('flip', a => { acc[a[0] === 'light' ? 'light' : 'fan'] = 1; });
+    wrap('flip', a => { if (a[0] === 'light' || a[0] === 'fan') acc[a[0]] = 1; });
     wrap('input', a => { if (a) { acc.x += a.x; acc.y += a.y; } acc.n++; });
     R.treat = () => { if (R.on) { acc.treat = 1; R.treats++; } };
     // after each frame. her: the player had the wheel this frame
