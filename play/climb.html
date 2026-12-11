@@ -69,22 +69,24 @@ button.primary kbd.pad{box-shadow:0 0 0 2px rgba(0,0,0,.25)}
 /* thumbs (tablets, and phones turned sideways): the hunting buttons gather round the right thumb, Leap the biggest,
    and the rest sit in the middle along the bottom, leaving the left of the screen to the walk stick */
 @media (pointer:coarse) and (min-width:640px){
-  :root{--sr:max(14px,env(safe-area-inset-right));--sb:max(14px,env(safe-area-inset-bottom));--big:116px;--sm:70px}
+  /* --lx, --ly: where the look stick rests (its centre, from the bottom right corner); Leap sits just above it and a
+     little to the right, so the right thumb goes from looking to leaping and back with a short hop */
+  :root{--sr:max(14px,env(safe-area-inset-right));--sb:max(14px,env(safe-area-inset-bottom));--big:92px;--sm:66px;--lx:120px;--ly:110px;--rside:calc(var(--sr) + var(--lx) + 78px + var(--sm) + 10px)}
   .dock{left:0;right:0;width:auto;transform:none;background:none;backdrop-filter:none;padding:0;bottom:var(--sb);pointer-events:none}
-  .dock .row{justify-content:center;margin:0 auto;width:calc(100% - 2 * (var(--big) + var(--sm) + 70px));gap:6px}
+  .dock .row{justify-content:center;margin:0 var(--rside) 0 max(170px,calc(env(safe-area-inset-left) + 160px));gap:6px}
   .dock .row>button{flex:0 0 auto;pointer-events:auto;min-height:40px;font-size:13px;padding:0 10px;background:var(--panel);backdrop-filter:blur(6px)}
   #leap,#glue,#cut,#uppies{position:fixed;border-radius:50%;padding:0;display:grid;place-items:center;box-shadow:0 3px 14px rgba(0,0,0,.45)}
-  #leap{right:calc(var(--sr) + 12px);bottom:calc(var(--sb) + 12px);width:var(--big);height:var(--big);font-size:20px;background:var(--acc)}
+  #leap{right:calc(var(--sr) + 4px);bottom:calc(var(--sb) + var(--ly) + 66px);width:var(--big);height:var(--big);font-size:18px;background:var(--acc)}
   #glue,#cut,#uppies{width:var(--sm);height:var(--sm);font-size:14px}
-  #glue{right:calc(var(--sr) + var(--big) + 34px);bottom:var(--sb)}
-  #cut{right:calc(var(--sr) + var(--big) + 20px);bottom:calc(var(--sb) + var(--sm) + 22px)}
-  #uppies{right:calc(var(--sr) + 30px);bottom:calc(var(--sb) + var(--big) + 30px)}
+  #uppies{right:calc(var(--sr) + var(--big) + 16px);bottom:calc(var(--sb) + var(--ly) + 76px)}
+  #glue{right:calc(var(--sr) + var(--lx) + 72px);bottom:var(--sb)}
+  #cut{right:calc(var(--sr) + var(--lx) + 78px);bottom:calc(var(--sb) + var(--sm) + 14px)}
   #hint{top:max(84px,calc(env(safe-area-inset-top) + 74px));bottom:auto;max-width:min(560px,calc(100% - 40px))}
-  .stick.walk{translate:max(90px,calc(env(safe-area-inset-left) + 80px)) calc(100dvh - 150px)}
-  .stick.look{translate:calc(100vw - var(--sr) - var(--big) - var(--sm) - 150px) calc(100dvh - 190px)}
+  .stick.walk{translate:max(90px,calc(env(safe-area-inset-left) + 80px)) calc(100dvh - var(--sb) - var(--ly))}
+  .stick.look{translate:calc(100vw - var(--sr) - var(--lx)) calc(100dvh - var(--sb) - var(--ly))}
 }
 @media (pointer:coarse) and (min-width:640px) and (max-height:500px){
-  :root{--big:96px;--sm:58px}
+  :root{--big:78px;--sm:56px;--lx:96px;--ly:86px}
   /* no room by the left edge (the walk stick): the zoom slider lies along the top middle, always there, faint till used */
   .zoomer{left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:min(280px,calc(100% - 400px));height:44px;flex-direction:row-reverse;padding:0 4px;opacity:.55;pointer-events:auto}
   .zoomer.on{opacity:1}
@@ -92,8 +94,7 @@ button.primary kbd.pad{box-shadow:0 0 0 2px rgba(0,0,0,.25)}
   .zoomer .ztrack::before{left:14px;right:14px;top:50%;bottom:auto;width:auto;height:4px;margin:-2px 0 0}
   .zoomer .ztrack i{top:50%;left:calc(14px + (1 - var(--t)) * (100% - 28px))}
   #hint{font-size:12px;top:max(64px,calc(env(safe-area-inset-top) + 54px));max-width:min(460px,calc(100% - 420px))}
-  .stick.walk{translate:max(84px,calc(env(safe-area-inset-left) + 74px)) calc(100dvh - 96px)}
-  .stick.look{translate:calc(100vw - var(--sr) - var(--big) - var(--sm) - 120px) calc(100dvh - 150px)}
+  .stick.walk{translate:max(84px,calc(env(safe-area-inset-left) + 74px)) calc(100dvh - var(--sb) - var(--ly))}
 }
 #ptr{position:fixed;left:0;top:0;width:40px;height:40px;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,60,40,.9) 0 5px,transparent 6px);filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
 #ptr::after{content:'';position:absolute;right:0;top:12px;border:8px solid transparent;border-left:14px solid #ff4a32}
