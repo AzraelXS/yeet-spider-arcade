@@ -4270,10 +4270,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
     DT: 1 / 60, REPEAT: 6, LOOK: 0.6, FLIP_EVERY: 5,
     DRAIN: 1 / 90, MEAL: 0.5, GOLD_MEAL: 1, SECS: 300, // energy lasts 90 s from full; a fly brings back half (hunter.js's BrainPilot has a copy)
     CATCH: 1, GOLD: 3, FALL: -0.5, FALL_CM: 30, TICK: -0.001,
-    // extra for a fly caught by a leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
+    // extra for a fly caught by an aimed leap (or within POUNCE_AFTER s of landing one). Sneaking straight in always works (it
     // reaches a fly inside the 0.2 s a noticing fly takes to go), so brains never leapt. A bonus alone made them leap at
     // random and catch less; with the pounce instinct (bots.js YS.ClimbPounce: the brain says when, it aims) +0.5 over
-    // 30 lessons gave 0.6-3.3 leaps a minute, three in four catching, and as many flies or more (docs/ai-player-plan.md)
+    // 30 lessons gave 0.6-3.3 leaps a minute, three in four catching, and as many flies or more (docs/ai-player-plan.md).
+    // Only the instinct's aimed leaps pay it (a pounce, or a swing on a line): when the brain's own wild leaps did too it
+    // leapt long at far flies over and over, catching after landing anyway (2026-12-11, docs/ai-player-plan.md)
     POUNCE: 0.5, POUNCE_AFTER: 0.5,
     WALL_BACK: 2, // s: a fly frightened off the walls' levels comes back to the wall after this long flying
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
@@ -4317,7 +4319,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
   YS.ClimbEnv = function (opt = {}) {
     const env = { match: null, d: null, rnd: null, level: 0, seed: 0, steps: 0, t: 0, energy: 1, info: null };
-    let flipT = 0, fallFrom = null, inAir = false, leapt = false, landedT = 0, lv = E.LEVELS[0], K = null, pouncing = false;
+    let flipT = 0, fallFrom = null, inAir = false, leapt = false, landedT = 0, lv = E.LEVELS[0], K = null, pouncing = false, aimed = false;
     const meals = []; // flies caught this decision ({gold, pounce})
 
     // a fly sitting still on the counter (or wherever the spider is), some way off in front-ish: practice levels
@@ -4403,9 +4405,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
-      env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0;
+      env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0; aimed = false;
       env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, steps: 0, level, seed: env.seed };
-      d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = true; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'burn') env.info.burns++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
+      d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = pouncing && aimed; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'burn') env.info.burns++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
       watch(d);
       return env.observe();
     };
@@ -4442,7 +4444,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         // lining up under a wall fly (the instinct, as in the live game): it has the legs and the aim till it swings
         const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = false; cur.lk = [0, 0]; };
         let lined = false;
-        if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = true; }
+        if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = aimed = true; }
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
@@ -4456,9 +4458,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (pouncing || lined) { /* the instinct's */ }
         else if (a.leap && d.charge < 0) { // (as hunter.js)
           const s = sense(), prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey);
-          if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
+          if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = aimed = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
-          else if (K.hop(s, prey)) { pouncing = true; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
+          else if (K.hop(s, prey)) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
           else K.leap(prey); // (on a safety line: bots.js)
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
