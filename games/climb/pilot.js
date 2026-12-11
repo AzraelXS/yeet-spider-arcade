@@ -24,7 +24,7 @@
     const HINT = {
       keys: $('hint').textContent,
       pad: 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave.',
-      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
+      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Tap Leap for a big leap, or hold it to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
     };
     for (const k of document.querySelectorAll('button kbd')) k.dataset.key = k.textContent;
     P.mode = null;
@@ -102,11 +102,16 @@
       tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
     });
     const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => d.cancel()); } };
-    { // the Leap button: hold to aim, and it's a stick while held (sideways turns the aim, up: further, down: shorter)
-      const b = $('leap'), mine = e => leapS.id === e.pointerId;
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); leapSet = false; leapS.start(e.pointerId, e.clientX, e.clientY); d.aimDown(); });
+    { // the Leap button: hold to aim, and it's a stick while held (sideways turns the aim, up: further, down: shorter).
+      // A quick tap (let go within TAP seconds, not pushed up or down) leaps as far as it can
+      const b = $('leap'), mine = e => leapS.id === e.pointerId, TAP = 0.25; let downT = 0;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); leapSet = false; downT = performance.now(); leapS.start(e.pointerId, e.clientX, e.clientY); d.aimDown(); });
       b.addEventListener('pointermove', e => { if (mine(e)) leapS.push(e.clientX, e.clientY); });
-      b.addEventListener('pointerup', e => { if (!mine(e)) return; leapS.end(); d.aimUp(); });
+      b.addEventListener('pointerup', e => {
+        if (!mine(e)) return; leapS.end();
+        if (!leapSet && d.charge >= 0 && performance.now() - downT < TAP * 1000) d.pushPower(1 - d.power());
+        d.aimUp();
+      });
       b.addEventListener('pointercancel', e => { if (!mine(e)) return; leapS.end(); d.cancel(); });
     }
     { // the Uppies button: tap for a gesture, hold and drag to move the legs yourself

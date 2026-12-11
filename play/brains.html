@@ -1243,8 +1243,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const p = ptrs.get(e.pointerId); if (!p) return;
       ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
       const tapped = Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350;
-      // a quick tap by the left edge, level with where the slider sits, on a touch screen calls up the zoom slider instead of tapping the game
-      if (slider && p.touch && tapped && p.x0 < slider.reach() && slider.near(el.getBoundingClientRect().top + p.y0)) slider.show();
+      // a quick tap where the zoom slider sits (by the left edge, level with it; or round it, laid along the top) on a touch screen calls it up instead of tapping the game
+      const r = el.getBoundingClientRect();
+      if (slider && p.touch && tapped && slider.near(r.left + p.x0, r.top + p.y0)) slider.show();
       else if (h.tap && !p.claimed && tapped) h.tap(p);
       if (h.up) h.up(p);
     };
@@ -1255,7 +1256,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // the touch zoom slider: a vertical +/- track on the left edge, out of sight until a tap by that edge (or a pinch)
   // calls it up, and fading away again after a few idle seconds. Top is near, bottom is far, on a log scale.
   // Pages can place it with the CSS variables --zoom-top (its centre) and --zoom-h on the root, or lay it on its side
-  // (flex-direction: row-reverse on .zoomer, the thumb placed by --t as left: near on the right, + on the right).
+  // (flex-direction: row-reverse on .zoomer, the thumb placed by --t as left: near on the right, + on the right); then
+  // a tap round where it sits calls it up.
   YS.ZoomSlider = function (h) {
     const [lo, hi] = h.zoomRange, span = Math.log(hi / lo), IDLE = 2600;
     const box = document.createElement('div'); box.className = 'zoomer';
@@ -1281,8 +1283,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const step = k => e => { e.preventDefault(); read(); if (cur !== null) goTo(cur * k); wake(); };
     box.querySelector('.zin').addEventListener('click', step(0.8));
     box.querySelector('.zout').addEventListener('click', step(1.25));
-    const near = y => { const r = box.getBoundingClientRect(); return y > r.top - 24 && y < r.bottom + 24; };
-    return { show, near, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
+    const reach = () => Math.max(64, Math.min(96, innerWidth * 0.16));
+    const near = (x, y) => {
+      const r = box.getBoundingClientRect();
+      return side() ? x > r.left - 30 && x < r.right + 30 && y < r.bottom + 40 : x < reach() && y > r.top - 24 && y < r.bottom + 24;
+    };
+    return { show, near, reach, el: box };
   };
   // velocity of a dragged point from a short history (for flicks / throws)
   YS.FlickTracker = function (windowMs = 110) {

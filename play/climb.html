@@ -87,9 +87,8 @@ button.primary kbd.pad{box-shadow:0 0 0 2px rgba(0,0,0,.25)}
 }
 @media (pointer:coarse) and (min-width:640px) and (max-height:500px){
   :root{--big:78px;--sm:56px;--lx:96px;--ly:86px}
-  /* no room by the left edge (the walk stick): the zoom slider lies along the top middle, always there, faint till used */
-  .zoomer{left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:min(280px,calc(100% - 400px));height:44px;flex-direction:row-reverse;padding:0 4px;opacity:.55;pointer-events:auto}
-  .zoomer.on{opacity:1}
+  /* no room by the left edge (the walk stick): the zoom slider lies along the top middle, called up by a tap round there */
+  .zoomer{left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:min(280px,calc(100% - 400px));height:44px;flex-direction:row-reverse;padding:0 4px}
   .zoomer .ztrack{height:100%}
   .zoomer .ztrack::before{left:14px;right:14px;top:50%;bottom:auto;width:auto;height:4px;margin:-2px 0 0}
   .zoomer .ztrack i{top:50%;left:calc(14px + (1 - var(--t)) * (100% - 28px))}
@@ -1288,8 +1287,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const p = ptrs.get(e.pointerId); if (!p) return;
       ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
       const tapped = Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && p.t - p.t0 < 350;
-      // a quick tap by the left edge, level with where the slider sits, on a touch screen calls up the zoom slider instead of tapping the game
-      if (slider && p.touch && tapped && p.x0 < slider.reach() && slider.near(el.getBoundingClientRect().top + p.y0)) slider.show();
+      // a quick tap where the zoom slider sits (by the left edge, level with it; or round it, laid along the top) on a touch screen calls it up instead of tapping the game
+      const r = el.getBoundingClientRect();
+      if (slider && p.touch && tapped && slider.near(r.left + p.x0, r.top + p.y0)) slider.show();
       else if (h.tap && !p.claimed && tapped) h.tap(p);
       if (h.up) h.up(p);
     };
@@ -1300,7 +1300,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // the touch zoom slider: a vertical +/- track on the left edge, out of sight until a tap by that edge (or a pinch)
   // calls it up, and fading away again after a few idle seconds. Top is near, bottom is far, on a log scale.
   // Pages can place it with the CSS variables --zoom-top (its centre) and --zoom-h on the root, or lay it on its side
-  // (flex-direction: row-reverse on .zoomer, the thumb placed by --t as left: near on the right, + on the right).
+  // (flex-direction: row-reverse on .zoomer, the thumb placed by --t as left: near on the right, + on the right); then
+  // a tap round where it sits calls it up.
   YS.ZoomSlider = function (h) {
     const [lo, hi] = h.zoomRange, span = Math.log(hi / lo), IDLE = 2600;
     const box = document.createElement('div'); box.className = 'zoomer';
@@ -1326,8 +1327,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const step = k => e => { e.preventDefault(); read(); if (cur !== null) goTo(cur * k); wake(); };
     box.querySelector('.zin').addEventListener('click', step(0.8));
     box.querySelector('.zout').addEventListener('click', step(1.25));
-    const near = y => { const r = box.getBoundingClientRect(); return y > r.top - 24 && y < r.bottom + 24; };
-    return { show, near, reach: () => Math.max(64, Math.min(96, innerWidth * 0.16)), el: box };
+    const reach = () => Math.max(64, Math.min(96, innerWidth * 0.16));
+    const near = (x, y) => {
+      const r = box.getBoundingClientRect();
+      return side() ? x > r.left - 30 && x < r.right + 30 && y < r.bottom + 40 : x < reach() && y > r.top - 24 && y < r.bottom + 24;
+    };
+    return { show, near, reach, el: box };
   };
   // velocity of a dragged point from a short history (for flicks / throws)
   YS.FlickTracker = function (windowMs = 110) {
@@ -4656,7 +4661,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const HINT = {
       keys: $('hint').textContent,
       pad: 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave.',
-      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
+      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Tap Leap for a big leap, or hold it to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
     };
     for (const k of document.querySelectorAll('button kbd')) k.dataset.key = k.textContent;
     P.mode = null;
@@ -4734,11 +4739,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
       tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
     });
     const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => d.cancel()); } };
-    { // the Leap button: hold to aim, and it's a stick while held (sideways turns the aim, up: further, down: shorter)
-      const b = $('leap'), mine = e => leapS.id === e.pointerId;
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); leapSet = false; leapS.start(e.pointerId, e.clientX, e.clientY); d.aimDown(); });
+    { // the Leap button: hold to aim, and it's a stick while held (sideways turns the aim, up: further, down: shorter).
+      // A quick tap (let go within TAP seconds, not pushed up or down) leaps as far as it can
+      const b = $('leap'), mine = e => leapS.id === e.pointerId, TAP = 0.25; let downT = 0;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); leapSet = false; downT = performance.now(); leapS.start(e.pointerId, e.clientX, e.clientY); d.aimDown(); });
       b.addEventListener('pointermove', e => { if (mine(e)) leapS.push(e.clientX, e.clientY); });
-      b.addEventListener('pointerup', e => { if (!mine(e)) return; leapS.end(); d.aimUp(); });
+      b.addEventListener('pointerup', e => {
+        if (!mine(e)) return; leapS.end();
+        if (!leapSet && d.charge >= 0 && performance.now() - downT < TAP * 1000) d.pushPower(1 - d.power());
+        d.aimUp();
+      });
       b.addEventListener('pointercancel', e => { if (!mine(e)) return; leapS.end(); d.cancel(); });
     }
     { // the Uppies button: tap for a gesture, hold and drag to move the legs yourself

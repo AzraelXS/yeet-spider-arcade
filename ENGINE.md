@@ -163,9 +163,9 @@ exactly the game a person does:
   `pilot.mode` ('keys', 'pad', 'touch'; also `<body data-input>`) is whatever was used last: it picks the hint and the
   buttons' little labels (keys, or the Xbox letters in their colours; LT is Eyes), and `pilot.say(id)` names a button in a message.
   Touch: two sticks drawn where a thumb lands, walk (left half) and look (right half, faster pushed further); Leap is a
-  stick while held: sideways turns the aim, up leaps far, down short. (Both halves are sticks, so there's no pinch: a
+  stick while held: sideways turns the aim, up leaps far, down short; a quick tap leaps at full strength. (Both halves are sticks, so there's no pinch: a
   tap by the left edge calls up the zoom slider; on short screens, phones on their side, it lies along the top middle,
-  always there.) On touch screens 640 px wide or more (tablets, phones on their side) the hunting buttons gather round the
+  called up by a tap round there.) On touch screens 640 px wide or more (tablets, phones on their side) the hunting buttons gather round the
   right thumb and the rest sit along the bottom middle (CSS only). The Sideways button goes full screen and locks to
   landscape where the browser allows (Android; on iPad full screen only).
 - **Take the wheel and treats** (game.js; buttons shown while a robot is along): Drive (G) moves the player's
