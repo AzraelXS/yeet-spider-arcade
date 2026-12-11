@@ -251,7 +251,9 @@
         adv[i] = A; ret[i] = A + v[i];
       }
     }
-    postMessage({ t: 'rolled', n, X, raw, logp, adv, ret, hunts: out }, [X.buffer, raw.buffer, logp.buffer, adv.buffer, ret.buffer]);
+    // and the hunts still going, so far (the gym's flies a minute counts them too: see practise)
+    const going = hunts.map(h => ({ level: h.level, caught: h.e.info.caught, secs: h.e.t }));
+    postMessage({ t: 'rolled', n, X, raw, logp, adv, ret, hunts: out, going }, [X.buffer, raw.buffer, logp.buffer, adv.buffer, ret.buffer]);
   }
 
   // the learner: one PPO update on everything the rollouts brought back. It keeps both brains and their Adam state

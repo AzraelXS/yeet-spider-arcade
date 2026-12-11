@@ -353,6 +353,7 @@ const lastSkill = () => { const p = YS.Hunter.curve.points(brain.meta || {}); re
 // there, so it hunts just as before; practice then teaches the new ones something of their own. Practice grows it by
 // itself when it's stuck: GROW_AFTER lessons at a level with no real gain there (and as long since it last grew) ----
 const GROW_AFTER = 40, OWN_EVERY = 10, OWN_HUNTS = 14;
+const SHOW_AFTER = 10; // hunts finished at a level before practice shows its flies a minute there (see practise)
 function growBrain(json, steps, seed) {
   const net = YS.Brain.load(json), before = net.sizes.slice(1, -1).join(' × ');
   if (!YS.Hunter.grow(net, YS.HUNTER.GROW, seed)) return null;
@@ -464,6 +465,13 @@ async function practise(opt = {}) {
       for (const k in lastHunts) lastHunts[k] = lastHunts[k].slice(-40);
       const rate = hs => { const s = hs.reduce((a, h) => a + h.secs, 0); return s ? hs.reduce((a, h) => a + h.caught, 0) / s * 60 : 0; };
       const perMin = {}; for (const k in lastHunts) perMin[k] = +rate(lastHunts[k]).toFixed(2);
+      // what it shows: its last 40 hunts there and the ones still going, so far. Finished hunts alone read low just
+      // after it moves up: the first to end are the short ones where it starved (it read 0 on level 12 for 10 lessons
+      // while catching 11 a minute). Nor the ones going alone: they all start together, and the start of a hunt, with a
+      // fly sitting near, is its best part (12.6 a minute, falling to 6.4 as they went on). So nothing to show until
+      // SHOW_AFTER have finished there. (Moving up, and the rest, go by finished hunts, as before)
+      const going = rolls.flatMap(r => r.going || []), there = [...(lastHunts[P.level] || []), ...going.filter(h => h.level === P.level)];
+      const here = (lastHunts[P.level] || []).length >= SHOW_AFTER ? +rate(there).toFixed(2) : null;
       if ((lastHunts[P.level] || []).length >= 20 && (perMin[P.level] || 0) > best * 1.1 + 0.05) { best = perMin[P.level]; bestAt = it; }
       // (kept even for a brain that hunts better than the robot: measured, it helps that brain too; see docs/ai-player-plan.md, after phase 10)
       const bcWeight = Math.max(0, 1 - (it - bcFrom) / (opt.bcLessons || 30)) * 0.5;
@@ -480,7 +488,7 @@ async function practise(opt = {}) {
       // the hack watch: what it is getting for things that aren't catching flies
       const mins = hunts.reduce((a, h) => a + h.secs, 0) / 60 || 1, sum = k => hunts.reduce((a, h) => a + h[k], 0);
       const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
-      const row = { it, level: P.level, perMin, here: perMin[P.level], starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, leaps: sum('leaps') / mins, pounces: sum('pounces') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
+      const row = { it, level: P.level, perMin, here, done: (lastHunts[P.level] || []).length, starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, leaps: sum('leaps') / mins, pounces: sum('pounces') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
       // up a level, when it is good enough at this one (and has played enough hunts there to tell)
       // Its practice hunts roll their actions (a wobble on every walk and look, and coin tosses for the buttons), and
       // hunt worse than it does for real (the Fly hunt plays its likelier choices): at level 2 it caught 0.3 flies a
@@ -533,7 +541,7 @@ async function practise(opt = {}) {
       if (prefK && Math.abs(row.liked) > 2 * Math.max(0.5, row.here || 0)) warnings.push(`your picks give it ${row.liked.toFixed(2)} a minute, more than its flies`);
       $('hackwatch').className = 'wide' + (warnings.length ? ' bad' : ''); $('hackwatch').textContent = 'Hack watch: ' + (warnings.length ? warnings.join('; ') + '.' : 'nothing odd (falls, fan rides, switch flips and hints without catches all low).');
       const secs = (performance.now() - t0) / 1000;
-      out(`Lesson ${it}: level ${P.level + 1}, ${row.here ?? '–'} flies a minute there (its last 40 hunts).${prefK ? ` Your picks: ${row.liked.toFixed(2)} a minute.` : ''} ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
+      out(`Lesson ${it}: level ${row.level + 1}, ${row.here ?? '–'} flies a minute there (its last 40 hunts, and the ones still going).${row.up ? ` Up to level ${P.level + 1}!` : ''}${prefK ? ` Your picks: ${row.liked.toFixed(2)} a minute.` : ''} ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
       if (opt.onLesson) opt.onLesson(row);
     }
     if (P.hist.length % CKPT_EVERY) snapshot(brain, prefK ? 'picks' : 'practised', lastSkill(), P.steps);
@@ -736,14 +744,17 @@ async function trainSimple(name, b) {
       from = low;
     }
     sout(learned + `Step 2 of 2: ${name} practises, starting at ${levelText(from)}…`); started = true;
-    const climb = [], tp = performance.now(); $('sclimb').hidden = false; climbFrom = levelOf(brain.meta) ?? from; drawClimb(climb);
+    const climb = [], tp = performance.now(); let shown = null; // its last flies a minute at this level (an own-way test's stays up until practice has its own) $('sclimb').hidden = false; climbFrom = levelOf(brain.meta) ?? from; drawClimb(climb);
     await practise({ iters: lessons, level: from, back, lessons: false, picks: false, onLesson: row => {
       const here0 = row.own ?? row.here, m = (performance.now() - tp) / 60000;
       if (here0 != null && (practising.hist.length > 2 || row.up)) climb.push({ m, sk: YS.ClimbEnv.skill(row.level, here0) }); // (once it has hunted enough there to tell)
       if (row.up) climb.push({ m, sk: row.level + 1, up: true });
       drawClimb(climb);
-      const here = row.own ?? row.here;
-      sout(learned + `Step 2 of 2: ${name} practises. Lesson ${row.it} of ${lessons}, ${mins()} min so far.\nIt's on ${levelText(row.up ? row.level + 1 : row.level)}` + (here != null ? `, catching ${here} flies a minute there` : '') + (row.up ? '. It just moved up a level!' : '.'));
+      const here = row.own ?? row.here ?? (shown && shown.level === row.level ? shown.here : null);
+      shown = row.up ? null : here != null ? { level: row.level, here } : shown;
+      sout(learned + `Step 2 of 2: ${name} practises. Lesson ${row.it} of ${lessons}, ${mins()} min so far.\n` + (row.up
+        ? (here != null ? `It caught ${here} flies a minute on ${levelText(row.level)}, so it` : 'It') + ` just moved up to level ${row.level + 2}!`
+        : `It's on ${levelText(row.level)}` + (here != null ? `, catching ${here} flies a minute there.` : `, timing its first hunts there (${Math.min(row.done, SHOW_AFTER)} of ${SHOW_AFTER} done).`)));
       if (row.it % 25 === 0) keepBrain(name, true).catch(() => {});
     } });
   } catch (e) { if (e.message !== 'stopped') { sout(`It didn’t work: ${e.message || e}`); training = null; renderMine(); $('sstop').hidden = true; return; } }
