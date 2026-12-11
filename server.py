@@ -556,9 +556,12 @@ class Brains:
                     with open(path, encoding='utf-8') as f:
                         b = json.load(f)
                     stem = path[:-len('.json')]
+                    name = bytes.fromhex(os.path.basename(stem)).decode()  # the file's name is the one /get finds it by
+                    if not BRAIN_NAME.match(name):
+                        continue
                     ckpts = sum(1 for i in range(CKPT_MAX) if os.path.exists(stem + f'.c{i}.ckpt'))
-                    out.append({'name': b['name'], 'sizes': b['sizes'], 'meta': b.get('meta', {}), 'ckpts': ckpts})
-                except (OSError, ValueError, KeyError):
+                    out.append({'name': name, 'sizes': b['sizes'], 'meta': b.get('meta', {}), 'ckpts': ckpts})
+                except (OSError, ValueError, KeyError, UnicodeDecodeError):
                     pass
         return sorted(out, key=lambda b: -b['meta'].get('saved', 0))
 
