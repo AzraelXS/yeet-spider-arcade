@@ -160,6 +160,12 @@ exactly the game a person does:
   `feel(kind)` (toasts, sound and rumble for a person; nothing, or a little dance, for a robot).
 - **pilot.js** `YS.HumanPilot(driver, {...})`: keys, mouse, touch, the on-screen buttons and a game controller,
   all turned into the verbs above. `pilot.drive(otherDriver)` puts the same hands on another spider's controls.
+  `pilot.mode` ('keys', 'pad', 'touch'; also `<body data-input>`) is whatever was used last: it picks the hint and the
+  buttons' little labels (keys, or the Xbox letters in their colours), and `pilot.say(id)` names a button in a message.
+  Touch: a walk stick drawn where the left thumb lands; holding Leap, sliding the thumb on it aims and sets the
+  distance. On touch screens 640 px wide or more (tablets, phones on their side) the hunting buttons gather round the
+  right thumb and the rest sit along the bottom middle (CSS only). The Sideways button goes full screen and locks to
+  landscape where the browser allows (Android; on iPad full screen only).
 - **Take the wheel and treats** (game.js; buttons shown while a robot is along): Drive (G) moves the player's
   hands and the camera onto the nearest robot (its own pilot waits; the player's spider stands still), and again
   (G, the Give back button) hands it back (`BrainPilot.resume()` clears its short memory). Reset while driving puts

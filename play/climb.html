@@ -51,7 +51,39 @@ h1,#status{text-shadow:0 1px 6px rgba(0,0,0,.8)}
 :root{--zoom-h:min(200px,30vh);--zoom-top:calc(max(112px,env(safe-area-inset-top) + 100px) + min(100px,15vh))}
 #leap,#glue,#cut,#uppies{touch-action:none;user-select:none;-webkit-user-select:none}
 button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px solid currentColor;border-radius:5px;padding:0 5px}
-@media (pointer:coarse){button kbd{display:none}}
+body[data-input=touch] button kbd{display:none}
+/* a controller's buttons (pilot.js): the Xbox letters in their colours, View and Menu as little pills */
+button kbd.pad{opacity:1;border:0;border-radius:50%;width:22px;height:22px;padding:0;display:inline-grid;place-items:center;font-size:13px;font-weight:700;color:#111;vertical-align:1px}
+kbd.pad.a{background:#5ecb3a}kbd.pad.b{background:#ff4b3e}kbd.pad.x{background:#3b8cff;color:#fff}kbd.pad.y{background:#ffc928}
+kbd.pad.sys{background:#d8dde3;border-radius:7px;width:auto;padding:0 6px}
+button.primary kbd.pad{box-shadow:0 0 0 2px rgba(0,0,0,.25)}
+/* the walk stick on a touch screen (pilot.js): resting faint at the bottom left, drawn where the thumb comes down */
+#stick{position:fixed;left:-60px;top:-60px;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(13,19,30,.25);pointer-events:none;opacity:.35;transition:opacity .2s;translate:max(80px,calc(env(safe-area-inset-left) + 70px)) calc(100dvh - 230px)}
+#stick.on{opacity:.9;translate:none;transition:none}
+#stick i{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.5);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#sideways{pointer-events:auto;display:block;min-height:36px;font-size:14px;margin:0 0 6px}
+/* thumbs (tablets, and phones turned sideways): the hunting buttons gather round the right thumb, Leap the biggest,
+   and the rest sit in the middle along the bottom, leaving the left of the screen to the walk stick */
+@media (pointer:coarse) and (min-width:640px){
+  :root{--sr:max(14px,env(safe-area-inset-right));--sb:max(14px,env(safe-area-inset-bottom));--big:116px;--sm:70px}
+  .dock{left:0;right:0;width:auto;transform:none;background:none;backdrop-filter:none;padding:0;bottom:var(--sb);pointer-events:none}
+  .dock .row{justify-content:center;margin:0 auto;width:calc(100% - 2 * (var(--big) + var(--sm) + 70px));gap:6px}
+  .dock .row>button{flex:0 0 auto;pointer-events:auto;min-height:40px;font-size:13px;padding:0 10px;background:var(--panel);backdrop-filter:blur(6px)}
+  #leap,#glue,#cut,#uppies{position:fixed;border-radius:50%;padding:0;display:grid;place-items:center;box-shadow:0 3px 14px rgba(0,0,0,.45)}
+  #leap{right:calc(var(--sr) + 12px);bottom:calc(var(--sb) + 12px);width:var(--big);height:var(--big);font-size:20px;background:var(--acc)}
+  #glue,#cut,#uppies{width:var(--sm);height:var(--sm);font-size:14px}
+  #glue{right:calc(var(--sr) + var(--big) + 34px);bottom:var(--sb)}
+  #cut{right:calc(var(--sr) + var(--big) + 20px);bottom:calc(var(--sb) + var(--sm) + 22px)}
+  #uppies{right:calc(var(--sr) + 30px);bottom:calc(var(--sb) + var(--big) + 30px)}
+  #hint{top:max(84px,calc(env(safe-area-inset-top) + 74px));bottom:auto;max-width:min(560px,calc(100% - 40px))}
+  #stick{translate:max(90px,calc(env(safe-area-inset-left) + 80px)) calc(100dvh - 150px)}
+}
+@media (pointer:coarse) and (min-width:640px) and (max-height:500px){
+  :root{--big:96px;--sm:58px}
+  #hint{font-size:12px;top:max(64px,calc(env(safe-area-inset-top) + 54px));max-width:min(460px,calc(100% - 420px))}
+  .zoomer{display:none}
+  #stick{translate:max(84px,calc(env(safe-area-inset-left) + 74px)) calc(100dvh - 96px)}
+}
 #ptr{position:fixed;left:0;top:0;width:40px;height:40px;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,60,40,.9) 0 5px,transparent 6px);filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
 #ptr::after{content:'';position:absolute;right:0;top:12px;border:8px solid transparent;border-left:14px solid #ff4a32}
 #crew{font-size:13px;color:var(--dim);text-shadow:0 1px 6px rgba(0,0,0,.8)}#crew:empty{display:none}
@@ -85,7 +117,7 @@ button kbd{font:inherit;font-size:12px;opacity:.65;margin-left:6px;border:1px so
 <body>
 <canvas id="c" aria-label="3D kitchen a robot spider can climb all over, hunting robot flies"></canvas>
 <div class="top">
-  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><div id="status">Booting servos</div><div id="recdot" hidden title="This hunt is being recorded so the robot gym can learn from it (the grown-up’s switch in the Wardrobe)">Recording for the robot gym</div><div id="crew"></div></div>
+  <div><h1>Robo<b>-</b>spider</h1><a id="ys-wardrobe" href="index.html">Wardrobe</a><button id="sideways" hidden>Sideways</button><div id="status">Booting servos</div><div id="recdot" hidden title="This hunt is being recorded so the robot gym can learn from it (the grown-up’s switch in the Wardrobe)">Recording for the robot gym</div><div id="crew"></div></div>
   <div class="card"><div>Flies<strong id="flies">0</strong></div><div>Line<strong id="line">none</strong></div></div>
 </div>
 <div id="hint">Hunt the robot flies! Click to look around, WASD to walk on anything (A and D crab-walk sideways, S backs up), Shift to sneak up. Hold Space (or click) to aim, move the mouse up or down while holding to leap further or shorter, release to leap. Looking up or down, your spider sits back or leans to see. E glues a safety line, E again fixes it as a web strand. X snips the line or a nearby strand. Tap Q for uppies, or hold Q and move the mouse to wave your front legs. Walk up the wall to the switch by the window and bump a lever to work the lamp (L) or the fan (F). With a robot along, G takes its wheel (G again gives it back), T tosses it a treat and H sends it home. V shows what a spider's eyes see, and N shows a learned robot's brain thinking. R takes you back up to the counter. M mutes. Esc frees the mouse.</div>
@@ -4584,7 +4616,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // on-screen buttons and a game controller, all turned into the driver's verbs (driver.js), the same ones a robot uses.
 //   const pilot = YS.HumanPilot(driver, { canvas, reset, toggleSound, robot, wheel, treat, zoomRange, zoom(f) })   driver.pilot = pilot
 //   pilot.drive(otherDriver)   the same hands on another spider's controls (taking the wheel of a robot), and back
-// Holding a leap, looking up and down (mouse, right stick, right thumb) sets how far it goes, with the arc to show it.
+// Holding a leap, looking up and down (mouse, right stick, right thumb, or sliding the thumb on the Leap button itself)
+// sets how far it goes, with the arc to show it.
+// What the player last used (P.mode: 'keys', 'pad' or 'touch', also on <body data-input>) picks the hint and the
+// little labels on the buttons: keyboard keys, or the controller's own buttons (Xbox letters in their colours).
+// On a touch screen the left thumb's walk stick shows where it is (a ring and a knob), resting faint at the corner.
 // The game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
 // X or RB glues a web, B or LB snips, LT sneaks, Y uppies, View resets, Menu mutes. Xbox pads report the 'standard'
 // layout in Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5) is handled too.
@@ -4596,6 +4632,25 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const keys = new Set(), coarse = matchMedia('(pointer: coarse)').matches;
     let stickV = [0, 0];
     const P = { keys, coarse, pad: { move: [0, 0], sneak: false, held: {}, on: false } }, pad = P.pad;
+    // ---- what the player is using: keyboard and mouse, a controller, or touch ----
+    const PAD = { leap: ['a', 'A'], uppies: ['y', 'Y'], glue: ['x', 'X'], cut: ['b', 'B'], reset: ['sys', '\u29C9'], snd: ['sys', '\u2630'] };
+    const HINT = {
+      keys: $('hint').textContent,
+      pad: 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT sneaks. Tap Y for uppies, hold Y and use the right stick to wave.',
+      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim, and slide your thumb up or down on it to leap further or shorter. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
+    };
+    for (const k of document.querySelectorAll('button kbd')) k.dataset.key = k.textContent;
+    P.mode = null;
+    P.use = m => {
+      if (m === P.mode) return; P.mode = m; document.body.dataset.input = m; $('hint').textContent = HINT[m];
+      for (const k of document.querySelectorAll('button kbd')) {
+        const g = m === 'pad' && PAD[k.parentElement.id];
+        k.className = g ? 'pad ' + g[0] : ''; k.textContent = g ? g[1] : k.dataset.key; k.hidden = m === 'pad' && !g;
+      }
+    };
+    // a button's name for the player in a message: '(R)', '(View)', or nothing on a touch screen (it's on the button)
+    P.say = id => P.mode === 'touch' ? '' : P.mode === 'pad' ? (PAD[id] ? ` (${{ reset: 'View', snd: 'Menu' }[id] || PAD[id][1]})` : '') : ` (${(document.querySelector('#' + id + ' kbd') || {}).dataset?.key || ''})`.replace(' ()', '');
+    P.use(coarse ? 'touch' : 'keys');
     // whose controls these hands are on (d: this page's own spider, or a robot it has taken the wheel of)
     P.drive = d2 => { if (d2 === d) return; d.release(); d = d2; };
     P.driving = () => d;
@@ -4603,7 +4658,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     addEventListener('keydown', e => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
-      keys.add(e.code);
+      keys.add(e.code); P.use('keys');
       if (e.code === 'Space') d.aimDown(); else if (e.code === 'KeyQ') d.ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot(); else if (e.code === 'KeyH' && o.home) o.home();
       else if (e.code === 'KeyG' && o.wheel) o.wheel(); else if (e.code === 'KeyT' && o.treat) o.treat(); else if (e.code === 'KeyV' && o.eyes) o.eyes(); else if (e.code === 'KeyN' && o.brain) o.brain();
       else if (e.code === 'KeyL') d.flip('light'); else if (e.code === 'KeyF') d.flip('fan');
@@ -4614,23 +4669,37 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // looking (radians: right, down). Holding a leap, up and down say how far it goes instead (up: further), from where
     // it has got to; it stops growing by itself once moved, and the eyes stay where they looked when it was pressed
     const look = (dx, dy) => { if (d.charge >= 0) { d.look(dx, 0); if (dy) d.pushPower(-dy * 1.5); } else d.look(dx, dy); };
+    addEventListener('pointerdown', e => P.use(e.pointerType === 'touch' ? 'touch' : 'keys'), true);
     canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) d.aimDown(); else if (e.button === 2) d.glue(); } });
     addEventListener('mouseup', e => { if (locked() && e.button === 0) d.aimUp(); });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     document.addEventListener('mousemove', e => { if (d.ups.held) d.ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) look(e.movementX * 0.0026, e.movementY * 0.0026); });
     document.addEventListener('pointerlockchange', () => { if (!locked()) d.cancel(); });
     let stickId = null;
+    const STICK = 55, stick = document.createElement('div'); // the walk stick drawn: it sits where the thumb came down
+    stick.id = 'stick'; stick.setAttribute('aria-hidden', 'true'); stick.innerHTML = '<i></i>'; if (coarse) document.body.append(stick);
+    const knob = stick.firstChild, showStick = (p, x, y) => {
+      stick.classList.toggle('on', !!p);
+      stick.style.transform = p ? `translate(${p.x0}px, ${p.y0}px)` : '';
+      knob.style.transform = `translate(${x * STICK}px, ${y * STICK}px)`;
+    };
     YS.Pointers(canvas, {
-      down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; return true; },
+      down(p) { if (!coarse || stickId !== null || p.x > canvas.clientWidth * 0.45) return false; stickId = p.id; showStick(p, 0, 0); return true; },
       drag(p, dx, dy) {
-        if (p.id === stickId) { const x = (p.x - p.x0) / 55, y = (p.y - p.y0) / 55, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; } else if (!locked() && !d.ups.held) look(dx * 0.006, dy * 0.006);
+        if (p.id === stickId) { const x = (p.x - p.x0) / STICK, y = (p.y - p.y0) / STICK, l = Math.max(1, Math.hypot(x, y)); stickV = [x / l, -y / l]; showStick(p, x / l, y / l); } else if (!locked() && !d.ups.held) look(dx * 0.006, dy * 0.006);
       },
-      up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; } },
+      up(p) { if (p.id === stickId) { stickId = null; stickV = [0, 0]; showStick(null, 0, 0); } },
       zoomRange: o.zoomRange, zoom: o.zoom,
       tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
     });
     const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => d.cancel()); } };
-    btn('leap', () => d.aimDown(), () => d.aimUp());
+    { // the Leap button: hold to aim; sliding the thumb on it turns the aim (sideways) and sets how far (up: further)
+      const b = $('leap'); let last = null;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; d.aimDown(); });
+      b.addEventListener('pointermove', e => { if (!last) return; look((e.clientX - last[0]) * 0.006, (e.clientY - last[1]) * 0.008); last = [e.clientX, e.clientY]; });
+      b.addEventListener('pointerup', () => { if (last) d.aimUp(); last = null; });
+      b.addEventListener('pointercancel', () => { if (last) d.cancel(); last = null; });
+    }
     { // the Uppies button: tap for a gesture, hold and drag to move the legs yourself
       const b = $('uppies'); let last = null;
       b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; d.ups.down(); });
@@ -4648,6 +4717,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const trig = (b, a) => std ? (gp.buttons[b] ? gp.buttons[b].value : 0) : (ax(a) + 1) / 2;
       const LT = trig(6, 2), RT = trig(7, 5), Ls = dead(ax(0), ax(1)), R = dead(ax(std ? 2 : 3), ax(std ? 3 : 4), 0.14);
       pad.move = [Ls[0], -Ls[1]];
+      if (Ls[0] || Ls[1] || R[0] || R[1] || LT > 0.35 || RT > 0.35 || gp.buttons.some(b => b && b.pressed)) P.use('pad');
       const lm = Math.hypot(Ls[0], Ls[1]);
       pad.sneak = LT > 0.35 || lm > 0 && lm < 0.55;
       const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed; holding Y it works the uppies instead
@@ -4665,8 +4735,23 @@ gl_FragColor=vec4(col,uAlpha);}`;
     }
     // a little rumble, where the pad and browser support it
     P.rumble = (strong, weak, ms) => { const a = pad.gp && pad.gp.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); };
-    addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); $('hint').textContent = 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT sneaks. Tap Y for uppies, hold Y and use the right stick to wave.'; });
+    addEventListener('gamepadconnected', () => { YS.ui.toast('Controller ready', 1200); P.use('pad'); });
     addEventListener('gamepaddisconnected', () => YS.ui.toast('Controller gone', 1200));
+
+    // ---- Sideways: full screen, turned to landscape where the browser allows it (Android); elsewhere (iPad) full
+    // screen alone, with a nudge to turn the tablet. Shown on touch screens that can go full screen.
+    const root = document.documentElement, fsOn = () => document.fullscreenElement || document.webkitFullscreenElement;
+    const fsGo = root.requestFullscreen || root.webkitRequestFullscreen, side = $('sideways');
+    if (side && coarse && fsGo) {
+      const label = () => { side.textContent = fsOn() ? 'Leave full screen' : matchMedia('(orientation: portrait)').matches ? 'Sideways \u27F3' : 'Full screen'; };
+      side.hidden = false; label();
+      addEventListener('resize', label); document.addEventListener('fullscreenchange', label); document.addEventListener('webkitfullscreenchange', label);
+      side.addEventListener('click', async () => {
+        if (fsOn()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+        try { await fsGo.call(root, { navigationUI: 'hide' }); } catch (e) { /* not allowed here */ }
+        try { await screen.orientation.lock('landscape'); } catch (e) { if (matchMedia('(orientation: portrait)').matches) YS.ui.toast('Turn it on its side!', 1600); }
+      });
+    }
 
     const key = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
     P.poll = pollPad;
@@ -5107,7 +5192,7 @@ function handBack() {
 const TREAT_EVERY = 10, TREAT_RANGE = 80, treats = [];
 let treatT = -99;
 function treat() {
-  if (drivenBot) { YS.ui.toast('Give the wheel back first (G)', 1100); return; }
+  if (drivenBot) { YS.ui.toast(`Give the wheel back first${pilot.say('wheel')}`, 1100); return; }
   const b = nearestRobot();
   if (!b) { YS.ui.toast('Bring a robot first (the Robot button)', 1300); return; }
   const far = len(sub(b.d.sp.p, sp.p));
@@ -5266,7 +5351,7 @@ function fallTip() {
   const s = me.sp;
   if (s.state === 'air' && !s.line) { if (fallY == null) fallY = s.p[1]; }
   else if (s.state !== 'air') {
-    if (fallY != null && fallY - s.p[1] > 40 && !drivenBot && performance.now() / 1000 - fallTipT > 120) { fallTipT = performance.now() / 1000; YS.ui.toast('Long way down! Reset (R) takes you back up to the counter', 2600); }
+    if (fallY != null && fallY - s.p[1] > 40 && !drivenBot && performance.now() / 1000 - fallTipT > 120) { fallTipT = performance.now() / 1000; YS.ui.toast(`Long way down! Reset${pilot.say('reset')} takes you back up to the counter`, 2600); }
     fallY = null;
   }
 }
@@ -5415,7 +5500,6 @@ YS.loop(dt => {
   brainTick(dt);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.';
 YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, home, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }
 

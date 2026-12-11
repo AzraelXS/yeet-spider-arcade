@@ -143,7 +143,7 @@ function handBack() {
 const TREAT_EVERY = 10, TREAT_RANGE = 80, treats = [];
 let treatT = -99;
 function treat() {
-  if (drivenBot) { YS.ui.toast('Give the wheel back first (G)', 1100); return; }
+  if (drivenBot) { YS.ui.toast(`Give the wheel back first${pilot.say('wheel')}`, 1100); return; }
   const b = nearestRobot();
   if (!b) { YS.ui.toast('Bring a robot first (the Robot button)', 1300); return; }
   const far = len(sub(b.d.sp.p, sp.p));
@@ -302,7 +302,7 @@ function fallTip() {
   const s = me.sp;
   if (s.state === 'air' && !s.line) { if (fallY == null) fallY = s.p[1]; }
   else if (s.state !== 'air') {
-    if (fallY != null && fallY - s.p[1] > 40 && !drivenBot && performance.now() / 1000 - fallTipT > 120) { fallTipT = performance.now() / 1000; YS.ui.toast('Long way down! Reset (R) takes you back up to the counter', 2600); }
+    if (fallY != null && fallY - s.p[1] > 40 && !drivenBot && performance.now() / 1000 - fallTipT > 120) { fallTipT = performance.now() / 1000; YS.ui.toast(`Long way down! Reset${pilot.say('reset')} takes you back up to the counter`, 2600); }
     fallY = null;
   }
 }
@@ -451,6 +451,5 @@ YS.loop(dt => {
   brainTick(dt);
   hud();
 });
-if (coarse) $('hint').textContent = 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.';
 YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, home, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }
