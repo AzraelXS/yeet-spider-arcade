@@ -23,7 +23,7 @@
     const PAD = { leap: ['a', 'A'], uppies: ['y', 'Y'], glue: ['x', 'X'], cut: ['b', 'B'], reset: ['sys', '\u29C9'], snd: ['sys', '\u2630'], eyes: ['sys', 'LT'] };
     const HINT = {
       keys: $('hint').textContent,
-      pad: 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave.',
+      pad: 'Left stick walks (gently to sneak), right stick looks. Tap A or RT for a big leap, or hold it to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave.',
       touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Tap Leap for a big leap, or hold it to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
     };
     for (const k of document.querySelectorAll('button kbd')) k.dataset.key = k.textContent;
@@ -42,23 +42,28 @@
     P.drive = d2 => { if (d2 === d) return; d.release(); d = d2; };
     P.driving = () => d;
 
+    // a leap press: hold to aim, let go to leap. A quick tap (let go within LEAP_TAP seconds, its power not pushed up
+    // or down) leaps as far as it can, from every control: Space, the mouse, the pad, the touch Leap button
+    const LEAP_TAP = 0.25; let leapT = 0, leapPushed = 0;
+    const leapDown = () => { leapT = performance.now(); leapPushed = 0; d.aimDown(); };
+    const leapUp = () => { if (d.charge >= 0 && leapPushed < 0.1 && performance.now() - leapT < LEAP_TAP * 1000) d.pushPower(1 - d.power()); d.aimUp(); };
     addEventListener('keydown', e => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       keys.add(e.code); P.use('keys');
-      if (e.code === 'Space') d.aimDown(); else if (e.code === 'KeyQ') d.ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot(); else if (e.code === 'KeyH' && o.home) o.home();
+      if (e.code === 'Space') leapDown(); else if (e.code === 'KeyQ') d.ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot(); else if (e.code === 'KeyH' && o.home) o.home();
       else if (e.code === 'KeyG' && o.wheel) o.wheel(); else if (e.code === 'KeyT' && o.treat) o.treat(); else if (e.code === 'KeyV' && o.eyes) o.eyes(); else if (e.code === 'KeyN' && o.brain) o.brain();
       else if (e.code === 'KeyL') d.flip('light'); else if (e.code === 'KeyF') d.flip('fan'); else if (e.code === 'KeyO') d.flip('hob');
     });
-    addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') d.aimUp(); else if (e.code === 'KeyQ') d.ups.up(); });
+    addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') leapUp(); else if (e.code === 'KeyQ') d.ups.up(); });
     addEventListener('blur', () => { keys.clear(); d.release(); });
     const locked = P.locked = () => document.pointerLockElement === canvas;
     // looking (radians: right, down). Holding a leap, up and down say how far it goes instead (up: further), from where
     // it has got to; it stops growing by itself once moved, and the eyes stay where they looked when it was pressed
-    const look = (dx, dy) => { if (d.charge >= 0) { d.look(dx, 0); if (dy) d.pushPower(-dy * 1.5); } else d.look(dx, dy); };
+    const look = (dx, dy) => { if (d.charge >= 0) { d.look(dx, 0); if (dy) { d.pushPower(-dy * 1.5); leapPushed += Math.abs(dy * 1.5); } } else d.look(dx, dy); };
     addEventListener('pointerdown', e => P.use(e.pointerType === 'touch' ? 'touch' : 'keys'), true);
-    canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) d.aimDown(); else if (e.button === 2) d.glue(); } });
-    addEventListener('mouseup', e => { if (locked() && e.button === 0) d.aimUp(); });
+    canvas.addEventListener('mousedown', e => { if (locked()) { if (e.button === 0) leapDown(); else if (e.button === 2) d.glue(); } });
+    addEventListener('mouseup', e => { if (locked() && e.button === 0) leapUp(); });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     document.addEventListener('mousemove', e => { if (d.ups.held) d.ups.move(e.movementX * 0.006, e.movementY * 0.006); else if (locked()) look(e.movementX * 0.0026, e.movementY * 0.0026); });
     document.addEventListener('pointerlockchange', () => { if (!locked()) d.cancel(); });
@@ -103,14 +108,14 @@
     });
     const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => d.cancel()); } };
     { // the Leap button: hold to aim, and it's a stick while held (sideways turns the aim, up: further, down: shorter).
-      // A quick tap (let go within TAP seconds, not pushed up or down) leaps as far as it can
-      const b = $('leap'), mine = e => leapS.id === e.pointerId, TAP = 0.25; let downT = 0;
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); leapSet = false; downT = performance.now(); leapS.start(e.pointerId, e.clientX, e.clientY); d.aimDown(); });
+      // A quick tap leaps as far as it can (leapUp)
+      const b = $('leap'), mine = e => leapS.id === e.pointerId;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); leapSet = false; leapS.start(e.pointerId, e.clientX, e.clientY); leapDown(); });
       b.addEventListener('pointermove', e => { if (mine(e)) leapS.push(e.clientX, e.clientY); });
       b.addEventListener('pointerup', e => {
         if (!mine(e)) return; leapS.end();
-        if (!leapSet && d.charge >= 0 && performance.now() - downT < TAP * 1000) d.pushPower(1 - d.power());
-        d.aimUp();
+        if (leapSet) leapPushed = 1; // pushed up or down: as aimed
+        leapUp();
       });
       b.addEventListener('pointercancel', e => { if (!mine(e)) return; leapS.end(); d.cancel(); });
     }
@@ -142,7 +147,7 @@
         reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7), uppies: bt(3), eyes: LT > 0.5,
       };
       const press = k => now[k] && !pad.held[k], release = k => !now[k] && pad.held[k];
-      if (press('leap')) d.aimDown(); if (release('leap')) d.aimUp();
+      if (press('leap')) leapDown(); if (release('leap')) leapUp();
       if (press('glue')) d.glue(); if (press('snip')) d.cutLine(); if (press('reset')) o.reset(); if (press('sound')) o.toggleSound();
       if (press('eyes') && o.eyes) o.eyes();
       if (press('uppies')) d.ups.down(); if (release('uppies')) d.ups.up();
