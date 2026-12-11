@@ -161,7 +161,7 @@ exactly the game a person does:
 - **pilot.js** `YS.HumanPilot(driver, {...})`: keys, mouse, touch, the on-screen buttons and a game controller,
   all turned into the verbs above. `pilot.drive(otherDriver)` puts the same hands on another spider's controls.
   `pilot.mode` ('keys', 'pad', 'touch'; also `<body data-input>`) is whatever was used last: it picks the hint and the
-  buttons' little labels (keys, or the Xbox letters in their colours), and `pilot.say(id)` names a button in a message.
+  buttons' little labels (keys, or the Xbox letters in their colours; LT is Eyes), and `pilot.say(id)` names a button in a message.
   Touch: a walk stick drawn where the left thumb lands; holding Leap, sliding the thumb on it aims and sets the
   distance. On touch screens 640 px wide or more (tablets, phones on their side) the hunting buttons gather round the
   right thumb and the rest sit along the bottom middle (CSS only). The Sideways button goes full screen and locks to

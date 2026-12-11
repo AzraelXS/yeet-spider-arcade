@@ -4622,7 +4622,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // little labels on the buttons: keyboard keys, or the controller's own buttons (Xbox letters in their colours).
 // On a touch screen the left thumb's walk stick shows where it is (a ring and a knob), resting faint at the corner.
 // The game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
-// X or RB glues a web, B or LB snips, LT sneaks, Y uppies, View resets, Menu mutes. Xbox pads report the 'standard'
+// X or RB glues a web, B or LB snips, LT shows the spider's eyes (Eyes), Y uppies, View resets, Menu mutes. Xbox pads report the 'standard'
 // layout in Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5) is handled too.
 (function (YS) {
   const { clamp } = YS.math;
@@ -4633,10 +4633,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
     let stickV = [0, 0];
     const P = { keys, coarse, pad: { move: [0, 0], sneak: false, held: {}, on: false } }, pad = P.pad;
     // ---- what the player is using: keyboard and mouse, a controller, or touch ----
-    const PAD = { leap: ['a', 'A'], uppies: ['y', 'Y'], glue: ['x', 'X'], cut: ['b', 'B'], reset: ['sys', '\u29C9'], snd: ['sys', '\u2630'] };
+    const PAD = { leap: ['a', 'A'], uppies: ['y', 'Y'], glue: ['x', 'X'], cut: ['b', 'B'], reset: ['sys', '\u29C9'], snd: ['sys', '\u2630'], eyes: ['sys', 'LT'] };
     const HINT = {
       keys: $('hint').textContent,
-      pad: 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT sneaks. Tap Y for uppies, hold Y and use the right stick to wave.',
+      pad: 'Left stick walks (gently to sneak), right stick looks. Hold A or RT to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave.',
       touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Hold Leap to aim, and slide your thumb up or down on it to leap further or shorter. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
     };
     for (const k of document.querySelectorAll('button kbd')) k.dataset.key = k.textContent;
@@ -4719,17 +4719,18 @@ gl_FragColor=vec4(col,uAlpha);}`;
       pad.move = [Ls[0], -Ls[1]];
       if (Ls[0] || Ls[1] || R[0] || R[1] || LT > 0.35 || RT > 0.35 || gp.buttons.some(b => b && b.pressed)) P.use('pad');
       const lm = Math.hypot(Ls[0], Ls[1]);
-      pad.sneak = LT > 0.35 || lm > 0 && lm < 0.55;
+      pad.sneak = lm > 0 && lm < 0.55;
       const rl = Math.hypot(R[0], R[1]);   // look: faster the further it is pushed; holding Y it works the uppies instead
       if (bt(3) && rl > 0) d.ups.move(R[0] * (2 + 6 * rl) * dt, R[1] * (2 + 6 * rl) * dt); // (as quick as a mouse, pushed all the way)
       else if (rl > 0) look(R[0] * rl * 3.2 * dt, R[1] * rl * 2.4 * dt);
       const now = {
         leap: bt(0) || RT > 0.5, glue: bt(2) || bt(5), snip: bt(1) || bt(4),
-        reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7), uppies: bt(3),
+        reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7), uppies: bt(3), eyes: LT > 0.5,
       };
       const press = k => now[k] && !pad.held[k], release = k => !now[k] && pad.held[k];
       if (press('leap')) d.aimDown(); if (release('leap')) d.aimUp();
       if (press('glue')) d.glue(); if (press('snip')) d.cutLine(); if (press('reset')) o.reset(); if (press('sound')) o.toggleSound();
+      if (press('eyes') && o.eyes) o.eyes();
       if (press('uppies')) d.ups.down(); if (release('uppies')) d.ups.up();
       pad.held = now;
     }
