@@ -3910,6 +3910,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // the turn-to-look reflex (k.orient): s it lasts, s before another, how far (radians) a blip may go in a decision
   // and be the same one, and facing within ORIENT_FACING is facing it
   const ORIENT = 1, ORIENT_AGAIN = 0.5, ORIENT_MATCH = 25 * DEG, ORIENT_FACING = 8 * DEG;
+  // the stalk (k.lineUp's other half): a still fly out of a pounce's reach and within STALK_REACH cm, sneaking once
+  // within STALK_SNEAK cm, for at most LINE_FOR s
+  const STALK_REACH = 60, STALK_SNEAK = 8;
   const HOP_MIN = 6, HOP_MAX = 30, GAP = 3; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
   // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
@@ -4038,6 +4041,23 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (k.start(prey)) return { mode: 'swing', x: 0, y: 0 };
       return walk('above it', mul(upWall, 0.25)); // no swing from here: a little further up, and look again
     }
+    // a still fly on this side of any gap, out of a pounce's reach but within STALK_REACH: creep up on it, as the scripted
+    // robot does (face it, walk, sneaking when near: flies notice a running spider), hold still a moment to fix it with
+    // the front eyes once in reach, then pounce. Each decision: null (not a fly for this), or { mode, x, y, sneak };
+    // mode 'swing' once the pounce has started (as wallWay). A brain robot's instinct too (lineUp below): before this, a
+    // brain pressing leap at such a fly got a plain leap toward it, short hop after short hop, and spooked it (in the
+    // whole kitchen, 45 of its 63 leap presses, 2026-12-12)
+    function stalkWay(prey) {
+      if (!prey || (prey.moving && !prey.stuck) || prey.dist > STALK_REACH || across(sp.p, prey.at)) return null;
+      if (prey.dist < POUNCE) {
+        const at = fixate(prey); aimAt(at);
+        if (fix.n < 3) return { mode: 'fixate', x: 0, y: 0, sneak: false };
+        return k.start(prey) ? { mode: 'swing', x: 0, y: 0 } : { mode: 'stalk', x: 0, y: 0.35, sneak: true }; // (no leap from here: a little nearer)
+      }
+      aimAt(prey.at);
+      const near = prey.dist < STALK_SNEAK;
+      return { mode: 'stalk', x: 0, y: near ? 0.35 : 0.55, sneak: near };
+    }
     let lining = null, seenBlips = [], target = null, targetT = -99, now = 0; // a brain's press it is lining up for: { t } (secs at it)
     // the safety line before every leap, as real jumping spiders always glue one: `mine` is the one an instinct glued,
     // for landed() to tidy away (a line the brain glued itself is its own business)
@@ -4066,7 +4086,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       return false;
     }
     const k = {
-      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay, across, hopTo, hopToward,
+      leapFor, swingFor, aimAt, pitchTo, fixate, wallWay, stalkWay, across, hopTo, hopToward,
       // a brain's leap press that no pounce took: a hop at the still fly it sees, if that is across a gap in reach (out of
       // a pounce's), else to where its front eyes look, if that is
       hop: (s, prey) => !!(prey && !prey.moving && across(sp.p, prey.at) && (prey.dist < HOP_MAX && hopTo(fixate(prey)) || hopToward(prey.at))) || !!(s && s.spot) && hopTo(s.spot),
@@ -4115,21 +4135,22 @@ gl_FragColor=vec4(col,uAlpha);}`;
         d.cutLine(true); mine = null;
       },
       // the lining-up instinct (hunter.js, env.js): a brain pressing leap at a still fly below on its wall, in a swing's
-      // reach, that no swing gets to from where it is, hands its legs and aim to this until it swings (then the pounce
+      // reach, that no swing gets to from where it is (or at a still fly on its side of any gap, out of a pounce's reach:
+      // the stalk, stalkWay), hands its legs and aim to this until it swings (then the pounce
       // has it), loses the fly, or LINE_FOR s go by. The brain learns when to go for a wall fly; this does the footwork,
       // as the pounce does the aiming. k.lineUp(prey) on the press: null if not one for it, else this decision's
       // { mode, x, y } (mode 'swing': it swung at once). k.line(prey, dt) each decision while k.lining: the same, or
       // null (done: swinging, or given up: the brain has it back)
       lineUp(prey) {
         if (prey && sp.line && !sp.line.taut && sp.state !== 'air') d.cutLine(); // (a line left out from the last one: no swing gets anywhere on it)
-        const g = prey && !prey.moving && prey.dist <= SWING_REACH && wallWay(prey);
+        const g = prey && (!prey.moving && prey.dist <= SWING_REACH && wallWay(prey) || stalkWay(prey));
         if (g && g.mode !== 'swing') lining = { t: 0 };
         return g || null;
       },
       get lining() { return !!lining; },
       line(prey, dt) {
         if (lining && sp.line && !sp.line.taut && sp.state !== 'air') d.cutLine();
-        const g = lining && (lining.t += dt) <= LINE_FOR && wallWay(prey);
+        const g = lining && (lining.t += dt) <= LINE_FOR && (wallWay(prey) || stalkWay(prey));
         if (!g || g.mode === 'swing') { lining = null; return null; }
         return g;
       },
@@ -4206,11 +4227,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
         // (lining: what a brain presses leap for, the lining-up instinct then doing the same: in a swing's reach)
         if (w) { B.mode = w.mode; A.x = w.x; A.y = w.y; B.lining = w.mode !== 'swing' && prey.dist <= SWING_REACH; return; }
         // close enough: hold still and fix it with the front eyes a moment (averaging out their wobble), then pounce
-        if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; fixate(prey); aimAt(prey.at); return; }
+        if (prey.dist < POUNCE && !prey.moving && (!K.fix || K.fix.n < 3)) { B.mode = 'fixate'; B.lining = true; fixate(prey); aimAt(prey.at); return; }
         if (K.start(prey)) { B.mode = 'pounce'; return; }
         // a still fly across a gap, out of a pounce's reach but in a leap's: hop across to it (walking round is long)
         if (K.hop(null, prey)) { B.mode = 'hop'; return; }
-        B.mode = 'stalk';
+        B.mode = 'stalk'; B.lining = (!prey.moving || prey.stuck) && prey.dist <= STALK_REACH; // (what a brain presses leap for: the stalk instinct)
         turnBy(aimTurn(s, prey.yaw));
         A.y = prey.dist < 8 ? 0.35 : 0.55; A.sneak = prey.dist < 8; // under a run, which flies notice from further off
         return;
@@ -4471,7 +4492,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes, get lining() { return K.lining; } }; cur.lk = a.look || cur.lk;
         const sense = () => YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }), seen = () => YS.ClimbPounce.prey(sense());
         // lining up under a wall fly (the instinct, as in the live game): it has the legs and the aim till it swings
-        const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = false; cur.lk = [0, 0]; };
+        const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = !!g.sneak; cur.lk = [0, 0]; };
         let lined = false;
         if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = aimed = true; }
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
@@ -4970,7 +4991,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const s = YS.SpiderSenses(match, d, {}), a = P.action = me.act(s.vec, P.keep); P.n++;
       // pouncing: the instinct has the aim and the leap until it lets go (the brain still thinks, so its memory goes on)
       // lining up under a wall fly: the instinct has the legs and the aim till it swings (then the pounce has it)
-      if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
+      if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = !!g.sneak; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look; d.lookAt(-a.look[1] / LOOK); // (where its eyes look: driver.js lookAt)
       // the turn-to-look reflex (bots.js k.orient): a movement in a side eye that stopped (a fly landing), and it faces
@@ -4987,7 +5008,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         // below on its wall, the lining-up instinct gets above it first; else as held
         const prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey); // (no leap that gets it, prey in reach: no leap, rather than a wild one)
         if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; A.x = A.y = 0; look = [0, 0]; }
-        else if (g) { A.x = g.x; A.y = g.y; A.sneak = false; look = [0, 0]; }
+        else if (g) { A.x = g.x; A.y = g.y; A.sneak = !!g.sneak; look = [0, 0]; }
         else if (K.hop(s, prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } // a hop across a gap: at the fly, or where it looks
         else K.leap(prey); // (on a safety line: bots.js)
       } else if (!a.leap && d.charge >= 0) d.aimUp();

@@ -196,7 +196,7 @@
         d.pilot = { poll(dt) { if (pouncing) { if (d.charge < 0 && !K.swinging) pouncing = false; else K.poll(dt); } }, axes: () => axes, get lining() { return K.lining; } }; cur.lk = a.look || cur.lk;
         const sense = () => YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd }), seen = () => YS.ClimbPounce.prey(sense());
         // lining up under a wall fly (the instinct, as in the live game): it has the legs and the aim till it swings
-        const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = false; cur.lk = [0, 0]; };
+        const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = !!g.sneak; cur.lk = [0, 0]; };
         let lined = false;
         if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = aimed = true; }
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
