@@ -31,9 +31,16 @@ const cam = YS.Camera({ fov: 60, near: 0.3 * L, far: 1400 });
 const view = me.aim; Object.assign(view, { dist: 5 * L, arm: 5 * L, t: sp.p.slice() });
 let driven = me, drivenBot = null;
 const viewFwd = () => driven.fwd();
+// on the fan's carnival ride (match.js: hanging from a blade, whirled round) the camera rides along: it turns with the
+// fan, so the spider stays put on the screen and the kitchen whirls round it (the mouse still looks about, on top of
+// that), and it sticks to the spider rather than easing after it (it would be left behind)
+let fanWas = null;
 function moveCamera(dt) {
-  const D = driven;
-  view.t = lerp(view.t, add(D.sp.p, mul(D.aim.up, 0.7 * L)), damp(16, dt));
+  const D = driven, ride = D.whirled && D.sp.hanging();
+  let dA = fanWas == null ? 0 : fan.angle - fanWas; dA -= 2 * Math.PI * Math.round(dA / (2 * Math.PI)); fanWas = fan.angle;
+  if (ride && dA) view.h = norm(flat(rot(view.h, [0, 1, 0], dA), view.up));
+  const goal = add(D.sp.p, mul(D.aim.up, 0.7 * L));
+  view.t = ride ? goal : lerp(view.t, goal, damp(16, dt));
   const f = viewFwd(), want = add(view.t, mul(f, -view.dist)), room = Math.max(0.5 * L, sdf.march(view.t, want, 0.5 * L));
   view.arm = room < view.arm ? room : view.arm + (room - view.arm) * damp(4, dt); // in at once, out gently
   cam.up = D.aim.up;

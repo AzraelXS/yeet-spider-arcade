@@ -5,7 +5,7 @@
 //     M.add(driver)   M.step(dt)   M.sdf, M.fan, M.cooker, M.flies, M.drivers, M.t
 // The first driver added is the page's own spider ("me" playing together, through M.crew: together.js).
 (function (YS) {
-  const { add, sub, mul, dot, len } = YS.math;
+  const { add, sub, mul, dot, len } = YS.math, { inF, outF } = YS.climbMath;
   const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
 
   // a seeded random number generator (mulberry32): seed -> function giving 0..1. A match given one plays the same
@@ -125,7 +125,17 @@
           if (fan.pull(sp.p) > YS.FAN.GRIP) { sp.cut(); sp.leap(fan.fling(sp.p, sp.n)); d.riding = sp.onFan = false; d.say('Wheeee!', 1000); d.feel('fling'); }
           else if (!was && fan.w > 0.3) d.say('Riding the fan!', 900);
         }
-        if (sp.line && fan.cutting()) {
+        // a safety line glued to the fan turns with it (every point of it: a corner it bends round on the blade too),
+        // and is never cut by it: hang on it and the fan whirls you round. A line pulled past its length while the
+        // spider is on something yanks it off
+        const li = sp.line;
+        if (li && li.fan === undefined) li.fan = fan.holds(li.pts[0]);
+        if (li && li.fan) {
+          if (fan.w) li.pts = li.pts.map(q => outF(fan.F1, inF(fan.F0, q)));
+          if (sp.hanging() && Math.abs(fan.w) > 0.5 * YS.FAN.SPIN && !d.whirled) { d.whirled = true; d.say(['Wheeee! Carnival ride!', 'Round and round!', 'Spinny spider!'][Math.floor(rnd() * 3)], 1200); d.feel('fling'); }
+          if (!sp.hanging()) d.whirled = false;
+          if (sp.state === 'stick' && !d.riding && sp.lineLen() > T.LINE + 8) { const a = li.pts[li.pts.length - 1]; sp.leap(add(mul(sub(a, sp.p), 1.5 / (len(sub(a, sp.p)) || 1) * 100), [0, 40, 0])); li.taut = true; li.L = T.LINE; }
+        } else if (sp.line && fan.cutting()) {
           const q = [...sp.line.pts, sp.p];
           if (d.riding || q.some((a, k) => k && fan.crosses(q[k - 1], a))) { sp.cut(); d.say('The fan cut your line!', 1100); d.feel('lineCut'); }
         }

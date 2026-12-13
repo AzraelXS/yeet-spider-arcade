@@ -4,7 +4,8 @@
 //     when the turning pulls on it harder than its feet can grip (further out, faster), it is flung off. The blades cut
 //     web strands and safety lines they sweep through, carry round strands strung between them, tear off one tied to
 //     them at one end (after a radian of winding up), bat flies away, and the air under them blows down on anything
-//     falling or hanging there
+//     falling or hanging there. A safety line glued to a blade isn't cut: it turns with the blade, and whoever hangs
+//     on it is whirled round like a carnival ride (match.js)
 //   - the switch: walk into a lever (left: light, right: fan), or land a leap on one, to flip it. L and F flip them
 //     from the keyboard
 // Playing together, the switches are everyone's: a flip is sent to all, and the host sends where the blades are.
@@ -66,6 +67,8 @@
       if (dist(turning, s.b) < 0.5) s.fb = inF(Fr, s.b);
       return s;
     };
+    // is p on a turning part (a safety line glued there turns with the fan: match.js)?
+    F.holds = p => dist(turning, p) < 0.5;
     // does the straight bit of silk a-b pass through the circle the blades sweep?
     F.crosses = (a, b) => {
       const ya = a[1] - hub[1], yb = b[1] - hub[1];
