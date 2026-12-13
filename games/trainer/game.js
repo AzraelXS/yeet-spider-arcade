@@ -355,7 +355,7 @@ const lastSkill = () => { const p = YS.Hunter.curve.points(brain.meta || {}); re
 // there, so it hunts just as before; practice then teaches the new ones something of their own. Practice grows it by
 // itself when it's stuck: GROW_AFTER lessons at a level with no real gain there (and as long since it last grew) ----
 const GROW_AFTER = 40, OWN_EVERY = 10, OWN_HUNTS = 14;
-const LR_END = 1 / 3, BEST_EVERY = 25, BEST_HUNTS = 28, JUDGE_MS = 60000; // (practise: the step size turned down to a third, and its best kept)
+const LR_END = 1 / 3, BEST_HUNTS = 28, JUDGE_MS = 60000, JUDGE_EVERY = 8 * 60000; // (practise: the step size turned down to a third, and its best kept)
 const SHOW_AFTER = 10; // hunts finished at a level before practice shows its flies a minute there (see practise)
 function growBrain(json, steps, seed) {
   const net = YS.Brain.load(json), before = net.sizes.slice(1, -1).join(' × ');
@@ -465,15 +465,19 @@ async function practise(opt = {}) {
     // long Train peaked and then slid (1.45 flies a minute at level 13 down to 1.14 overnight): late lessons, as big
     // as the first, kept knocking it off what it had found
     const LR = opt.lr || 3e-4, stepSize = it => LR * (LR_END + (1 - LR_END) * Math.max(0, 1 - Math.max(it / iters, opt.minutes ? (performance.now() - begun) / (until - begun) : 0)));
-    // its best: every BEST_EVERY lessons it hunts its own way at its level, and the best (highest level, then most
-    // flies a minute there) is what practice hands back at the end, not the last lesson's (opt.keepBest: false, the last)
-    const keepBest = opt.keepBest ?? true; let top = null, judged = null; // judged: [lesson, flies a minute] of the last judging // { brain, level, perMin, it }
+    // its best: it hunts its own way at its level (BEST_HUNTS hunts, about a minute at level 13) before it practises,
+    // every JUDGE_EVERY of practice (opt.bestEvery: every so many lessons instead) and at the end, and the best (highest
+    // level, then most flies a minute there) is what practice hands back, not the last lesson's (opt.keepBest: false,
+    // the last). Judging first means even a short Train never hands back worse than it began with. (Every 25 lessons,
+    // at first: a 10-minute Train at level 13 is 19 lessons, so it judged nothing)
+    const keepBest = opt.keepBest ?? true; let top = null, judged = null, judgedT = 0; // top: { brain, level, perMin, it }; judged: [lesson, flies a minute] of the last judging
     const judge = async it => {
       if (P.level < (top ? top.level : -1)) return;
       const r = await bench({ level: P.level, policy: 'brain', hunts: BEST_HUNTS });
       if (!top || P.level > top.level || r.perMin > top.perMin) top = { brain: JSON.parse(JSON.stringify(policy)), level: P.level, perMin: r.perMin, it };
-      judged = [it, r.perMin]; return r.perMin;
+      judged = [it, r.perMin]; judgedT = performance.now(); return r.perMin;
     };
+    if (keepBest) { out('Seeing how it hunts before it practises…'); await judge(0); }
     const t0 = performance.now();
     for (let it = 1; it <= iters && !P.stop && performance.now() < until - (keepBest ? JUDGE_MS : 0); it++) { // (leaving time to judge its last self)
       const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
@@ -552,7 +556,7 @@ async function practise(opt = {}) {
         policy = r.brain; policy.meta = { ...policy.meta, std, from: 'practice' };
         bcFrom = it; reload = true;
       }
-      if (keepBest && !warm && !row.up && it % (opt.bestEvery || BEST_EVERY) === 0) { const m = await judge(it); if (m != null) { row.own = row.own ?? m; row.best = top.perMin; } }
+      if (keepBest && !warm && !row.up && (opt.bestEvery ? it % opt.bestEvery === 0 : performance.now() - judgedT >= JUDGE_EVERY)) { const m = await judge(it); if (m != null) { row.own = row.own ?? m; row.best = top.perMin; } }
       P.hist.push(row);
       drawPractice(P.hist);
       t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level + 1}${row.up ? ' → ' + (P.level + 1) : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${row.wild.toFixed(2)} · ${row.webs.toFixed(2)} · ${row.turn.toFixed(0)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
@@ -568,12 +572,14 @@ async function practise(opt = {}) {
       out(`Lesson ${it}: level ${row.level + 1}, ${row.here ?? '–'} flies a minute there (its last 40 hunts, and the ones still going).${row.up ? ` Up to level ${P.level + 1}!` : ''}${prefK ? ` Your picks: ${row.liked.toFixed(2)} a minute.` : ''} ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
       if (opt.onLesson) opt.onLesson(row);
     }
-    if (keepBest && P.hist.length >= (opt.bestEvery || BEST_EVERY)) { // its last self, judged too, against its best
+    if (keepBest && P.hist.length) { // its last self, judged too, against its best
       const last = judged && judged[0] === P.hist.length ? judged[1] : await judge(P.hist.length);
       if (top && top.it !== P.hist.length && (top.level > P.level || top.perMin > last)) {
         const b = top.brain; b.meta = { ...b.meta, curve: P.meta.curve, steps: P.steps, rounds: P.meta.rounds };
         P.policy = brain = policy = b; brainReady(); P.kept = top;
-        out(`Done. It hunted best after lesson ${top.it} (${top.perMin} flies a minute its own way, at level ${top.level + 1}; ${last} at the end), so that's the one it keeps.`);
+        const end = last == null ? `it moved down a level` : `${last} at the end`;
+        out(top.it ? `Done. It hunted best after lesson ${top.it} (${top.perMin} flies a minute its own way, at level ${top.level + 1}; ${end}), so that's the one it keeps.`
+          : `Done. Practice didn't beat how it hunted before (${top.perMin} flies a minute its own way, at level ${top.level + 1}; ${end}), so it keeps the brain it began with.`);
       }
     }
     if (P.hist.length % CKPT_EVERY) snapshot(brain, prefK ? 'picks' : 'practised', lastSkill(), P.steps);
