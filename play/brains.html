@@ -4393,7 +4393,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 // tenth of a second it takes (-0.001). And small dings for fidgeting (the brain's own doing, never an instinct's): a leap
 // at nothing -0.05, a web or safety line glued -0.02, and turning with no fly in its front eyes -0.004 a radian.
 // info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
-// a lit ring of the hob: back to the start, cooker.js). The practice levels leave the hob off.
+// a lit ring of the hob: back to the start, cooker.js). The practice levels leave the hob off, but for the last.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
   const { add, sub, mul, dot, len, norm, cross } = YS.math;
@@ -4445,6 +4445,11 @@ gl_FragColor=vec4(col,uAlpha);}`;
       // its front eyes look along the wall: it can't see back to the worktop, and the level starved every hunt)
       { name: 'a fly across the gap', flies: 1, gap: 6, light: 'any' },
       { name: 'flies across the gap', flies: 3, gap: null, light: 'any' },
+      // the last level, where all the drills come together (2026-12-12): the whole kitchen as the Fly hunt has it, the
+      // hob lit or not too. Practice gets here past the gap and stays (the levels below are its review: practise, in
+      // the gym), so a brain that has learnt its moves spends most of its practice where it will hunt for real. Before,
+      // the gap was the top and the whole kitchen (level 8) a quick stop on the way: some 2% of a top brain's practice
+      { name: 'the whole kitchen, for real', light: 'any', fan: 'any', hob: 'any' },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
@@ -4453,7 +4458,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // (a fly on the wall 1.2: the steady scripted robot 2.06, and 0.22 just pressing leap every 2 s; the flies on them
     // 0.95: the robot 1.57, swinging down onto them. Both with frightened flies coming back, WALL_BACK)
     // The gap's two: 3.3 and 5.8 (the steady robot 5.51 and 9.63, hopping across)
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8],
+    // The last level has nowhere further to go: its number is a yardstick (how far along the brain's curve shows it)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8, 2],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -4542,6 +4548,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
+      M.cooker.set(on(lv.hob)); // (the hob: off, but on the last level)
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0; aimed = false;

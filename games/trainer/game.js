@@ -421,7 +421,7 @@ function drawPractice(hist) {
   g.font = '12px system-ui'; g.fillStyle = '#a3b3c5'; g.fillText('flies a minute, each level', 4, 14); g.fillText('lesson ' + hist.length, W - 80, Hh - 4);
   for (let L = 0; L < ENV.LEVELS.length; L++) {
     const pts = hist.map((h, i) => [i, h.perMin[L]]).filter(p => p[1] !== undefined); if (!pts.length) continue;
-    g.strokeStyle = g.fillStyle = COLS[L]; g.lineWidth = 2; g.beginPath();
+    g.strokeStyle = g.fillStyle = COLS[L % COLS.length]; g.lineWidth = 2; g.beginPath();
     pts.forEach(([i, v], k) => { k ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); }); g.stroke();
     g.fillText('level ' + (L + 1), 200 + 70 * L, 14);
   }
@@ -501,7 +501,7 @@ async function practise(opt = {}) {
       const need = ENV.CURRICULUM[P.level], enough = (lastHunts[P.level] || []).length >= 20;
       // (the top level has a goal too, for the curve, but there's nowhere above it to go: it once went "up to level 13",
       // a level that isn't there, which played as level 12 under the wrong number)
-      const top = P.level >= ENV.LEVELS.length - 1;
+      const top = P.level >= Math.min(ENV.LEVELS.length - 1, opt.top ?? Infinity); // (opt.top: a lower top, to compare with)
       let up = need !== undefined && enough && perMin[P.level] >= need;
       const again = P.level < (opt.back || 0); // (and needn't wait for 20 rolled hunts first)
       if (need !== undefined && !up && !warm && (again || enough && perMin[P.level] >= need / 2) && it - ownAt >= OWN_EVERY) {
