@@ -49,6 +49,13 @@ if (rec) {
   document.addEventListener('visibilitychange', () => { if (document.hidden && rec.on) rec.flush(); });
 }
 const hideHint = () => $('hint').classList.add('gone');
+// the hint also goes once the spider has walked a few centimetres, or after half a minute
+let hintFrom = null, hintT = 0;
+const hintTick = dt => {
+  if ($('hint').classList.contains('gone')) return;
+  hintFrom = hintFrom || sp.p.slice();
+  if ((hintT += dt) > 30 || len(sub(sp.p, hintFrom)) > 3) hideHint();
+};
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
 const reset = () => {
   if (drivenBot) { const b = drivenBot; match.reset(b.d, match.drivers.indexOf(b.d) + 2, false); view.t = b.d.sp.p.slice(); return; } // driving: the robot goes back to the start
@@ -69,6 +76,7 @@ me.feel = (kind, x) => {
   else if (kind === 'lineCut') rumble(0.3, 0.3, 120);
   else if (kind === 'caught') rumble(0.5, 0.2, 150);
   else if (kind === 'burn') { sfx.yelp(); sfx.sizzle(1); cam.shake(0.2, 0.4 * L); rumble(0.6, 0.8, 220); }
+  else if (kind === 'splash') { sfx.bloop(); cam.shake(0.15, 0.3 * L); rumble(0.4, 0.6, 180); }
   else if (kind === 'thud') { cam.shake(0.25, 0.6 * L); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
 };
 const flip = me.flip;
@@ -405,6 +413,17 @@ const sfx = (() => {
       g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.08, t + 0.02); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
       o.connect(g2); g2.connect(ac.destination); o.start(t); o.stop(t + 0.35);
     },
+    // a spider falling in the coffee: a plop that bubbles up
+    bloop() {
+      if (!ac || !on) return;
+      const t = ac.currentTime;
+      [0, 0.09, 0.17].forEach((dt, i) => {
+        const o = ac.createOscillator(), g2 = ac.createGain(), f = [220, 330, 420][i];
+        o.type = 'sine'; o.frequency.setValueAtTime(f, t + dt); o.frequency.exponentialRampToValueAtTime(f * 2.6, t + dt + 0.08);
+        g2.gain.setValueAtTime(0.0001, t + dt); g2.gain.exponentialRampToValueAtTime(i ? 0.07 : 0.14, t + dt + 0.01); g2.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.1);
+        o.connect(g2); g2.connect(ac.destination); o.start(t + dt); o.stop(t + dt + 0.12);
+      });
+    },
     crunch() {
       if (!ac || !on) return;
       const t = ac.currentTime, n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.25, ac.sampleRate), d = buf.getChannelData(0);
@@ -417,6 +436,7 @@ function toggleSound() { sfx.toggle(); $('snd').setAttribute('aria-pressed', Str
 $('snd').setAttribute('aria-pressed', String(sfx.on));
 
 YS.loop(dt => {
+  hintTick(dt);
   if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
   let step = rec ? rec.begin(dt) : dt;
   if (brainOf && slowmo && crew.alone() && !(rec && rec.on)) step *= 0.25; // watching it think: the game goes slow
@@ -431,6 +451,7 @@ YS.loop(dt => {
   g.drawAll(S.scenery);
   S.fan(fan);
   S.cooker(match.cooker, match.t);
+  S.splash(match.splashes);
   S.strands();
   lineOf(sp);
   // the others playing (together.js): dressed in their own outfits, trailing their own silk

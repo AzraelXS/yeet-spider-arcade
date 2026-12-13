@@ -992,6 +992,20 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // ---- mesh generators (all convex & centred, so face normals point away from the origin) ----
   function boxTris() { const v = i => [(i & 1) - .5, ((i >> 1) & 1) - .5, ((i >> 2) & 1) - .5]; return [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [[v(a), v(b), v(c)], [v(a), v(c), v(d)]]); }
   function prismTris(n) { const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]; for (let i = 0; i < n; i++) { const [x0, z0] = r(i), [x1, z1] = r(i + 1), a = [x0, -.5, z0], b = [x1, -.5, z1], c = [x1, .5, z1], d = [x0, .5, z0]; t.push([a, b, c], [a, c, d], [[0, .5, 0], d, c], [[0, -.5, 0], a, b]); } return t; }
+  // a cup: a 16-sided prism (as prismTris) hollowed from the top. k: the inside's radius over the outside's, f: how
+  // high the inside's floor is (0..1, of the height). Its triangles carry their normals (the inside faces in)
+  function cupTris(k, f, n = 16) {
+    const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)], yf = f - .5;
+    for (let i = 0; i < n; i++) {
+      const [x0, z0] = r(i), [x1, z1] = r(i + 1), [xm, zm] = r(i + .5), o = [xm, 0, zm], ins = [-xm, 0, -zm], up = [0, 1, 0], dn = [0, -1, 0];
+      const A = (x, z, y, s = 1) => [x * s, y, z * s];
+      t.push([A(x0, z0, -.5), A(x1, z1, -.5), A(x1, z1, .5), o], [A(x0, z0, -.5), A(x1, z1, .5), A(x0, z0, .5), o]); // outside
+      t.push([A(x0, z0, yf, k), A(x1, z1, .5, k), A(x1, z1, yf, k), ins], [A(x0, z0, yf, k), A(x0, z0, .5, k), A(x1, z1, .5, k), ins]); // inside
+      t.push([A(x0, z0, .5, k), A(x0, z0, .5), A(x1, z1, .5), up], [A(x0, z0, .5, k), A(x1, z1, .5), A(x1, z1, .5, k), up]); // the rim
+      t.push([[0, yf, 0], A(x1, z1, yf, k), A(x0, z0, yf, k), up], [[0, -.5, 0], A(x0, z0, -.5), A(x1, z1, -.5), dn]); // inside floor, bottom
+    }
+    return t;
+  }
   function coneTris(n) { const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]; for (let i = 0; i < n; i++) { const [x0, z0] = r(i), [x1, z1] = r(i + 1); t.push([[0, .5, 0], [x0, -.5, z0], [x1, -.5, z1]], [[0, -.5, 0], [x1, -.5, z1], [x0, -.5, z0]]); } return t; }
   function icoTris(subd) {
     const p = (1 + Math.sqrt(5)) / 2, V = [[-1, p, 0], [1, p, 0], [-1, -p, 0], [1, -p, 0], [0, -1, p], [0, 1, p], [0, -1, -p], [0, 1, -p], [p, 0, -1], [p, 0, 1], [-p, 0, -1], [-p, 0, 1]].map(norm);
@@ -999,7 +1013,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     for (let s = 0; s < subd; s++) F = F.flatMap(([a, b, c]) => { const ab = norm(lerp(a, b, .5)), bc = norm(lerp(b, c, .5)), ca = norm(lerp(c, a, .5)); return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]; });
     return F;
   }
-  YS.meshData = { boxTris, prismTris, coneTris, icoTris };
+  YS.meshData = { boxTris, prismTris, cupTris, coneTris, icoTris };
 
   // shared palette: games may add their own colours
   YS.palette = {
@@ -1021,7 +1035,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const g = { gl, canvas, W: 1, H: 1, light: norm(opt.light || [-0.45, -1, -0.3]), fog: opt.fog || YS.palette.fog, fogK: opt.fogK ?? 0.021, green: [0, 0, 0] };
     g.mesh = tris => {
       const d = [];
-      for (const [a, b, c] of tris) { let n = norm(cross(sub(b, a), sub(c, a))); if (dot(n, add(add(a, b), c)) < 0) n = mul(n, -1); for (const v of [a, b, c]) d.push(...v, ...n); }
+      // a triangle may bring its own normal, [a, b, c, n] (a shape that isn't convex: a cup's inside faces in)
+      for (const [a, b, c, n0] of tris) { let n = n0 || norm(cross(sub(b, a), sub(c, a))); if (!n0 && dot(n, add(add(a, b), c)) < 0) n = mul(n, -1); for (const v of [a, b, c]) d.push(...v, ...n); }
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
       return { buf, n: tris.length * 3 };
     };
@@ -2016,6 +2031,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
 //   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
+//   cup {c, r, h, t, f}: a cyl hollowed out from the top, leaving walls t thick and a floor f thick (the mug)
 //   rbox {c, h, a}: a box of half sizes h about its centre c, turned by a radians about the vertical (a fan blade)
 // Three lists: solids (the kitchen), strands (web) and bodies (the other players' spiders, rebuilt every frame by
 // together.js, so spiders can climb on each other). A shape's own `k` replaces K, the inside-corner rounding.
@@ -2035,6 +2051,16 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const out = [x / rad, 0, z / rad], cap = [0, Math.sign(y) || 1, 0], dr = rad - s.r, dy = Math.abs(y) - s.h / 2;
       if (dr > 0 && dy > 0) { const l = Math.hypot(dr, dy); return { d: l, n: add(mul(out, dr / l), mul(cap, dy / l)) }; }
       return dr > dy ? { d: dr, n: out } : { d: dy, n: cap };
+    }
+    if (s.type === 'cup') { // turned about its axis, a cup is two rectangles in (out, up): its floor and its wall
+      const x = p[0] - s.c[0], z = p[2] - s.c[2], rad = Math.hypot(x, z), y = p[1] - s.c[1], out = rad > 1e-6 ? [x / rad, 0, z / rad] : [1, 0, 0];
+      const rect = (r0, r1, y0, y1) => { // the 2D distance to [r0, r1] x [y0, y1], and which way is out
+        const cr = (r0 + r1) / 2, cy = (y0 + y1) / 2, qr = Math.abs(rad - cr) - (r1 - r0) / 2, qy = Math.abs(y - cy) - (y1 - y0) / 2, sr = rad < cr ? -1 : 1, sy = y < cy ? -1 : 1;
+        if (qr > 0 && qy > 0) { const l = Math.hypot(qr, qy); return { d: l, r: sr * qr / l, y: sy * qy / l }; }
+        return qr > qy ? { d: qr, r: sr, y: 0 } : { d: qy, r: 0, y: sy };
+      };
+      const a = rect(-s.r, s.r, 0, s.f), b = rect(s.r - s.t, s.r, 0, s.h), e = a.d < b.d ? a : b;
+      return { d: e.d, n: [out[0] * e.r, e.y, out[2] * e.r] };
     }
     if (s.type === 'rbox') {
       const ca = Math.cos(s.a), sa = Math.sin(s.a), d = sub(p, s.c), X = [ca, 0, -sa], Z = [sa, 0, ca];
@@ -2063,7 +2089,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   function boxOf(s) {
     if (s.type === 'box') return [s.min, s.max];
     if (s.type === 'sph') return [sub(s.c, [s.r, s.r, s.r]), add(s.c, [s.r, s.r, s.r])];
-    if (s.type === 'cyl') return [[s.c[0] - s.r, s.c[1], s.c[2] - s.r], [s.c[0] + s.r, s.c[1] + s.h, s.c[2] + s.r]];
+    if (s.type === 'cyl' || s.type === 'cup') return [[s.c[0] - s.r, s.c[1], s.c[2] - s.r], [s.c[0] + s.r, s.c[1] + s.h, s.c[2] + s.r]];
     if (s.type === 'cap') return [[0, 1, 2].map(a => Math.min(s.a[a], s.b[a]) - s.r), [0, 1, 2].map(a => Math.max(s.a[a], s.b[a]) + s.r)];
     if (s.type === 'rbox') { const r = Math.hypot(s.h[0], s.h[2]); return [[s.c[0] - r, s.c[1] - s.h[1], s.c[2] - r], [s.c[0] + r, s.c[1] + s.h[1], s.c[2] + r]]; }
     return null;
@@ -2163,6 +2189,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
 // climb · kitchen: the level, in centimetres, at the sizes of the real things. Every solid is both what you see and
 // what you stick to; decor is only drawn (door seams, toaster slots, labels, the coffee in the mug).
+//   cup {c, r, h, t, f}: a hollow upright cylinder, open at the top (the mug): walls t thick, a floor f thick (sdf.js)
 // Next to a 1.3 cm spider: a sugar cube is 1.6 cm, the mug 9.5 cm tall, the counter 91 cm, the ceiling 2.4 m.
 (function (YS) {
   const X = 210, Z = 155, H = 240, W = 15; // a 4.2 x 3.1 m kitchen with a 2.4 m ceiling; walls 15 cm thick
@@ -2174,10 +2201,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
   };
   const box = (x0, y0, z0, x1, y1, z1, col, o) => ({ type: 'box', min: [x0, y0, z0], max: [x1, y1, z1], col, o });
   const cyl = (x, y, z, r, h, col, o) => ({ type: 'cyl', c: [x, y, z], r, h, col, o }); // upright; (x, y, z) = centre of its base
+  const cup = (x, y, z, r, h, t, f, col, o) => ({ type: 'cup', c: [x, y, z], r, h, t, f, col, o }); // hollow, open at the top
   const sph = (x, y, z, r, col, o) => ({ type: 'sph', c: [x, y, z], r, col, o });
   const cap = (a, b, r, col, o) => ({ type: 'cap', a, b, r, col, o });
   const chain = (pts, r, col, o) => pts.slice(1).map((b, i) => cap(pts[i], b, r, col, o)); // a bent rod: a handle, a banana
   const STEEL = { spec: 0.8 }, SHINY = { spec: 0.9 };
+  // the mug: 8.4 cm across, 9.5 cm tall, walls 4.5 mm thick, filled with coffee up to 1.3 cm under its rim
+  const MUG = { c: [30, 75, 45], r: 4.2, h: 9.5, t: 0.45, f: 0.8 };
+  MUG.ri = MUG.r - MUG.t; MUG.coffee = MUG.c[1] + MUG.h - 1.3;
 
   const solids = [
     // the room: tiled floor, painted ceiling, walls, and a skirting board to walk along
@@ -2227,8 +2258,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
 
     // the table: 1.8 m x 90 cm, 75 cm high
     box(-90, 71, 5, 90, 75, 95, C.wood), ...[[-86, 9], [80, 9], [-86, 85], [80, 85]].map(([x, z]) => box(x, 0, z, x + 6, 71, z + 6, C.wood)),
-    // on it: a mug of coffee, sugar cubes, two books, a plate with a cookie, a coin
-    cyl(30, 75, 45, 4.2, 9.5, C.blue, { spec: 0.6 }), ...chain([[34, 78, 45], [37.6, 78.6, 45], [37.6, 82, 45], [34, 82.6, 45]], 0.7, C.blue, { spec: 0.6 }),
+    // on it: a mug of coffee (hollow: fall in and it's a hot bath, back to the counter, match.js), sugar cubes, two
+    // books, a plate with a cookie, a coin
+    cup(MUG.c[0], MUG.c[1], MUG.c[2], MUG.r, MUG.h, MUG.t, MUG.f, C.blue, { spec: 0.6 }), ...chain([[34, 78, 45], [37.6, 78.6, 45], [37.6, 82, 45], [34, 82.6, 45]], 0.7, C.blue, { spec: 0.6 }),
     box(40, 75, 52, 41.6, 76.6, 53.6, C.white), box(42.2, 75, 51.2, 43.8, 76.6, 52.8, C.white), box(40.8, 76.6, 52.3, 42.4, 78.2, 53.9, C.white),
     box(-55, 75, 30, -31, 78, 47, C.blue), box(-52, 78, 32, -34, 80.5, 46, C.red),
     cyl(0, 75, 65, 13, 1.2, C.white, { spec: 0.5 }), cyl(3, 76.2, 62, 3.5, 0.8, C.cookie),
@@ -2283,7 +2315,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     box(146, 80, -90, 151, 85, -90 + 2 * D, C.orange), box(152, 88, -90, 157, 94, -90 + 2 * D, C.leaf), // ...of a sun and a tree, more or less
     box(-181, 110, -135, -163, 110 + D, -133.5, C.dark), box(-181, 110, -128.5, -163, 110 + D, -127, C.dark), // toaster slots
     box(-32, 96, -143, -19, 116, -143 + D, C.orange), box(-29, 99, -143, -22, 106, -143 + 2 * D, C.white),  // cereal box front
-    cyl(30, 84.5, 45, 3.6, D, C.coffee),                                                  // the coffee
+    cyl(MUG.c[0], MUG.c[1] + MUG.f, MUG.c[2], MUG.ri - 0.03, MUG.coffee - MUG.c[1] - MUG.f, C.coffee, { spec: 0.9 }), // the coffee, filling the mug
     box(60.7, 127.2, Z - 0.6 - D, 61.7, 128.2, Z - 0.6, C.yellow, { e: 0.6 }),             // the switch's labels: a little sun
     box(65.3, 127.6, Z - 0.6 - D, 67.3, 127.8, Z - 0.6, C.blue), box(66.2, 126.7, Z - 0.6 - D, 66.4, 128.7, Z - 0.6, C.blue), // and a fan
   ];
@@ -2295,6 +2327,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
   const lures = [
     { land: { min: [-66, 106, Z - 12], max: [46, 109, Z - 3] }, air: { min: [-55, 112, Z - 40], max: [35, 160, Z - 15] } },
     { lamp: true, weight: 2, land: { min: [-19, 154, 31], max: [19, 176, 69] }, air: { min: [-28, 118, 22], max: [28, 146, 78] } },
+    // ...and to food: the fruit in the bowl, the cookie on its plate, the sugar cubes and the mug's rim (never into the
+    // coffee: match.js keeps them out of it)
+    { food: true, land: { min: [-84, 96, -136], max: [-56, 106, -108] }, air: { min: [-90, 113, -135], max: [-50, 140, -100] } },
+    { food: true, weight: 0.6, land: { min: [-11, 75.5, 51], max: [15, 78, 79] }, air: { min: [-20, 92, 30], max: [50, 115, 80] } },
+    { food: true, weight: 0.6, land: { min: [25, 75, 40], max: [44, 86, 55] }, air: { min: [-20, 92, 30], max: [50, 115, 80] } },
+    // ...and to the hob's rings, warm or not (all but the one under the kettle). Lit, a ring crisps a fly that comes
+    // down on it, or buzzes in the hot air over it (cooker.js)
+    ...[[-135, -107, 8], [-105, -107, 6], [-135, -136, 6]].map(([x, z, r]) => ({ hob: true, weight: 0.4,
+      land: { min: [x - 0.8 * r, 90.5, z - 0.8 * r], max: [x + 0.8 * r, 92, z + 0.8 * r] }, air: { min: [-145, 104, -137], max: [-95, 125, -100] } })),
   ];
 
   // the fan: hub = the middle of the blades, which turn about the vertical through it. A real 1.3 m ceiling fan:
@@ -2308,7 +2349,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // beside it that is red while the rings are on. hob: the height of the hob's glass (the rings sit on it)
   const cooker = { lever: [-120, 95], lamp: [-114, 95], face: -149, hob: 91 };
 
-  YS.KITCHEN = { solids, decor, lures, fan, cooker, start: [-5, 91.3, -100] };
+  YS.KITCHEN = { solids, decor, lures, fan, cooker, mug: MUG, start: [-5, 91.3, -100] };
 })(globalThis.YS = globalThis.YS || {});
 
 // climb · climber: a spider that sticks to anything. Sticking is a state, not a force:
@@ -2669,7 +2710,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     COUNT: 10, SCALE: 1.5 * L, CRUISE: 30, FLEE: 45, CATCH: 0.62 * L,
     SPOOK_RUN: 5.5 * L, SPOOK_WALK: 2.6 * L, SPOOK_SNEAK: 1.3 * L, SPOOK_AIR: 2.2 * L, REACT: 0.2, // how close the spider gets before it is noticed
     GOLD: 0.15, RESPAWN: 4, PERCH: [14, 20], // seconds a landed fly stays put: [at least, plus up to]
-    LURE_LAND: 0.3, LURE_AIR: 0.25,          // how often a landing, and a wander, is at a lure (the window, the lamp) when there is one
+    LURE_LAND: 0.4, LURE_AIR: 0.25,          // how often a landing, and a wander, is at a lure (the window, the lamp, food, the hob) when there is one
     NEAR_LAND: 0.6, NEAR: [15, 70],           // how often a landing is near a spider (any one), and how near: somewhere to hunt wherever it is
     TOP: 200, STUCK: 2.5,                     // no landing up by the ceiling (but at a lure); seconds getting no nearer before giving up on a goal
   };
@@ -3434,8 +3475,12 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const cooker = YS.Cooker(sdf, KIT);
     // (this match's own copy of the lures: the lamp's follows this match's light)
     const lures = KIT.lures.map(l => l.lamp ? { ...l, on: () => fan.light } : l);
-    const flies = YS.Flies(sdf, rnd, lures, { busy: fan.busy, knock: fan.knock, pace: opt.pace });
-    const M = { sdf, fan, cooker, flies, drivers: [], t: 0, crew: null, rnd };
+    // the mug of coffee on the table (kitchen.js): a spider that goes in it is fished out, back on the counter, and no
+    // fly lands in it
+    const MUG = KIT.mug, inCoffee = (p, over = 0) => Math.hypot(p[0] - MUG.c[0], p[2] - MUG.c[2]) < MUG.ri && p[1] < MUG.coffee + over && p[1] > MUG.c[1] - 1;
+    const flies = YS.Flies(sdf, rnd, lures, { busy: p => fan.busy(p) || inCoffee(p, 1), knock: fan.knock, pace: opt.pace });
+    // splashes: [{p, t, seed}], one for each spider that fell in, while it lasts (scene.js draws the drops)
+    const M = { sdf, fan, cooker, flies, drivers: [], t: 0, crew: null, rnd, splashes: [], inCoffee };
     // each spider starts in its own spot along the counter
     M.startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
     // a new spider on the kitchen counter: its Climber, ready for a driver
@@ -3497,6 +3542,25 @@ gl_FragColor=vec4(col,uAlpha);}`;
       d.say(['Ow ow ow, hot!', 'Yowch! Hot feet!', 'Eek, too hot!'][Math.floor(rnd() * 3)], 1100); d.feel('burn');
     }
 
+    // a spider in the coffee: "Splash!", brown drops fly up, and a moment later it is back at its spot on the counter
+    // (as a burnt one is). d.dunkT counts down to that. It feels 'splash'
+    const DUNK = 0.6, SPLASH = 1;
+    function dunk(d, dt) {
+      const sp = d.sp;
+      if (d.dunkT > 0) {
+        if ((d.dunkT -= dt) > 0) return;
+        d.dunkT = 0;
+        sp.cut(); sp.place(M.startAt(d.slot != null ? d.slot : d === M.drivers[0] && M.crew ? M.crew.slot() : Math.max(0, M.drivers.indexOf(d)))); d.resetAim();
+        d.say('Back on the counter, all wet!', 1100);
+        return;
+      }
+      if (d.burnT > 0 || !inCoffee(sp.p)) return;
+      if (d.charge >= 0) d.charge = -1;
+      sp.cut(); d.dunkT = DUNK;
+      M.splashes.push({ p: [sp.p[0], MUG.coffee, sp.p[2]], t: 0, seed: rnd() * 10 });
+      d.say(['Splash! Coffee bath!', 'Sploosh! Too hot, too wet!', 'Blub blub! Coffee!'][Math.floor(rnd() * 3)], 1100); d.feel('splash');
+    }
+
     // ---- one frame ----
     M.step = dt => {
       const ds = M.drivers, me = ds[0], crew = M.crew;
@@ -3539,8 +3603,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (k) d.flipped(k);
         const h = landed ? cooker.press(sp.contact(), sp) : cooker.nudge(sp, dt);
         if (h) d.flipped(h);
-        scorch(d, dt);
+        scorch(d, dt); dunk(d, dt);
       }
+      for (const f of M.splashes) f.t += dt;
+      if (M.splashes.length && M.splashes[0].t > SPLASH) M.splashes = M.splashes.filter(f => f.t <= SPLASH);
       if (!solo) sdf.bodies = bodiesFor(me, remote); // left as this page's own spider sees them, for together.js
       // the flies: together, the host runs them (crew.hunt); alone, this page does
       if (me) {
@@ -3621,7 +3687,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   function boundsOf(solids) {
     return solids.map(s => {
       if (s.type === 'box') { const c = s.min.map((v, i) => (v + s.max[i]) / 2); return { c, r: len(sub(s.max, c)) }; }
-      if (s.type === 'cyl') return { c: add(s.c, [0, s.h / 2, 0]), r: Math.hypot(s.r, s.h / 2) };
+      if (s.type === 'cyl' || s.type === 'cup') return { c: add(s.c, [0, s.h / 2, 0]), r: Math.hypot(s.r, s.h / 2) };
       if (s.type === 'cap') return { c: mul(add(s.a, s.b), 0.5), r: len(sub(s.b, s.a)) / 2 + s.r };
       if (s.type === 'rbox') return { c: s.c, r: len(s.h) };
       return { c: s.c, r: s.r };
@@ -5126,12 +5192,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   S.lit(parts, climber)       S.drawSpider(parts, alpha)   S.spiderOf(climber, {look, squint, eat})
 //   S.strands(), S.fan(fan)     the match's web strands and the fan's moving parts
 //   S.cooker(cooker, t), S.hobGlow(cooker)   the hob's rings (glowing while on), its switch, and crisped flies' smoke
+//   S.splash(match.splashes)    coffee drops flying up out of the mug where a spider fell in
 (function (YS) {
   YS.ClimbScene = function (g, sdf) {
     const { add, sub, mul, dot, cross, len, norm, lerp, clamp, seg, ball, boxM, model } = YS.math, P = YS.palette;
     const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
     const S = {};
-    S.shape = s => s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
+    const cups = {}, cupMesh = s => { const k = (s.r - s.t) / s.r, f = s.f / s.h, key = k.toFixed(3) + ' ' + f.toFixed(3); return cups[key] || (cups[key] = g.mesh(YS.meshData.cupTris(k, f))); };
+    S.shape = s => s.type === 'cup' ? [[cupMesh(s), model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
+      : s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
       : s.type === 'rbox' ? [[g.M.box, model(mul([Math.cos(s.a), 0, -Math.sin(s.a)], 2 * s.h[0]), [0, 2 * s.h[1], 0], mul([Math.sin(s.a), 0, Math.cos(s.a)], 2 * s.h[2]), s.c), s.col, { spec: 0.2, ...s.o }]]
       : s.type === 'cyl' ? [[g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
         : s.type === 'cap' ? [[g.M.ring, seg(s.a, s.b, s.r), s.col, { spec: 0.4, ...s.o }], ...[s.a, s.b].map(p => [g.M.ico1, ball(p, s.r), s.col, { spec: 0.4, ...s.o }])]
@@ -5150,6 +5219,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
         const a = f.t * 9 + f.seed, c = Math.cos(a), sn = Math.sin(a), up = norm(add(mul(f.up, c), mul(f.fwd, sn))), z = norm(sub(f.fwd, mul(up, dot(f.fwd, up))));
         const o = sub(f.p, [0, 12 * f.t * f.t, 0]);
         g.drawAll(YS.flyParts(g, { o, x: cross(up, z), y: up, z }, YS.FLIES.SCALE * (1 - k), { ...CRISP, flap: 0.05 }));
+      }
+    };
+    // a spider in the coffee: a crown of brown drops jumps up out of the mug and falls back in
+    const COFFEE = [0.3, 0.17, 0.09];
+    S.splash = list => {
+      for (const f of list || []) for (let i = 0; i < 9; i++) {
+        const a = f.seed + i * 0.7, out = 1.2 + (i % 3) * 0.9, up = 26 + (i % 4) * 7, tt = f.t;
+        const y = up * tt - 160 * tt * tt; if (y < -0.5) continue;
+        g.draw(g.M.ico1, ball(add(f.p, [Math.cos(a) * out * tt * 3, y, Math.sin(a) * out * tt * 3]), 0.35 + 0.12 * (i % 3)), COFFEE, { spec: 0.9 });
       }
     };
     // see-through: a soft glow over each lit ring, and grey smoke balls puffing up where a fly was crisped
@@ -5474,6 +5552,13 @@ if (rec) {
   document.addEventListener('visibilitychange', () => { if (document.hidden && rec.on) rec.flush(); });
 }
 const hideHint = () => $('hint').classList.add('gone');
+// the hint also goes once the spider has walked a few centimetres, or after half a minute
+let hintFrom = null, hintT = 0;
+const hintTick = dt => {
+  if ($('hint').classList.contains('gone')) return;
+  hintFrom = hintFrom || sp.p.slice();
+  if ((hintT += dt) > 30 || len(sub(sp.p, hintFrom)) > 3) hideHint();
+};
 // playing together, a reset only takes back this spider's strands and leaves the shared flies be
 const reset = () => {
   if (drivenBot) { const b = drivenBot; match.reset(b.d, match.drivers.indexOf(b.d) + 2, false); view.t = b.d.sp.p.slice(); return; } // driving: the robot goes back to the start
@@ -5494,6 +5579,7 @@ me.feel = (kind, x) => {
   else if (kind === 'lineCut') rumble(0.3, 0.3, 120);
   else if (kind === 'caught') rumble(0.5, 0.2, 150);
   else if (kind === 'burn') { sfx.yelp(); sfx.sizzle(1); cam.shake(0.2, 0.4 * L); rumble(0.6, 0.8, 220); }
+  else if (kind === 'splash') { sfx.bloop(); cam.shake(0.15, 0.3 * L); rumble(0.4, 0.6, 180); }
   else if (kind === 'thud') { cam.shake(0.25, 0.6 * L); rumble(0.7, 0.3, 200); YS.ui.toast('Thud', 700); }
 };
 const flip = me.flip;
@@ -5830,6 +5916,17 @@ const sfx = (() => {
       g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.08, t + 0.02); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
       o.connect(g2); g2.connect(ac.destination); o.start(t); o.stop(t + 0.35);
     },
+    // a spider falling in the coffee: a plop that bubbles up
+    bloop() {
+      if (!ac || !on) return;
+      const t = ac.currentTime;
+      [0, 0.09, 0.17].forEach((dt, i) => {
+        const o = ac.createOscillator(), g2 = ac.createGain(), f = [220, 330, 420][i];
+        o.type = 'sine'; o.frequency.setValueAtTime(f, t + dt); o.frequency.exponentialRampToValueAtTime(f * 2.6, t + dt + 0.08);
+        g2.gain.setValueAtTime(0.0001, t + dt); g2.gain.exponentialRampToValueAtTime(i ? 0.07 : 0.14, t + dt + 0.01); g2.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.1);
+        o.connect(g2); g2.connect(ac.destination); o.start(t + dt); o.stop(t + dt + 0.12);
+      });
+    },
     crunch() {
       if (!ac || !on) return;
       const t = ac.currentTime, n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.25, ac.sampleRate), d = buf.getChannelData(0);
@@ -5842,6 +5939,7 @@ function toggleSound() { sfx.toggle(); $('snd').setAttribute('aria-pressed', Str
 $('snd').setAttribute('aria-pressed', String(sfx.on));
 
 YS.loop(dt => {
+  hintTick(dt);
   if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
   let step = rec ? rec.begin(dt) : dt;
   if (brainOf && slowmo && crew.alone() && !(rec && rec.on)) step *= 0.25; // watching it think: the game goes slow
@@ -5856,6 +5954,7 @@ YS.loop(dt => {
   g.drawAll(S.scenery);
   S.fan(fan);
   S.cooker(match.cooker, match.t);
+  S.splash(match.splashes);
   S.strands();
   lineOf(sp);
   // the others playing (together.js): dressed in their own outfits, trailing their own silk

@@ -134,7 +134,7 @@ function Clip(box) {
     cam.up = d.aim.up; cam.follow({ e: add(view.t, mul(f, -view.arm)), t: add(view.t, f) }, dt, Infinity);
     cam.update(g.resize(), dt);
     g.begin(cam);
-    g.drawAll(S.scenery); S.fan(M.fan); S.cooker(M.cooker, M.t); S.strands(); S.lineOf(sp);
+    g.drawAll(S.scenery); S.fan(M.fan); S.cooker(M.cooker, M.t); S.splash(M.splashes); S.strands(); S.lineOf(sp);
     g.drawAll(S.spiderOf(sp, { squint: d.charge >= 0 || d.sneaking, eat: d.eatT }));
     g.drawAll(M.flies.parts(g, M.t));
     g.blended(() => { S.lampPool(M.fan); S.hobGlow(M.cooker); S.shadows(sp); });

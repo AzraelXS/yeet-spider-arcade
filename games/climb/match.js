@@ -23,8 +23,12 @@
     const cooker = YS.Cooker(sdf, KIT);
     // (this match's own copy of the lures: the lamp's follows this match's light)
     const lures = KIT.lures.map(l => l.lamp ? { ...l, on: () => fan.light } : l);
-    const flies = YS.Flies(sdf, rnd, lures, { busy: fan.busy, knock: fan.knock, pace: opt.pace });
-    const M = { sdf, fan, cooker, flies, drivers: [], t: 0, crew: null, rnd };
+    // the mug of coffee on the table (kitchen.js): a spider that goes in it is fished out, back on the counter, and no
+    // fly lands in it
+    const MUG = KIT.mug, inCoffee = (p, over = 0) => Math.hypot(p[0] - MUG.c[0], p[2] - MUG.c[2]) < MUG.ri && p[1] < MUG.coffee + over && p[1] > MUG.c[1] - 1;
+    const flies = YS.Flies(sdf, rnd, lures, { busy: p => fan.busy(p) || inCoffee(p, 1), knock: fan.knock, pace: opt.pace });
+    // splashes: [{p, t, seed}], one for each spider that fell in, while it lasts (scene.js draws the drops)
+    const M = { sdf, fan, cooker, flies, drivers: [], t: 0, crew: null, rnd, splashes: [], inCoffee };
     // each spider starts in its own spot along the counter
     M.startAt = n => add(KIT.start, [(n % 2 ? 1 : -1) * 1.5 * L * Math.ceil(n / 2), 0, 0]);
     // a new spider on the kitchen counter: its Climber, ready for a driver
@@ -86,6 +90,25 @@
       d.say(['Ow ow ow, hot!', 'Yowch! Hot feet!', 'Eek, too hot!'][Math.floor(rnd() * 3)], 1100); d.feel('burn');
     }
 
+    // a spider in the coffee: "Splash!", brown drops fly up, and a moment later it is back at its spot on the counter
+    // (as a burnt one is). d.dunkT counts down to that. It feels 'splash'
+    const DUNK = 0.6, SPLASH = 1;
+    function dunk(d, dt) {
+      const sp = d.sp;
+      if (d.dunkT > 0) {
+        if ((d.dunkT -= dt) > 0) return;
+        d.dunkT = 0;
+        sp.cut(); sp.place(M.startAt(d.slot != null ? d.slot : d === M.drivers[0] && M.crew ? M.crew.slot() : Math.max(0, M.drivers.indexOf(d)))); d.resetAim();
+        d.say('Back on the counter, all wet!', 1100);
+        return;
+      }
+      if (d.burnT > 0 || !inCoffee(sp.p)) return;
+      if (d.charge >= 0) d.charge = -1;
+      sp.cut(); d.dunkT = DUNK;
+      M.splashes.push({ p: [sp.p[0], MUG.coffee, sp.p[2]], t: 0, seed: rnd() * 10 });
+      d.say(['Splash! Coffee bath!', 'Sploosh! Too hot, too wet!', 'Blub blub! Coffee!'][Math.floor(rnd() * 3)], 1100); d.feel('splash');
+    }
+
     // ---- one frame ----
     M.step = dt => {
       const ds = M.drivers, me = ds[0], crew = M.crew;
@@ -128,8 +151,10 @@
         if (k) d.flipped(k);
         const h = landed ? cooker.press(sp.contact(), sp) : cooker.nudge(sp, dt);
         if (h) d.flipped(h);
-        scorch(d, dt);
+        scorch(d, dt); dunk(d, dt);
       }
+      for (const f of M.splashes) f.t += dt;
+      if (M.splashes.length && M.splashes[0].t > SPLASH) M.splashes = M.splashes.filter(f => f.t <= SPLASH);
       if (!solo) sdf.bodies = bodiesFor(me, remote); // left as this page's own spider sees them, for together.js
       // the flies: together, the host runs them (crew.hunt); alone, this page does
       if (me) {

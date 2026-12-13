@@ -6,12 +6,15 @@
 //   S.lit(parts, climber)       S.drawSpider(parts, alpha)   S.spiderOf(climber, {look, squint, eat})
 //   S.strands(), S.fan(fan)     the match's web strands and the fan's moving parts
 //   S.cooker(cooker, t), S.hobGlow(cooker)   the hob's rings (glowing while on), its switch, and crisped flies' smoke
+//   S.splash(match.splashes)    coffee drops flying up out of the mug where a spider fell in
 (function (YS) {
   YS.ClimbScene = function (g, sdf) {
     const { add, sub, mul, dot, cross, len, norm, lerp, clamp, seg, ball, boxM, model } = YS.math, P = YS.palette;
     const T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L;
     const S = {};
-    S.shape = s => s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
+    const cups = {}, cupMesh = s => { const k = (s.r - s.t) / s.r, f = s.f / s.h, key = k.toFixed(3) + ' ' + f.toFixed(3); return cups[key] || (cups[key] = g.mesh(YS.meshData.cupTris(k, f))); };
+    S.shape = s => s.type === 'cup' ? [[cupMesh(s), model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
+      : s.type === 'box' ? [[g.M.box, boxM(s), s.col, { spec: 0.2, ...s.o }]]
       : s.type === 'rbox' ? [[g.M.box, model(mul([Math.cos(s.a), 0, -Math.sin(s.a)], 2 * s.h[0]), [0, 2 * s.h[1], 0], mul([Math.sin(s.a), 0, Math.cos(s.a)], 2 * s.h[2]), s.c), s.col, { spec: 0.2, ...s.o }]]
       : s.type === 'cyl' ? [[g.M.ring, model([s.r, 0, 0], [0, s.h, 0], [0, 0, s.r], add(s.c, [0, s.h / 2, 0])), s.col, { spec: 0.4, ...s.o }]]
         : s.type === 'cap' ? [[g.M.ring, seg(s.a, s.b, s.r), s.col, { spec: 0.4, ...s.o }], ...[s.a, s.b].map(p => [g.M.ico1, ball(p, s.r), s.col, { spec: 0.4, ...s.o }])]
@@ -30,6 +33,15 @@
         const a = f.t * 9 + f.seed, c = Math.cos(a), sn = Math.sin(a), up = norm(add(mul(f.up, c), mul(f.fwd, sn))), z = norm(sub(f.fwd, mul(up, dot(f.fwd, up))));
         const o = sub(f.p, [0, 12 * f.t * f.t, 0]);
         g.drawAll(YS.flyParts(g, { o, x: cross(up, z), y: up, z }, YS.FLIES.SCALE * (1 - k), { ...CRISP, flap: 0.05 }));
+      }
+    };
+    // a spider in the coffee: a crown of brown drops jumps up out of the mug and falls back in
+    const COFFEE = [0.3, 0.17, 0.09];
+    S.splash = list => {
+      for (const f of list || []) for (let i = 0; i < 9; i++) {
+        const a = f.seed + i * 0.7, out = 1.2 + (i % 3) * 0.9, up = 26 + (i % 4) * 7, tt = f.t;
+        const y = up * tt - 160 * tt * tt; if (y < -0.5) continue;
+        g.draw(g.M.ico1, ball(add(f.p, [Math.cos(a) * out * tt * 3, y, Math.sin(a) * out * tt * 3]), 0.35 + 0.12 * (i % 3)), COFFEE, { spec: 0.9 });
       }
     };
     // see-through: a soft glow over each lit ring, and grey smoke balls puffing up where a fly was crisped

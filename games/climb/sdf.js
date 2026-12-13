@@ -1,5 +1,6 @@
 // climb · sdf: the world as distance functions. A shape says how far a point is from it and which way is out.
 //   box {min, max} · cyl {c, r, h} (upright, c = centre of its base) · sph {c, r} · cap {a, b, r} (a web strand)
+//   cup {c, r, h, t, f}: a cyl hollowed out from the top, leaving walls t thick and a floor f thick (the mug)
 //   rbox {c, h, a}: a box of half sizes h about its centre c, turned by a radians about the vertical (a fan blade)
 // Three lists: solids (the kitchen), strands (web) and bodies (the other players' spiders, rebuilt every frame by
 // together.js, so spiders can climb on each other). A shape's own `k` replaces K, the inside-corner rounding.
@@ -19,6 +20,16 @@
       const out = [x / rad, 0, z / rad], cap = [0, Math.sign(y) || 1, 0], dr = rad - s.r, dy = Math.abs(y) - s.h / 2;
       if (dr > 0 && dy > 0) { const l = Math.hypot(dr, dy); return { d: l, n: add(mul(out, dr / l), mul(cap, dy / l)) }; }
       return dr > dy ? { d: dr, n: out } : { d: dy, n: cap };
+    }
+    if (s.type === 'cup') { // turned about its axis, a cup is two rectangles in (out, up): its floor and its wall
+      const x = p[0] - s.c[0], z = p[2] - s.c[2], rad = Math.hypot(x, z), y = p[1] - s.c[1], out = rad > 1e-6 ? [x / rad, 0, z / rad] : [1, 0, 0];
+      const rect = (r0, r1, y0, y1) => { // the 2D distance to [r0, r1] x [y0, y1], and which way is out
+        const cr = (r0 + r1) / 2, cy = (y0 + y1) / 2, qr = Math.abs(rad - cr) - (r1 - r0) / 2, qy = Math.abs(y - cy) - (y1 - y0) / 2, sr = rad < cr ? -1 : 1, sy = y < cy ? -1 : 1;
+        if (qr > 0 && qy > 0) { const l = Math.hypot(qr, qy); return { d: l, r: sr * qr / l, y: sy * qy / l }; }
+        return qr > qy ? { d: qr, r: sr, y: 0 } : { d: qy, r: 0, y: sy };
+      };
+      const a = rect(-s.r, s.r, 0, s.f), b = rect(s.r - s.t, s.r, 0, s.h), e = a.d < b.d ? a : b;
+      return { d: e.d, n: [out[0] * e.r, e.y, out[2] * e.r] };
     }
     if (s.type === 'rbox') {
       const ca = Math.cos(s.a), sa = Math.sin(s.a), d = sub(p, s.c), X = [ca, 0, -sa], Z = [sa, 0, ca];
@@ -47,7 +58,7 @@
   function boxOf(s) {
     if (s.type === 'box') return [s.min, s.max];
     if (s.type === 'sph') return [sub(s.c, [s.r, s.r, s.r]), add(s.c, [s.r, s.r, s.r])];
-    if (s.type === 'cyl') return [[s.c[0] - s.r, s.c[1], s.c[2] - s.r], [s.c[0] + s.r, s.c[1] + s.h, s.c[2] + s.r]];
+    if (s.type === 'cyl' || s.type === 'cup') return [[s.c[0] - s.r, s.c[1], s.c[2] - s.r], [s.c[0] + s.r, s.c[1] + s.h, s.c[2] + s.r]];
     if (s.type === 'cap') return [[0, 1, 2].map(a => Math.min(s.a[a], s.b[a]) - s.r), [0, 1, 2].map(a => Math.max(s.a[a], s.b[a]) + s.r)];
     if (s.type === 'rbox') { const r = Math.hypot(s.h[0], s.h[2]); return [[s.c[0] - r, s.c[1] - s.h[1], s.c[2] - r], [s.c[0] + r, s.c[1] + s.h[1], s.c[2] + r]]; }
     return null;

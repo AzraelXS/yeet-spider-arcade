@@ -53,7 +53,7 @@
   function boundsOf(solids) {
     return solids.map(s => {
       if (s.type === 'box') { const c = s.min.map((v, i) => (v + s.max[i]) / 2); return { c, r: len(sub(s.max, c)) }; }
-      if (s.type === 'cyl') return { c: add(s.c, [0, s.h / 2, 0]), r: Math.hypot(s.r, s.h / 2) };
+      if (s.type === 'cyl' || s.type === 'cup') return { c: add(s.c, [0, s.h / 2, 0]), r: Math.hypot(s.r, s.h / 2) };
       if (s.type === 'cap') return { c: mul(add(s.a, s.b), 0.5), r: len(sub(s.b, s.a)) / 2 + s.r };
       if (s.type === 'rbox') return { c: s.c, r: len(s.h) };
       return { c: s.c, r: s.r };

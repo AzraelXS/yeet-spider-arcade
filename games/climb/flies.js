@@ -13,7 +13,7 @@
     COUNT: 10, SCALE: 1.5 * L, CRUISE: 30, FLEE: 45, CATCH: 0.62 * L,
     SPOOK_RUN: 5.5 * L, SPOOK_WALK: 2.6 * L, SPOOK_SNEAK: 1.3 * L, SPOOK_AIR: 2.2 * L, REACT: 0.2, // how close the spider gets before it is noticed
     GOLD: 0.15, RESPAWN: 4, PERCH: [14, 20], // seconds a landed fly stays put: [at least, plus up to]
-    LURE_LAND: 0.3, LURE_AIR: 0.25,          // how often a landing, and a wander, is at a lure (the window, the lamp) when there is one
+    LURE_LAND: 0.4, LURE_AIR: 0.25,          // how often a landing, and a wander, is at a lure (the window, the lamp, food, the hob) when there is one
     NEAR_LAND: 0.6, NEAR: [15, 70],           // how often a landing is near a spider (any one), and how near: somewhere to hunt wherever it is
     TOP: 200, STUCK: 2.5,                     // no landing up by the ceiling (but at a lure); seconds getting no nearer before giving up on a goal
   };

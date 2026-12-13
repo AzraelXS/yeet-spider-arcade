@@ -1,5 +1,6 @@
 // climb · kitchen: the level, in centimetres, at the sizes of the real things. Every solid is both what you see and
 // what you stick to; decor is only drawn (door seams, toaster slots, labels, the coffee in the mug).
+//   cup {c, r, h, t, f}: a hollow upright cylinder, open at the top (the mug): walls t thick, a floor f thick (sdf.js)
 // Next to a 1.3 cm spider: a sugar cube is 1.6 cm, the mug 9.5 cm tall, the counter 91 cm, the ceiling 2.4 m.
 (function (YS) {
   const X = 210, Z = 155, H = 240, W = 15; // a 4.2 x 3.1 m kitchen with a 2.4 m ceiling; walls 15 cm thick
@@ -11,10 +12,14 @@
   };
   const box = (x0, y0, z0, x1, y1, z1, col, o) => ({ type: 'box', min: [x0, y0, z0], max: [x1, y1, z1], col, o });
   const cyl = (x, y, z, r, h, col, o) => ({ type: 'cyl', c: [x, y, z], r, h, col, o }); // upright; (x, y, z) = centre of its base
+  const cup = (x, y, z, r, h, t, f, col, o) => ({ type: 'cup', c: [x, y, z], r, h, t, f, col, o }); // hollow, open at the top
   const sph = (x, y, z, r, col, o) => ({ type: 'sph', c: [x, y, z], r, col, o });
   const cap = (a, b, r, col, o) => ({ type: 'cap', a, b, r, col, o });
   const chain = (pts, r, col, o) => pts.slice(1).map((b, i) => cap(pts[i], b, r, col, o)); // a bent rod: a handle, a banana
   const STEEL = { spec: 0.8 }, SHINY = { spec: 0.9 };
+  // the mug: 8.4 cm across, 9.5 cm tall, walls 4.5 mm thick, filled with coffee up to 1.3 cm under its rim
+  const MUG = { c: [30, 75, 45], r: 4.2, h: 9.5, t: 0.45, f: 0.8 };
+  MUG.ri = MUG.r - MUG.t; MUG.coffee = MUG.c[1] + MUG.h - 1.3;
 
   const solids = [
     // the room: tiled floor, painted ceiling, walls, and a skirting board to walk along
@@ -64,8 +69,9 @@
 
     // the table: 1.8 m x 90 cm, 75 cm high
     box(-90, 71, 5, 90, 75, 95, C.wood), ...[[-86, 9], [80, 9], [-86, 85], [80, 85]].map(([x, z]) => box(x, 0, z, x + 6, 71, z + 6, C.wood)),
-    // on it: a mug of coffee, sugar cubes, two books, a plate with a cookie, a coin
-    cyl(30, 75, 45, 4.2, 9.5, C.blue, { spec: 0.6 }), ...chain([[34, 78, 45], [37.6, 78.6, 45], [37.6, 82, 45], [34, 82.6, 45]], 0.7, C.blue, { spec: 0.6 }),
+    // on it: a mug of coffee (hollow: fall in and it's a hot bath, back to the counter, match.js), sugar cubes, two
+    // books, a plate with a cookie, a coin
+    cup(MUG.c[0], MUG.c[1], MUG.c[2], MUG.r, MUG.h, MUG.t, MUG.f, C.blue, { spec: 0.6 }), ...chain([[34, 78, 45], [37.6, 78.6, 45], [37.6, 82, 45], [34, 82.6, 45]], 0.7, C.blue, { spec: 0.6 }),
     box(40, 75, 52, 41.6, 76.6, 53.6, C.white), box(42.2, 75, 51.2, 43.8, 76.6, 52.8, C.white), box(40.8, 76.6, 52.3, 42.4, 78.2, 53.9, C.white),
     box(-55, 75, 30, -31, 78, 47, C.blue), box(-52, 78, 32, -34, 80.5, 46, C.red),
     cyl(0, 75, 65, 13, 1.2, C.white, { spec: 0.5 }), cyl(3, 76.2, 62, 3.5, 0.8, C.cookie),
@@ -120,7 +126,7 @@
     box(146, 80, -90, 151, 85, -90 + 2 * D, C.orange), box(152, 88, -90, 157, 94, -90 + 2 * D, C.leaf), // ...of a sun and a tree, more or less
     box(-181, 110, -135, -163, 110 + D, -133.5, C.dark), box(-181, 110, -128.5, -163, 110 + D, -127, C.dark), // toaster slots
     box(-32, 96, -143, -19, 116, -143 + D, C.orange), box(-29, 99, -143, -22, 106, -143 + 2 * D, C.white),  // cereal box front
-    cyl(30, 84.5, 45, 3.6, D, C.coffee),                                                  // the coffee
+    cyl(MUG.c[0], MUG.c[1] + MUG.f, MUG.c[2], MUG.ri - 0.03, MUG.coffee - MUG.c[1] - MUG.f, C.coffee, { spec: 0.9 }), // the coffee, filling the mug
     box(60.7, 127.2, Z - 0.6 - D, 61.7, 128.2, Z - 0.6, C.yellow, { e: 0.6 }),             // the switch's labels: a little sun
     box(65.3, 127.6, Z - 0.6 - D, 67.3, 127.8, Z - 0.6, C.blue), box(66.2, 126.7, Z - 0.6 - D, 66.4, 128.7, Z - 0.6, C.blue), // and a fan
   ];
@@ -132,6 +138,15 @@
   const lures = [
     { land: { min: [-66, 106, Z - 12], max: [46, 109, Z - 3] }, air: { min: [-55, 112, Z - 40], max: [35, 160, Z - 15] } },
     { lamp: true, weight: 2, land: { min: [-19, 154, 31], max: [19, 176, 69] }, air: { min: [-28, 118, 22], max: [28, 146, 78] } },
+    // ...and to food: the fruit in the bowl, the cookie on its plate, the sugar cubes and the mug's rim (never into the
+    // coffee: match.js keeps them out of it)
+    { food: true, land: { min: [-84, 96, -136], max: [-56, 106, -108] }, air: { min: [-90, 113, -135], max: [-50, 140, -100] } },
+    { food: true, weight: 0.6, land: { min: [-11, 75.5, 51], max: [15, 78, 79] }, air: { min: [-20, 92, 30], max: [50, 115, 80] } },
+    { food: true, weight: 0.6, land: { min: [25, 75, 40], max: [44, 86, 55] }, air: { min: [-20, 92, 30], max: [50, 115, 80] } },
+    // ...and to the hob's rings, warm or not (all but the one under the kettle). Lit, a ring crisps a fly that comes
+    // down on it, or buzzes in the hot air over it (cooker.js)
+    ...[[-135, -107, 8], [-105, -107, 6], [-135, -136, 6]].map(([x, z, r]) => ({ hob: true, weight: 0.4,
+      land: { min: [x - 0.8 * r, 90.5, z - 0.8 * r], max: [x + 0.8 * r, 92, z + 0.8 * r] }, air: { min: [-145, 104, -137], max: [-95, 125, -100] } })),
   ];
 
   // the fan: hub = the middle of the blades, which turn about the vertical through it. A real 1.3 m ceiling fan:
@@ -145,5 +160,5 @@
   // beside it that is red while the rings are on. hob: the height of the hob's glass (the rings sit on it)
   const cooker = { lever: [-120, 95], lamp: [-114, 95], face: -149, hob: 91 };
 
-  YS.KITCHEN = { solids, decor, lures, fan, cooker, start: [-5, 91.3, -100] };
+  YS.KITCHEN = { solids, decor, lures, fan, cooker, mug: MUG, start: [-5, 91.3, -100] };
 })(globalThis.YS = globalThis.YS || {});

@@ -1064,6 +1064,20 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // ---- mesh generators (all convex & centred, so face normals point away from the origin) ----
   function boxTris() { const v = i => [(i & 1) - .5, ((i >> 1) & 1) - .5, ((i >> 2) & 1) - .5]; return [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]].flatMap(([a, b, c, d]) => [[v(a), v(b), v(c)], [v(a), v(c), v(d)]]); }
   function prismTris(n) { const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]; for (let i = 0; i < n; i++) { const [x0, z0] = r(i), [x1, z1] = r(i + 1), a = [x0, -.5, z0], b = [x1, -.5, z1], c = [x1, .5, z1], d = [x0, .5, z0]; t.push([a, b, c], [a, c, d], [[0, .5, 0], d, c], [[0, -.5, 0], a, b]); } return t; }
+  // a cup: a 16-sided prism (as prismTris) hollowed from the top. k: the inside's radius over the outside's, f: how
+  // high the inside's floor is (0..1, of the height). Its triangles carry their normals (the inside faces in)
+  function cupTris(k, f, n = 16) {
+    const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)], yf = f - .5;
+    for (let i = 0; i < n; i++) {
+      const [x0, z0] = r(i), [x1, z1] = r(i + 1), [xm, zm] = r(i + .5), o = [xm, 0, zm], ins = [-xm, 0, -zm], up = [0, 1, 0], dn = [0, -1, 0];
+      const A = (x, z, y, s = 1) => [x * s, y, z * s];
+      t.push([A(x0, z0, -.5), A(x1, z1, -.5), A(x1, z1, .5), o], [A(x0, z0, -.5), A(x1, z1, .5), A(x0, z0, .5), o]); // outside
+      t.push([A(x0, z0, yf, k), A(x1, z1, .5, k), A(x1, z1, yf, k), ins], [A(x0, z0, yf, k), A(x0, z0, .5, k), A(x1, z1, .5, k), ins]); // inside
+      t.push([A(x0, z0, .5, k), A(x0, z0, .5), A(x1, z1, .5), up], [A(x0, z0, .5, k), A(x1, z1, .5), A(x1, z1, .5, k), up]); // the rim
+      t.push([[0, yf, 0], A(x1, z1, yf, k), A(x0, z0, yf, k), up], [[0, -.5, 0], A(x0, z0, -.5), A(x1, z1, -.5), dn]); // inside floor, bottom
+    }
+    return t;
+  }
   function coneTris(n) { const t = [], r = i => [Math.cos(i / n * Math.PI * 2), Math.sin(i / n * Math.PI * 2)]; for (let i = 0; i < n; i++) { const [x0, z0] = r(i), [x1, z1] = r(i + 1); t.push([[0, .5, 0], [x0, -.5, z0], [x1, -.5, z1]], [[0, -.5, 0], [x1, -.5, z1], [x0, -.5, z0]]); } return t; }
   function icoTris(subd) {
     const p = (1 + Math.sqrt(5)) / 2, V = [[-1, p, 0], [1, p, 0], [-1, -p, 0], [1, -p, 0], [0, -1, p], [0, 1, p], [0, -1, -p], [0, 1, -p], [p, 0, -1], [p, 0, 1], [-p, 0, -1], [-p, 0, 1]].map(norm);
@@ -1071,7 +1085,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     for (let s = 0; s < subd; s++) F = F.flatMap(([a, b, c]) => { const ab = norm(lerp(a, b, .5)), bc = norm(lerp(b, c, .5)), ca = norm(lerp(c, a, .5)); return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]; });
     return F;
   }
-  YS.meshData = { boxTris, prismTris, coneTris, icoTris };
+  YS.meshData = { boxTris, prismTris, cupTris, coneTris, icoTris };
 
   // shared palette: games may add their own colours
   YS.palette = {
@@ -1093,7 +1107,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const g = { gl, canvas, W: 1, H: 1, light: norm(opt.light || [-0.45, -1, -0.3]), fog: opt.fog || YS.palette.fog, fogK: opt.fogK ?? 0.021, green: [0, 0, 0] };
     g.mesh = tris => {
       const d = [];
-      for (const [a, b, c] of tris) { let n = norm(cross(sub(b, a), sub(c, a))); if (dot(n, add(add(a, b), c)) < 0) n = mul(n, -1); for (const v of [a, b, c]) d.push(...v, ...n); }
+      // a triangle may bring its own normal, [a, b, c, n] (a shape that isn't convex: a cup's inside faces in)
+      for (const [a, b, c, n0] of tris) { let n = n0 || norm(cross(sub(b, a), sub(c, a))); if (!n0 && dot(n, add(add(a, b), c)) < 0) n = mul(n, -1); for (const v of [a, b, c]) d.push(...v, ...n); }
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
       return { buf, n: tris.length * 3 };
     };

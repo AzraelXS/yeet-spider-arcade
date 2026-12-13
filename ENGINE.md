@@ -410,7 +410,7 @@ Leg hair (`L.hair = {style: 'none' | 'tufts' | 'fuzzy' | 'spiky', col}`) is draw
 `g` (`g.M.tuft`, `g.M.fuzz`, `g.M.spike`: a few bristle cones each, so a tuft is one draw); `L.joints` paints the hip,
 knee, ankle and palp joint balls (`null` = the steel `YS.palette.joint`).
 
-**Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)`, `g.draw(mesh, matrix, colour, {e, spec, chk, alpha, fin, glit})`
+**Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)` (a triangle `[a, b, c, n]` keeps its own normal n; `YS.meshData.cupTris(k, f)` makes a hollow cup), `g.draw(mesh, matrix, colour, {e, spec, chk, alpha, fin, glit})`
 (`chk` 1 lab grid · 2 turf · 3–6 centimetre tiles on any face: floor 30 cm, wall 10 cm, ceiling panels 60 cm, wallpaper stripes)
 (`fin` 0 glossy · 1 metal · 2 mirror · 3 iridescent, `glit` 1 = glitter; both default to tags `YS.look.colour` puts on the colour array;
 metal and mirror reflect a cube map generated at startup),
