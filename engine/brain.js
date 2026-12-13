@@ -42,7 +42,7 @@
   // learning: add examples one by one (each with how the loss changes with the outputs), then step once per batch.
   // Adam: each weight moves by its own smoothed gradient over its own smoothed size, so one learning rate suits all
   B.trainer = (net, opt = {}) => {
-    const lr = opt.lr || 1e-3, b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
+    let lr = opt.lr || 1e-3; const b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
     const z = () => net.layers.map(l => ({ W: new Float32Array(l.W.length), b: new Float32Array(l.b.length) }));
     let g = z(), m = z(), v = z(), t = 0, n = 0;
     const keep = [];
@@ -90,6 +90,7 @@
         n = 0;
       },
       get steps() { return t; },
+      get lr() { return lr; }, set lr(x) { lr = x; }, // (turned down as practice goes on: practise, in the gym)
       get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
     };
     return T;

@@ -283,6 +283,7 @@
         tp: YS.Brain.trainer(pol, { lr: m.lr, clip: 1 }), tv: YS.Brain.trainer(val, { lr: m.lrV || 1e-3, clip: 5 }) };
       if (bc0) L.bc = bc0;
     }
+    if (m.lr) L.tp.lr = m.lr; // (each lesson's: practice turns it down as it goes)
     const { pol, val, logStd } = L, C = H.CONT, eps = m.clip || 0.2;
     const parts = m.data, n = parts.reduce((a, d) => a + d.n, 0);
     const X = new Float32Array(n * N_IN), raw = new Float32Array(n * N_OUT), old = new Float32Array(n), adv = new Float32Array(n), ret = new Float32Array(n);

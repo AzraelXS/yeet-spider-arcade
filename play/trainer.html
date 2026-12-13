@@ -113,7 +113,7 @@ details#adv>summary:hover{color:var(--ink)}
       <div class="newrow">
         <label>New brain's name <input id="snew" maxlength="20" placeholder="Bitey" autocomplete="off"></label>
         <button id="snewgo">Make a new brain</button>
-        <label>Each Train takes <select id="slong"><option value="50">about 10 minutes</option><option value="200" selected>about half an hour</option><option value="400">about an hour</option></select></label>
+        <label>Each Train takes <select id="slong"><option value="10">about 10 minutes</option><option value="30" selected>about half an hour</option><option value="60">about an hour</option><option value="180">about three hours</option><option value="480">all night (eight hours)</option></select></label>
       </div>
       <div id="sout" role="status"></div>
       <div id="sclimb" hidden>
@@ -3558,7 +3558,7 @@ details#adv>summary:hover{color:var(--ink)}
   // learning: add examples one by one (each with how the loss changes with the outputs), then step once per batch.
   // Adam: each weight moves by its own smoothed gradient over its own smoothed size, so one learning rate suits all
   B.trainer = (net, opt = {}) => {
-    const lr = opt.lr || 1e-3, b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
+    let lr = opt.lr || 1e-3; const b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
     const z = () => net.layers.map(l => ({ W: new Float32Array(l.W.length), b: new Float32Array(l.b.length) }));
     let g = z(), m = z(), v = z(), t = 0, n = 0;
     const keep = [];
@@ -3606,6 +3606,7 @@ details#adv>summary:hover{color:var(--ink)}
         n = 0;
       },
       get steps() { return t; },
+      get lr() { return lr; }, set lr(x) { lr = x; }, // (turned down as practice goes on: practise, in the gym)
       get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
     };
     return T;
@@ -4175,6 +4176,7 @@ details#adv>summary:hover{color:var(--ink)}
         tp: YS.Brain.trainer(pol, { lr: m.lr, clip: 1 }), tv: YS.Brain.trainer(val, { lr: m.lrV || 1e-3, clip: 5 }) };
       if (bc0) L.bc = bc0;
     }
+    if (m.lr) L.tp.lr = m.lr; // (each lesson's: practice turns it down as it goes)
     const { pol, val, logStd } = L, C = H.CONT, eps = m.clip || 0.2;
     const parts = m.data, n = parts.reduce((a, d) => a + d.n, 0);
     const X = new Float32Array(n * N_IN), raw = new Float32Array(n * N_OUT), old = new Float32Array(n), adv = new Float32Array(n), ret = new Float32Array(n);
@@ -8635,7 +8637,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // learning: add examples one by one (each with how the loss changes with the outputs), then step once per batch.
   // Adam: each weight moves by its own smoothed gradient over its own smoothed size, so one learning rate suits all
   B.trainer = (net, opt = {}) => {
-    const lr = opt.lr || 1e-3, b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
+    let lr = opt.lr || 1e-3; const b1 = 0.9, b2 = 0.999, eps = 1e-8, decay = opt.decay || 0, clip = opt.clip || 5;
     const z = () => net.layers.map(l => ({ W: new Float32Array(l.W.length), b: new Float32Array(l.b.length) }));
     let g = z(), m = z(), v = z(), t = 0, n = 0;
     const keep = [];
@@ -8683,6 +8685,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
         n = 0;
       },
       get steps() { return t; },
+      get lr() { return lr; }, set lr(x) { lr = x; }, // (turned down as practice goes on: practise, in the gym)
       get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
     };
     return T;
@@ -9845,6 +9848,7 @@ const lastSkill = () => { const p = YS.Hunter.curve.points(brain.meta || {}); re
 // there, so it hunts just as before; practice then teaches the new ones something of their own. Practice grows it by
 // itself when it's stuck: GROW_AFTER lessons at a level with no real gain there (and as long since it last grew) ----
 const GROW_AFTER = 40, OWN_EVERY = 10, OWN_HUNTS = 14;
+const LR_END = 1 / 3, BEST_EVERY = 25, BEST_HUNTS = 28, JUDGE_MS = 60000; // (practise: the step size turned down to a third, and its best kept)
 const SHOW_AFTER = 10; // hunts finished at a level before practice shows its flies a minute there (see practise)
 function growBrain(json, steps, seed) {
   const net = YS.Brain.load(json), before = net.sizes.slice(1, -1).join(' × ');
@@ -9929,7 +9933,10 @@ async function practise(opt = {}) {
   if (practising) { practising.stop = true; return; }
   if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Teach a brain first (one with a memory).');
   const W = workerCount(), envs = opt.envs || Math.max(1, +$('penvs').value || 8), steps = opt.steps || Math.max(16, +$('psteps').value || 128);
-  const iters = opt.iters || Math.max(1, +$('piters').value || 200), shape = opt.shape ?? +$('pshape').value;
+  // opt.minutes: practise for that long (from now; the lesson count is then no limit), not a set number of lessons:
+  // how fast lessons go depends on the computer and the level (from some 15 a minute to under 4)
+  const begun = performance.now(), until = opt.minutes ? begun + opt.minutes * 60000 : Infinity;
+  const iters = opt.minutes ? Infinity : opt.iters || Math.max(1, +$('piters').value || 200), shape = opt.shape ?? +$('pshape').value;
   const P = practising = { stop: false, level: Math.min(ENV.LEVELS.length - 1, opt.level ?? +$('plevel').value), hist: [], steps: brain.meta.steps || 0, policy: brain, meta: { ...brain.meta, rounds: (brain.meta.rounds || 0) + 1 } };
   $('pgo').textContent = 'Stop practising'; $('pgo').disabled = false;
   const rollers = Array.from({ length: W }, () => new Worker(blob)), learner = new Worker(blob);
@@ -9947,8 +9954,21 @@ async function practise(opt = {}) {
     const lastHunts = {}; // the last hunts at each level, to see when to move up
     const t$ = $('its'); t$.hidden = false;
     t$.innerHTML = '<tr><th>lesson</th><th>level</th><th>flies a minute</th><th>ran out</th><th>hints a minute</th><th>falls · flings · flips a minute</th><th title="leaps at nothing (no instinct took them on) · webs and lines glued · radians turned with no fly in front">fidgets a minute: wild leaps · webs · turning</th><th>moved (KL)</th><th>clipped</th><th>widths</th><th>sure-ness</th></tr>';
+    // the step size: each lesson's nudge, from LR down to a third of it by the last lesson. At one size for good, a
+    // long Train peaked and then slid (1.45 flies a minute at level 13 down to 1.14 overnight): late lessons, as big
+    // as the first, kept knocking it off what it had found
+    const LR = opt.lr || 3e-4, stepSize = it => LR * (LR_END + (1 - LR_END) * Math.max(0, 1 - Math.max(it / iters, opt.minutes ? (performance.now() - begun) / (until - begun) : 0)));
+    // its best: every BEST_EVERY lessons it hunts its own way at its level, and the best (highest level, then most
+    // flies a minute there) is what practice hands back at the end, not the last lesson's (opt.keepBest: false, the last)
+    const keepBest = opt.keepBest ?? true; let top = null, judged = null; // judged: [lesson, flies a minute] of the last judging // { brain, level, perMin, it }
+    const judge = async it => {
+      if (P.level < (top ? top.level : -1)) return;
+      const r = await bench({ level: P.level, policy: 'brain', hunts: BEST_HUNTS });
+      if (!top || P.level > top.level || r.perMin > top.perMin) top = { brain: JSON.parse(JSON.stringify(policy)), level: P.level, perMin: r.perMin, it };
+      judged = [it, r.perMin]; return r.perMin;
+    };
     const t0 = performance.now();
-    for (let it = 1; it <= iters && !P.stop; it++) {
+    for (let it = 1; it <= iters && !P.stop && performance.now() < until - (keepBest ? JUDGE_MS : 0); it++) { // (leaving time to judge its last self)
       const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
       const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, mixW: review(lastHunts, P.level), seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, fidget: opt.fidget, still: opt.still, pref: prefK ? likes.model : undefined, prefK })));
       const hunts = rolls.flatMap(r => r.hunts), n = rolls.reduce((a, r) => a + r.n, 0);
@@ -9968,7 +9988,7 @@ async function practise(opt = {}) {
       // (kept even for a brain that hunts better than the robot: measured, it helps that brain too; see docs/ai-player-plan.md, after phase 10)
       const bcWeight = Math.max(0, 1 - (it - bcFrom) / (opt.bcLessons || 30)) * 0.5;
       const fresh = it === 1 || reload; reload = false;
-      const L = await ask(learner, { t: 'learn', policy: fresh ? policy : undefined, value: fresh ? value : undefined, data: rolls, bc: bcSet || undefined, bcWeight, warm, clip: 0.2, epochs: 4, batch: 512, lr: opt.lr || 3e-4, lrV: 1e-3, ent: 0.003, maxKl: 0.03, seed: it },
+      const L = await ask(learner, { t: 'learn', policy: fresh ? policy : undefined, value: fresh ? value : undefined, data: rolls, bc: bcSet || undefined, bcWeight, warm, clip: 0.2, epochs: 4, batch: 512, lr: stepSize(it), lrV: 1e-3, ent: 0.003, maxKl: 0.03, seed: it },
         rolls.flatMap(r => [r.X.buffer, r.raw.buffer, r.logp.buffer, r.adv.buffer, r.ret.buffer]));
       bcSet = null; // the learner keeps it
       policy = L.policy; value = L.value;
@@ -9991,14 +10011,14 @@ async function practise(opt = {}) {
       const need = ENV.CURRICULUM[P.level], enough = (lastHunts[P.level] || []).length >= 20;
       // (the top level has a goal too, for the curve, but there's nowhere above it to go: it once went "up to level 13",
       // a level that isn't there, which played as level 12 under the wrong number)
-      const top = P.level >= Math.min(ENV.LEVELS.length - 1, opt.top ?? Infinity); // (opt.top: a lower top, to compare with)
+      const atTop = P.level >= Math.min(ENV.LEVELS.length - 1, opt.top ?? Infinity); // (opt.top: a lower top, to compare with)
       let up = need !== undefined && enough && perMin[P.level] >= need;
       const again = P.level < (opt.back || 0); // (and needn't wait for 20 rolled hunts first)
       if (need !== undefined && !up && !warm && (again || enough && perMin[P.level] >= need / 2) && it - ownAt >= OWN_EVERY) {
         ownAt = it; const own = await bench({ level: P.level, policy: 'brain', hunts: OWN_HUNTS });
         row.own = own.perMin; up = own.perMin >= need;
       }
-      if (top) up = false; // (its own way is still measured there, and shown)
+      if (atTop) up = false; // (its own way is still measured there, and shown)
       if (up) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; best = 0; bestAt = it; ownAt = -OWN_EVERY; }
       // stuck, and growing is on: more neurons (it hunts just as before), and the learner starts again from the grown brain
       else if (growing && !warm && (lastHunts[P.level] || []).length >= 20 && it - Math.max(levelFrom, bestAt, grewAt) >= growAfter && YS.Hunter.canGrow(policy)) {
@@ -10025,6 +10045,7 @@ async function practise(opt = {}) {
         policy = r.brain; policy.meta = { ...policy.meta, std, from: 'practice' };
         bcFrom = it; reload = true;
       }
+      if (keepBest && !warm && !row.up && it % (opt.bestEvery || BEST_EVERY) === 0) { const m = await judge(it); if (m != null) { row.own = row.own ?? m; row.best = top.perMin; } }
       P.hist.push(row);
       drawPractice(P.hist);
       t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level + 1}${row.up ? ' → ' + (P.level + 1) : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${row.wild.toFixed(2)} · ${row.webs.toFixed(2)} · ${row.turn.toFixed(0)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
@@ -10039,6 +10060,14 @@ async function practise(opt = {}) {
       const secs = (performance.now() - t0) / 1000;
       out(`Lesson ${it}: level ${row.level + 1}, ${row.here ?? '–'} flies a minute there (its last 40 hunts, and the ones still going).${row.up ? ` Up to level ${P.level + 1}!` : ''}${prefK ? ` Your picks: ${row.liked.toFixed(2)} a minute.` : ''} ${(P.steps / 1e6).toFixed(2)}M decisions practised (${(P.steps * ENV.DT * ENV.REPEAT / 3600).toFixed(1)} sim-hours) in ${Math.round(secs / 60)} min.`);
       if (opt.onLesson) opt.onLesson(row);
+    }
+    if (keepBest && P.hist.length >= (opt.bestEvery || BEST_EVERY)) { // its last self, judged too, against its best
+      const last = judged && judged[0] === P.hist.length ? judged[1] : await judge(P.hist.length);
+      if (top && top.it !== P.hist.length && (top.level > P.level || top.perMin > last)) {
+        const b = top.brain; b.meta = { ...b.meta, curve: P.meta.curve, steps: P.steps, rounds: P.meta.rounds };
+        P.policy = brain = policy = b; brainReady(); P.kept = top;
+        out(`Done. It hunted best after lesson ${top.it} (${top.perMin} flies a minute its own way, at level ${top.level + 1}; ${last} at the end), so that's the one it keeps.`);
+      }
     }
     if (P.hist.length % CKPT_EVERY) snapshot(brain, prefK ? 'picks' : 'practised', lastSkill(), P.steps);
     return P;
@@ -10206,7 +10235,7 @@ function renderMine() {
 async function trainSimple(name, b) {
   if (training || practising) return;
   training = name; renderMine(); $('sstop').hidden = false; $('sstop').disabled = false;
-  const lessons = +$('slong').value || 200, t0 = performance.now(), mins = () => Math.round((performance.now() - t0) / 60000);
+  const budget = +$('slong').value || 30, t0 = performance.now(), mins = () => Math.round((performance.now() - t0) / 60000);
   let started = false, learned = ''; // (what it learned from the Fly hunt lessons, said while it practises)
   try {
     if (!b) {
@@ -10241,14 +10270,15 @@ async function trainSimple(name, b) {
     }
     sout(learned + `Step 2 of 2: ${name} practises, starting at ${levelText(from)}…`); started = true;
     const climb = [], tp = performance.now(); let shown = null; // its last flies a minute at this level (an own-way test's stays up until practice has its own) $('sclimb').hidden = false; climbFrom = levelOf(brain.meta) ?? from; drawClimb(climb);
-    await practise({ iters: lessons, level: from, back, lessons: false, picks: false, onLesson: row => {
+    // (it practises for the time left of the Train's, after copying the robot or checking the easier levels)
+    await practise({ minutes: Math.max(3, budget - (performance.now() - t0) / 60000), level: from, back, lessons: false, picks: false, onLesson: row => {
       const here0 = row.own ?? row.here, m = (performance.now() - tp) / 60000;
       if (here0 != null && (practising.hist.length > 2 || row.up)) climb.push({ m, sk: YS.ClimbEnv.skill(row.level, here0) }); // (once it has hunted enough there to tell)
       if (row.up) climb.push({ m, sk: row.level + 1, up: true });
       drawClimb(climb);
       const here = row.own ?? row.here ?? (shown && shown.level === row.level ? shown.here : null);
       shown = row.up ? null : here != null ? { level: row.level, here } : shown;
-      sout(learned + `Step 2 of 2: ${name} practises. Lesson ${row.it} of ${lessons}, ${mins()} min so far.\n` + (row.up
+      sout(learned + `Step 2 of 2: ${name} practises. Lesson ${row.it}, ${mins()} of about ${budget} min.\n` + (row.up
         ? (here != null ? `It caught ${here} flies a minute on ${levelText(row.level)}, so it` : 'It') + ` just moved up to level ${row.level + 2}!`
         : `It's on ${levelText(row.level)}` + (here != null ? `, catching ${here} flies a minute there.` : `, timing its first hunts there (${Math.min(row.done, SHOW_AFTER)} of ${SHOW_AFTER} done).`)));
       if (row.it % 25 === 0) keepBrain(name, true).catch(() => {});
