@@ -2268,7 +2268,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // a trolley beside the counter, its top at worktop height, 18 cm out from the worktop's edge: a gap to hop (and
     // bridge) across. A red top and a lower shelf on steel legs, castors, and a push handle on the end
     box(15, 88, -74, 55, 91, -44, C.red), box(15, 28, -74, 55, 30, -44, C.red),
-    ...[[15, -74], [53.5, -74], [15, -45.5], [53.5, -45.5]].map(([x, z]) => box(x, 4, z, x + 1.5, 88, z + 1.5, C.steel, STEEL)),
+    // (the legs stand 3 mm in from the edges: flush with them, their faces and the shelf's fought over the same plane
+    // where they pass through it, and flickered)
+    ...[[15.3, -73.7], [53.2, -73.7], [15.3, -45.8], [53.2, -45.8]].map(([x, z]) => box(x, 4, z, x + 1.5, 88.5, z + 1.5, C.steel, STEEL)), // (and up into the top)
     ...[[16, -73], [54, -73], [16, -45], [54, -45]].map(([x, z]) => cyl(x, 0, z, 2.2, 4, C.dark)),
     ...chain([[55, 89, -70], [59, 93, -70], [59, 93, -48], [55, 89, -48]], 0.8, C.steel, STEEL),
     // a chair, pushed in under the window: seat 44 cm up, a back of two posts and a rail to climb through
