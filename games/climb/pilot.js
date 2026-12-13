@@ -10,7 +10,11 @@
 // turn the aim, up for a far leap, down for a short one (once pushed, it stops building by itself); let go to leap.
 // The game controller (Gamepad API): left stick walks (gently = sneak), right stick looks, A or RT leaps (hold to aim),
 // X or RB glues a web, B or LB snips, LT shows the spider's eyes (Eyes), Y uppies, View resets, Menu mutes. Xbox pads report the 'standard'
-// layout in Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5) is handled too.
+// layout in Chrome and Firefox; a raw Linux xpad layout (triggers on axes 2 and 5, the D-pad on 6 and 7) is handled too.
+// The spider's remote: the room's switches from anywhere, no walk to the wall (a robot's brain flips them that way
+// too: its outputs just say flip). Keys L, F, O; the D-pad up, right, down; on screen, the Remote button opens a
+// little tray of Lamp, Fan and Hob (o.switches() says which are on). So a spider alone can hang off a fan blade on
+// its safety line and start the fan itself: the carnival ride (match.js).
 (function (YS) {
   const { clamp } = YS.math;
 
@@ -20,11 +24,11 @@
     let stickV = [0, 0];
     const P = { keys, coarse, pad: { move: [0, 0], sneak: false, held: {}, on: false } }, pad = P.pad;
     // ---- what the player is using: keyboard and mouse, a controller, or touch ----
-    const PAD = { leap: ['a', 'A'], uppies: ['y', 'Y'], glue: ['x', 'X'], cut: ['b', 'B'], reset: ['sys', '\u29C9'], snd: ['sys', '\u2630'], eyes: ['sys', 'LT'] };
+    const PAD = { leap: ['a', 'A'], uppies: ['y', 'Y'], glue: ['x', 'X'], cut: ['b', 'B'], reset: ['sys', '\u29C9'], snd: ['sys', '\u2630'], eyes: ['sys', 'LT'], rlight: ['dpad', '\u2191'], rfan: ['dpad', '\u2192'], rhob: ['dpad', '\u2193'] };
     const HINT = {
       keys: $('hint').textContent,
-      pad: 'Left stick walks (gently to sneak), right stick looks. Tap A or RT for a big leap, or hold it to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave.',
-      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Tap Leap for a big leap, or hold it to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Walk up the wall to the switch by the window and bump a lever to work the lamp or the fan. Fell a long way? Reset takes you back up.',
+      pad: 'Left stick walks (gently to sneak), right stick looks. Tap A or RT for a big leap, or hold it to aim (right stick up or down: further or shorter), let go to leap. X webs, B snips, LT shows what the spider\u2019s eyes see. Tap Y for uppies, hold Y and use the right stick to wave. The D-pad is your spider remote: up for the lamp, right for the fan, down for the hob. Hang off a fan blade on a safety line, then press right for a carnival ride!',
+      touch: 'Hunt the robot flies! Left thumb walks (push gently to sneak), right thumb looks. Tap Leap for a big leap, or hold it to aim: push your thumb sideways to turn, up to leap far, down to leap short, then let go. Web glues a safety line. Tap Uppies to wave hello, or hold it and drag. With a robot along, Drive takes its wheel, Treat tosses it a treat and Home sends it home. Eyes shows what a spider\u2019s eyes see. Remote works the lamp, the fan and the hob from anywhere: hang off a fan blade on a safety line, then switch the fan on for a carnival ride! Fell a long way? Reset takes you back up.',
     };
     for (const k of document.querySelectorAll('button kbd')) k.dataset.key = k.textContent;
     P.mode = null;
@@ -53,7 +57,7 @@
       keys.add(e.code); P.use('keys');
       if (e.code === 'Space') leapDown(); else if (e.code === 'KeyQ') d.ups.down(); else if (e.code === 'KeyE') d.glue(); else if (e.code === 'KeyX') d.cutLine(); else if (e.code === 'KeyR') o.reset(); else if (e.code === 'KeyM') o.toggleSound(); else if (e.code === 'KeyB' && o.robot) o.robot(); else if (e.code === 'KeyH' && o.home) o.home();
       else if (e.code === 'KeyG' && o.wheel) o.wheel(); else if (e.code === 'KeyT' && o.treat) o.treat(); else if (e.code === 'KeyV' && o.eyes) o.eyes(); else if (e.code === 'KeyN' && o.brain) o.brain();
-      else if (e.code === 'KeyL') d.flip('light'); else if (e.code === 'KeyF') d.flip('fan'); else if (e.code === 'KeyO') d.flip('hob');
+      else if (e.code === 'KeyL' || e.code === 'KeyF' || e.code === 'KeyO') { d.flip({ KeyL: 'light', KeyF: 'fan', KeyO: 'hob' }[e.code]); P.remoteShow(); }
     });
     addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') leapUp(); else if (e.code === 'KeyQ') d.ups.up(); });
     addEventListener('blur', () => { keys.clear(); d.release(); });
@@ -125,6 +129,31 @@
       b.addEventListener('pointermove', e => { if (!last) return; d.ups.move((e.clientX - last[0]) * 0.012, (e.clientY - last[1]) * 0.012); last = [e.clientX, e.clientY]; });
       for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { if (last) d.ups.up(); last = null; });
     } btn('snd', () => o.toggleSound()); btn('glue', () => d.glue()); btn('cut', () => d.cutLine()); btn('reset', o.reset); if (o.robot && $('robot')) btn('robot', o.robot);
+    { // the Remote button: a little tray of the room's switches over it, lit for the ones that are on. It closes
+      // itself a few seconds after the last press, or with Remote again
+      const tray = $('remotetray'), rb = $('remote'), IDLE = 5000; let shutT = 0;
+      const show = () => {
+        const s = o.switches ? o.switches() : {};
+        for (const [id, k] of [['rlight', 'light'], ['rfan', 'fan'], ['rhob', 'hob']]) { const b = $(id); b.hidden = s[k] === undefined; b.setAttribute('aria-pressed', String(!!s[k])); }
+      };
+      const place = () => { // over the Remote button and clear of the dock's other buttons, kept on the screen
+        const r = rb.getBoundingClientRect(), w = tray.offsetWidth, row = rb.parentElement.getBoundingClientRect();
+        tray.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+        tray.style.bottom = (innerHeight - Math.min(r.top, row.top) + 8) + 'px';
+      };
+      const wake = () => { clearTimeout(shutT); shutT = setTimeout(() => P.remote(false), IDLE); };
+      P.remote = open => {
+        if (!tray || !rb) return; open = open ?? tray.hidden;
+        tray.hidden = !open; rb.setAttribute('aria-pressed', String(open));
+        if (open) { show(); place(); wake(); } else clearTimeout(shutT);
+      };
+      P.remoteShow = () => { if (tray && !tray.hidden) show(); };
+      if (tray && rb) {
+        btn('remote', () => P.remote());
+        for (const [id, k] of [['rlight', 'light'], ['rfan', 'fan'], ['rhob', 'hob']]) btn(id, () => { d.flip(k); show(); wake(); });
+        addEventListener('resize', () => { if (!tray.hidden) place(); });
+      }
+    }
     if (o.home && $('home')) btn('home', o.home); if (o.wheel && $('wheel')) btn('wheel', o.wheel); if (o.treat && $('treat')) btn('treat', o.treat); if (o.eyes && $('eyes')) btn('eyes', o.eyes); if (o.brain && $('brainbtn')) btn('brainbtn', o.brain);
 
     const dead = (x, y, dz = 0.16) => { const l = Math.hypot(x, y); if (l < dz) return [0, 0]; const k = Math.min(1, (l - dz) / (1 - dz)) / l; return [x * k, y * k]; };
@@ -145,12 +174,14 @@
       const now = {
         leap: bt(0) || RT > 0.5, glue: bt(2) || bt(5), snip: bt(1) || bt(4),
         reset: bt(std ? 8 : 6), sound: bt(std ? 9 : 7), uppies: bt(3), eyes: LT > 0.5,
+        light: std ? bt(12) : ax(7) < -0.5, fan: std ? bt(15) : ax(6) > 0.5, hob: std ? bt(13) : ax(7) > 0.5, // the D-pad: the remote
       };
       const press = k => now[k] && !pad.held[k], release = k => !now[k] && pad.held[k];
       if (press('leap')) leapDown(); if (release('leap')) leapUp();
       if (press('glue')) d.glue(); if (press('snip')) d.cutLine(); if (press('reset')) o.reset(); if (press('sound')) o.toggleSound();
       if (press('eyes') && o.eyes) o.eyes();
       if (press('uppies')) d.ups.down(); if (release('uppies')) d.ups.up();
+      for (const k of ['light', 'fan', 'hob']) if (press(k)) { d.flip(k); P.remoteShow(); }
       pad.held = now;
     }
     // a little rumble, where the pad and browser support it

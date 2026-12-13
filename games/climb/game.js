@@ -70,6 +70,7 @@ const reset = () => {
 };
 const pilot = me.pilot = YS.HumanPilot(me, {
   canvas, reset, toggleSound: () => toggleSound(), robot: () => robot(), home: () => home(), wheel: () => wheel(), treat: () => treat(), eyes: () => eyes(), brain: () => brainOpen(),
+  switches: () => ({ light: fan.light, fan: fan.spin, hob: match.cooker ? match.cooker.on : undefined }),
   zoomRange: ZOOM, zoom(f) { return view.dist = clamp(view.dist * f, ZOOM[0], ZOOM[1]); },
 });
 const { pad, keys, rumble, locked, coarse } = pilot, ups = me.ups;
