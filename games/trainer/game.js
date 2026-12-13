@@ -447,6 +447,11 @@ async function practise(opt = {}) {
   const P = practising = { stop: false, level: Math.min(ENV.LEVELS.length - 1, opt.level ?? +$('plevel').value), hist: [], steps: brain.meta.steps || 0, policy: brain, meta: { ...brain.meta, rounds: (brain.meta.rounds || 0) + 1 } };
   $('pgo').textContent = 'Stop practising'; $('pgo').disabled = false;
   const rollers = Array.from({ length: W }, () => new Worker(blob)), learner = new Worker(blob);
+  if (opt.helpers ?? true) { // the rollers help the learner with each batch while it learns (worker.js, learn)
+    const ch = rollers.map(() => new MessageChannel());
+    rollers.forEach((w, i) => w.postMessage({ t: 'helper', port: ch[i].port1 }, [ch[i].port1]));
+    learner.postMessage({ t: 'helpers', ports: ch.map(c => c.port2) }, ch.map(c => c.port2));
+  }
   const out = t => say('practiceout', t);
   try {
     out('Watching the scripted robot hunt, to keep copying it a little at first…');

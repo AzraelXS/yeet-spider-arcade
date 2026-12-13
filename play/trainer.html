@@ -3519,6 +3519,7 @@ details#adv>summary:hover{color:var(--ink)}
 //   const net = YS.Brain.create({ sizes: [117, 128, 128, 10], seed })   tanh between layers, plain sums at the end
 //   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
+//                                                   T.take() / T.absorb(sum, count): a batch's work shared between workers
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
 //   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
 //   YS.Brain.widen(net, l, k, seed)                 k more neurons in hidden layer l (1-based), doing what it did
@@ -3607,6 +3608,18 @@ details#adv>summary:hover{color:var(--ink)}
       },
       get steps() { return t; },
       get lr() { return lr; }, set lr(x) { lr = x; }, // (turned down as practice goes on: practise, in the gym)
+      // sharing the work of a batch between workers: take() hands over what was added (summed, in one array, layer by
+      // layer: W then b) and starts again from nothing; absorb(sum, count) adds another worker's in, before step()
+      take() {
+        const f = new Float32Array(B.count(net)); let o = 0;
+        for (const gi of g) for (const key of ['W', 'b']) { f.set(gi[key], o); o += gi[key].length; gi[key].fill(0); }
+        const k = n; n = 0; return { sum: f, count: k };
+      },
+      absorb(f, count) {
+        let o = 0;
+        for (const gi of g) for (const key of ['W', 'b']) { const G = gi[key]; for (let q = 0; q < G.length; q++) G[q] += f[o + q]; o += G.length; }
+        n += count;
+      },
       get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
     };
     return T;
@@ -4167,9 +4180,65 @@ details#adv>summary:hover{color:var(--ink)}
     postMessage({ t: 'rolled', n, X, raw, logp, adv, ret, hunts: out, going }, [X.buffer, raw.buffer, logp.buffer, adv.buffer, ret.buffer]);
   }
 
-  // the learner: one PPO update on everything the rollouts brought back. It keeps both brains and their Adam state
-  let L = null;
-  function learn(m) {
+  // the learner: one PPO update on everything the rollouts brought back. It keeps both brains and their Adam state.
+  // Each batch is shared out: the roller workers (idle while it learns) each work out the nudges for a share of its
+  // examples (helpers, below), the learner the last share, and it adds them up and steps as it would have alone. Alone,
+  // it was three quarters of a lesson at level 13 (12 s learning, one core, against 4.5 s hunting on seven)
+  let L = null, helpers = [];
+  const flat = net => { const f = new Float32Array(YS.Brain.count(net)); let o = 0; for (const l of net.layers) { f.set(l.W, o); o += l.W.length; f.set(l.b, o); o += l.b.length; } return f; };
+  const unflat = (net, f) => { let o = 0; for (const l of net.layers) { l.W.set(f.subarray(o, o += l.W.length)); l.b.set(f.subarray(o, o += l.b.length)); } };
+  // one share of a batch: its examples' nudges added to the trainers (S.tp, S.tv), and what it saw of them
+  function share(S, idx, bcIdx, o) {
+    const C = H.CONT, { X, raw, old, adv, ret, logStd } = S, x = S.x || (S.x = new Float32Array(N_IN));
+    const st = { kl: 0, n: 0, clipped: 0, vloss: 0, cnt: 0, bcL: 0, bcN: 0, gStd: new Float64Array(C) };
+    for (const i of idx) {
+      x.set(X.subarray(i * N_IN, (i + 1) * N_IN));
+      const a = raw.subarray(i * N_OUT, (i + 1) * N_OUT), A = adv[i];
+      if (!o.warm) S.tp.add(x, out => {
+        const lp = YS.Hunter.logp(out, a, logStd), ratio = Math.exp(lp - old[i]);
+        st.kl += old[i] - lp; st.n++;
+        const cut = (A > 0 && ratio > 1 + o.eps) || (A < 0 && ratio < 1 - o.eps);
+        if (cut) st.clipped++;
+        const w = cut ? 0 : -A * ratio, d = new Float32Array(N_OUT); // dLoss/dlogp, then on through logp
+        for (let k = 0; k < C; k++) {
+          const s2 = Math.exp(2 * logStd[k]), e = a[k] - out[k];
+          d[k] = w * e / s2 + 0.05 * (out[k] - Math.max(-1.2, Math.min(1.2, out[k]))); // and keep the middles near -1..1
+          st.gStd[k] += w * (e * e / s2 - 1) - (o.ent || 0);
+        }
+        for (let k = C; k < N_OUT; k++) {
+          const p = 1 / (1 + Math.exp(-out[k]));
+          d[k] = w * (a[k] - p) + (o.ent || 0) * out[k] * p * (1 - p); // the coin's entropy, kept up a little
+        }
+        d.loss = 0; return d;
+      });
+      S.tv.add(x, out => { const e = out[0] - ret[i]; st.vloss += 0.5 * e * e; st.cnt++; const d = new Float32Array(1); d[0] = e; d.loss = 0; return d; });
+    }
+    // early on, also copy the scripted robot a little (so practice doesn't wipe out how it learned to move)
+    if (bcIdx && bcIdx.length) {
+      const bc = S.bc, bx = S.bx || (S.bx = new Float32Array(N_IN)), by = S.by || (S.by = new Float32Array(N_OUT)), bcLoss = S.bcLoss || (S.bcLoss = YS.Hunter.loss({}));
+      for (const i of bcIdx) {
+        bx.set(bc.obs.subarray(i * N_IN, (i + 1) * N_IN)); by.set(bc.tgt.subarray(i * N_OUT, (i + 1) * N_OUT));
+        st.bcL += S.tp.add(bx, out => { const d = bcLoss(out, by); for (let k = 0; k < N_OUT; k++) d[k] *= o.bcWeight * 4; return d; }); st.bcN++;
+      }
+    }
+    return st;
+  }
+  // a helper (a roller worker, between its rollouts): the learner sends it the lesson's examples once, then for each
+  // batch the brains as they are and its share; it sends back its nudges, summed
+  function helpWith(port) {
+    const S = {};
+    port.onmessage = ({ data: m }) => {
+      if (m.t === 'data') { Object.assign(S, { X: m.X, raw: m.raw, old: m.old, adv: m.adv, ret: m.ret }); if (m.bc) S.bc = m.bc; return; }
+      const same = (net, sizes) => net && net.sizes.join() === sizes.join();
+      if (!same(S.pol, m.ps)) { S.pol = YS.Brain.create({ sizes: m.ps }); S.tp = YS.Brain.trainer(S.pol); }
+      if (!same(S.val, m.vs)) { S.val = YS.Brain.create({ sizes: m.vs }); S.tv = YS.Brain.trainer(S.val); }
+      unflat(S.pol, m.pp); unflat(S.val, m.vp); S.logStd = m.logStd;
+      const st = share(S, m.idx, m.bcIdx, m.o), gp = S.tp.take(), gv = S.tv.take();
+      port.postMessage({ st, gp, gv }, [gp.sum.buffer, gv.sum.buffer]);
+    };
+  }
+  const askPort = (p, m) => new Promise(ok => { p.onmessage = ({ data }) => ok(data); p.postMessage(m); });
+  async function learn(m) {
     if (m.policy || !L) { // (a brain sent again: coached, or grown. The scripted robot's examples stay)
       const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), bc0 = L && L.bc;
       L = { pol, val, logStd: Float64Array.from(pol.meta.std || YS.Hunter.std()), sm: new Float64Array(H.CONT), sv: new Float64Array(H.CONT), st: 0,
@@ -4185,41 +4254,29 @@ details#adv>summary:hover{color:var(--ink)}
     let mu = 0, sd = 0; for (const a of adv) mu += a; mu /= n; for (const a of adv) sd += (a - mu) ** 2; sd = Math.sqrt(sd / n) + 1e-8;
     for (let i = 0; i < n; i++) adv[i] = (adv[i] - mu) / sd;
     const r = YS.seeded(m.seed || 1), order = Uint32Array.from({ length: n }, (_, i) => i), B = m.batch || 512;
-    if (m.bc) L.bc = m.bc; // the scripted robot's examples come once, and stay
-    const bc = L.bc && m.bcWeight > 0 && !m.warm ? L.bc : null, bcLoss = bc && YS.Hunter.loss({}), bx = new Float32Array(N_IN), by = new Float32Array(N_OUT);
-    const x = new Float32Array(N_IN), gStd = new Float64Array(C);
+    const newBc = !!m.bc; if (m.bc) L.bc = m.bc; // the scripted robot's examples come once, and stay
+    const bc = L.bc && m.bcWeight > 0 && !m.warm ? L.bc : null;
+    const hs = m.alone ? [] : helpers, S = { X, raw, old, adv, ret, logStd, bc: L.bc, tp: L.tp, tv: L.tv };
+    for (const p of hs) p.postMessage({ t: 'data', X, raw, old, adv, ret, bc: newBc || !p.hasBc ? L.bc : undefined }), p.hasBc = p.hasBc || !!L.bc;
+    const opt = { warm: !!m.warm, eps, ent: m.ent || 0, bcWeight: m.bcWeight };
     let kl = 0, clipped = 0, vloss = 0, cnt = 0, bcL = 0, bcN = 0;
     for (let ep = 0; ep < (m.epochs || 4); ep++) {
       for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
       let epKl = 0, epN = 0;
       for (let b0 = 0; b0 < n; b0 += B) {
-        const b1 = Math.min(n, b0 + B); gStd.fill(0);
-        for (let q = b0; q < b1; q++) {
-          const i = order[q]; x.set(X.subarray(i * N_IN, (i + 1) * N_IN));
-          const a = raw.subarray(i * N_OUT, (i + 1) * N_OUT), A = adv[i];
-          if (!m.warm) L.tp.add(x, out => {
-            const lp = YS.Hunter.logp(out, a, logStd), ratio = Math.exp(lp - old[i]);
-            epKl += old[i] - lp; epN++;
-            const cut = (A > 0 && ratio > 1 + eps) || (A < 0 && ratio < 1 - eps);
-            if (cut) clipped++;
-            const w = cut ? 0 : -A * ratio, d = new Float32Array(N_OUT); // dLoss/dlogp, then on through logp
-            for (let k = 0; k < C; k++) {
-              const s2 = Math.exp(2 * logStd[k]), e = a[k] - out[k];
-              d[k] = w * e / s2 + 0.05 * (out[k] - Math.max(-1.2, Math.min(1.2, out[k]))); // and keep the middles near -1..1
-              gStd[k] += w * (e * e / s2 - 1) - (m.ent || 0);
-            }
-            for (let k = C; k < N_OUT; k++) {
-              const p = 1 / (1 + Math.exp(-out[k]));
-              d[k] = w * (a[k] - p) + (m.ent || 0) * out[k] * p * (1 - p); // the coin's entropy, kept up a little
-            }
-            d.loss = 0; return d;
-          });
-          L.tv.add(x, out => { const e = out[0] - ret[i]; vloss += 0.5 * e * e; cnt++; const d = new Float32Array(1); d[0] = e; d.loss = 0; return d; });
-        }
-        // early on, also copy the scripted robot a little (so practice doesn't wipe out how it learned to move)
-        if (bc) for (let q = 0; q < Math.round((b1 - b0) / 4); q++) {
-          const i = Math.floor(r() * bc.n); bx.set(bc.obs.subarray(i * N_IN, (i + 1) * N_IN)); by.set(bc.tgt.subarray(i * N_OUT, (i + 1) * N_OUT));
-          bcL += L.tp.add(bx, out => { const d = bcLoss(out, by); for (let k = 0; k < N_OUT; k++) d[k] *= m.bcWeight * 4; return d; }) ; bcN++;
+        const b1 = Math.min(n, b0 + B), idx = order.subarray(b0, b1);
+        const bcIdx = bc ? Uint32Array.from({ length: Math.round((b1 - b0) / 4) }, () => Math.floor(r() * bc.n)) : null;
+        // the shares: one for each helper and one for the learner (the last)
+        const k = hs.length + 1, cut = (a, j) => a && a.slice(Math.floor(a.length * j / k), Math.floor(a.length * (j + 1) / k));
+        const got = hs.length ? (() => { const pp = flat(pol), vp = flat(val), ls = Array.from(logStd);
+          return Promise.all(hs.map((p, j) => askPort(p, { t: 'share', ps: pol.sizes, vs: val.sizes, pp, vp, logStd: ls, idx: cut(idx, j), bcIdx: cut(bcIdx, j), o: opt }))); })() : null;
+        const mine = share(S, hs.length ? cut(idx, k - 1) : idx, hs.length ? cut(bcIdx, k - 1) : bcIdx, opt);
+        const all = [{ st: mine }, ...(got ? await got : [])], gStd = new Float64Array(C);
+        for (const { st, gp, gv } of all) {
+          if (gp && gp.count) L.tp.absorb(gp.sum, gp.count);
+          if (gv && gv.count) L.tv.absorb(gv.sum, gv.count);
+          epKl += st.kl; epN += st.n; clipped += st.clipped; vloss += st.vloss; cnt += st.cnt; bcL += st.bcL; bcN += st.bcN;
+          for (let q = 0; q < C; q++) gStd[q] += st.gStd[q];
         }
         if (!m.warm) L.tp.step(); L.tv.step();
         // the bell curves' widths: Adam by hand, four numbers
@@ -4235,7 +4292,7 @@ details#adv>summary:hover{color:var(--ink)}
       if (kl > (m.maxKl || 0.03)) break; // it has moved far enough from the brain that played: stop here
     }
     // how sure it is: the coins' entropy, on what was played
-    let ent = 0; const ss = Math.min(n, 2000);
+    const x = new Float32Array(N_IN); let ent = 0; const ss = Math.min(n, 2000);
     for (let q = 0; q < ss; q++) { x.set(X.subarray(q * N_IN, (q + 1) * N_IN)); const out = YS.Brain.forward(pol, x); for (let k = C; k < N_OUT; k++) { const p = 1 / (1 + Math.exp(-out[k])); ent -= p * Math.log(p + 1e-9) + (1 - p) * Math.log(1 - p + 1e-9); } }
     pol.meta = { ...pol.meta, std: Array.from(logStd, v => +v.toFixed(4)) };
     postMessage({ t: 'learned', policy: YS.Brain.save(pol), value: YS.Brain.save(val), kl: +kl.toFixed(4), clipped: +(clipped / Math.max(1, cnt)).toFixed(3), vloss: +(vloss / Math.max(1, cnt)).toFixed(3), entropy: +(ent / ss).toFixed(3), std: Array.from(logStd, v => +Math.exp(v).toFixed(3)), bc: bcN ? +(bcL / bcN).toFixed(3) : null });
@@ -4290,6 +4347,8 @@ details#adv>summary:hover{color:var(--ink)}
     else if (m.t === 'coach') coach(m);
     else if (m.t === 'rollout') rollout(m);
     else if (m.t === 'learn') learn(m);
+    else if (m.t === 'helper') helpWith(m.port); // (a roller, lent to the learner: see learn)
+    else if (m.t === 'helpers') helpers = m.ports;
     else if (m.t === 'train') train(m);
     else if (m.t === 'prefs') prefs(m);
   };
@@ -8598,6 +8657,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const net = YS.Brain.create({ sizes: [117, 128, 128, 10], seed })   tanh between layers, plain sums at the end
 //   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
+//                                                   T.take() / T.absorb(sum, count): a batch's work shared between workers
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
 //   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
 //   YS.Brain.widen(net, l, k, seed)                 k more neurons in hidden layer l (1-based), doing what it did
@@ -8686,6 +8746,18 @@ gl_FragColor=vec4(col,uAlpha);}`;
       },
       get steps() { return t; },
       get lr() { return lr; }, set lr(x) { lr = x; }, // (turned down as practice goes on: practise, in the gym)
+      // sharing the work of a batch between workers: take() hands over what was added (summed, in one array, layer by
+      // layer: W then b) and starts again from nothing; absorb(sum, count) adds another worker's in, before step()
+      take() {
+        const f = new Float32Array(B.count(net)); let o = 0;
+        for (const gi of g) for (const key of ['W', 'b']) { f.set(gi[key], o); o += gi[key].length; gi[key].fill(0); }
+        const k = n; n = 0; return { sum: f, count: k };
+      },
+      absorb(f, count) {
+        let o = 0;
+        for (const gi of g) for (const key of ['W', 'b']) { const G = gi[key]; for (let q = 0; q < G.length; q++) G[q] += f[o + q]; o += G.length; }
+        n += count;
+      },
       get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
     };
     return T;
@@ -9940,6 +10012,11 @@ async function practise(opt = {}) {
   const P = practising = { stop: false, level: Math.min(ENV.LEVELS.length - 1, opt.level ?? +$('plevel').value), hist: [], steps: brain.meta.steps || 0, policy: brain, meta: { ...brain.meta, rounds: (brain.meta.rounds || 0) + 1 } };
   $('pgo').textContent = 'Stop practising'; $('pgo').disabled = false;
   const rollers = Array.from({ length: W }, () => new Worker(blob)), learner = new Worker(blob);
+  if (opt.helpers ?? true) { // the rollers help the learner with each batch while it learns (worker.js, learn)
+    const ch = rollers.map(() => new MessageChannel());
+    rollers.forEach((w, i) => w.postMessage({ t: 'helper', port: ch[i].port1 }, [ch[i].port1]));
+    learner.postMessage({ t: 'helpers', ports: ch.map(c => c.port2) }, ch.map(c => c.port2));
+  }
   const out = t => say('practiceout', t);
   try {
     out('Watching the scripted robot hunt, to keep copying it a little at first…');

@@ -4752,6 +4752,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   const net = YS.Brain.create({ sizes: [117, 128, 128, 10], seed })   tanh between layers, plain sums at the end
 //   const out = YS.Brain.forward(net, x)            x: numbers (Float32Array or array) -> Float32Array
 //   const T = YS.Brain.trainer(net, { lr })         T.add(x, grad(out) -> dLoss/dOut)  ...  T.step()  (Adam)
+//                                                   T.take() / T.absorb(sum, count): a batch's work shared between workers
 //   const json = YS.Brain.save(net, meta)           { v, sizes, params (float32 as base64), meta }; YS.Brain.load(json)
 //   YS.Brain.squeeze(net) / unsqueeze(c)            a snapshot, a byte a number (for looking at, as it learned)
 //   YS.Brain.widen(net, l, k, seed)                 k more neurons in hidden layer l (1-based), doing what it did
@@ -4840,6 +4841,18 @@ gl_FragColor=vec4(col,uAlpha);}`;
       },
       get steps() { return t; },
       get lr() { return lr; }, set lr(x) { lr = x; }, // (turned down as practice goes on: practise, in the gym)
+      // sharing the work of a batch between workers: take() hands over what was added (summed, in one array, layer by
+      // layer: W then b) and starts again from nothing; absorb(sum, count) adds another worker's in, before step()
+      take() {
+        const f = new Float32Array(B.count(net)); let o = 0;
+        for (const gi of g) for (const key of ['W', 'b']) { f.set(gi[key], o); o += gi[key].length; gi[key].fill(0); }
+        const k = n; n = 0; return { sum: f, count: k };
+      },
+      absorb(f, count) {
+        let o = 0;
+        for (const gi of g) for (const key of ['W', 'b']) { const G = gi[key]; for (let q = 0; q < G.length; q++) G[q] += f[o + q]; o += G.length; }
+        n += count;
+      },
       get grads() { return g; }, // summed since the last step (for checking the sums, and a brain view)
     };
     return T;
