@@ -13,7 +13,9 @@
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
 // Rewards: a fly +1, a golden one +3, +0.5 more for one caught by a pounce (a leap, or just after it lands), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
-// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
+// tenth of a second it takes (-0.001). And small dings for fidgeting (the brain's own doing, never an instinct's): a leap
+// at nothing -0.05, a web or safety line glued -0.02, and turning with no fly in its front eyes -0.004 a radian.
+// info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
 // a lit ring of the hob: back to the start, cooker.js). The practice levels leave the hob off.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
@@ -32,6 +34,13 @@
     POUNCE: 0.5, POUNCE_AFTER: 0.5,
     WALL_BACK: 2, // s: a fly frightened off the walls' levels comes back to the wall after this long flying
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
+    // fidgeting (2026-12-12): Noodle hunted well but spent a lot of its time going round in circles, laying bits of web
+    // and leaping about. Each costs a little, small next to a fly (+1), as the switch flip's cost cut flips without
+    // costing flies. Only what is the brain's own: a leap the instincts take on (a pounce, swing, stalk, lining up, a
+    // hop across a gap) costs nothing, nor a turn of the turn-to-look reflex
+    WILD: -0.05,  // a leap press none of the instincts took on: a plain leap, at nothing much
+    WEB: -0.02,   // a glue press that started a safety line or laid a strand (clamping a line in the air is free)
+    TURN: -0.004, // a radian turned (its own look) with no fly or golden fly in its front eyes: going round and round
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
@@ -159,7 +168,7 @@
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0; aimed = false;
-      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, steps: 0, level, seed: env.seed };
+      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, wild: 0, webs: 0, turn: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = pouncing && aimed; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'burn') env.info.burns++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
       watch(d);
       return env.observe();
@@ -209,7 +218,10 @@
         // the turn-to-look reflex (bots.js k.orient, as hunter.js): a movement that stopped, and it faces it and looks
         const o = env.seen && K.orient(env.seen, E.DT * E.REPEAT);
         if (own && o) { if (o.turn) { d.look(o.turn, 0); cur.lk = [0, 0]; axes.x = 0; axes.y = o.step; axes.sneak = false; } d.lookAt(o.look); }
-        if (own && a.glue) d.glue();
+        if (own && a.glue) { const g = d.glue(); if (g === 'anchor' || g === 'strand') { info.webs++; cur.reward += E.WEB; } }
+        // turning with nothing to hunt in front: going round and round (its own look only: the reflex's is above)
+        const yaw = Math.abs(Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[0] || 0)));
+        if (own && yaw && !(env.seen && env.seen.front.some(f => f.kind === 'fly' || f.kind === 'gold'))) { info.turn += yaw; cur.reward += E.TURN * yaw; }
         if (own && a.snip) d.cutLine(true); // (its own line only, never a strand: as hunter.js)
         if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
         if (pouncing || lined) { /* the instinct's */ }
@@ -218,7 +230,7 @@
           if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = aimed = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
           else if (K.hop(s, prey)) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
-          else K.leap(prey); // (on a safety line: bots.js)
+          else if (K.leap(prey)) { info.wild++; cur.reward += E.WILD; } // (on a safety line: bots.js) none of the instincts': a leap at nothing much
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;

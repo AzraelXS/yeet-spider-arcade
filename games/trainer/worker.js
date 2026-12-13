@@ -22,7 +22,7 @@
 //   out: {t: 'stats', decisions, simSecs, episodes, epSecs, caught, gold, falls, flings, flips, starved, leaps, wallMs}
 //        (the per-hunt counts, and epSecs, only from hunts that have finished)
 //        {t: 'checked', hash, steps, caught, reward}
-//        {t: 'hunt', seed, caught, gold, secs, starved, reward, falls, flings, flips, leaps, pounces}   one per bench seed
+//        {t: 'hunt', seed, caught, gold, secs, starved, reward, falls, flings, flips, leaps, pounces, wild, webs, turn}   one per bench seed
 //        {t: 'gathered', obs, tgt, n, caught, secs}   (Float32Arrays, handed over; caught, secs: the brain's, coached)
 //        {t: 'epoch', epoch, train, test, heads}   {t: 'brain', brain, heads}
 //        {t: 'rolled', n, X, raw, logp, adv, ret, hunts: [{level, caught, gold, secs, starved, falls, flings, flips,
@@ -108,7 +108,7 @@
       let r, reward = 0;
       do { r = play(e, p); reward += r.reward; } while (!r.done);
       const f = r.info;
-      postMessage({ t: 'hunt', seed, caught: f.caught, gold: f.gold, secs: e.t, starved: !f.truncated, reward: +reward.toFixed(3), falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces });
+      postMessage({ t: 'hunt', seed, caught: f.caught, gold: f.gold, secs: e.t, starved: !f.truncated, reward: +reward.toFixed(3), falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces, wild: f.wild, webs: f.webs, turn: +f.turn.toFixed(2) });
     }
   }
 
@@ -200,12 +200,30 @@
 
   // ---- practice (RL): PPO ----
   // A little reward for having prey in front, nearer and more nearly straight ahead, given as the change in it
-  // (gamma * after - before): a potential, so going round in circles near a fly earns nothing overall
-  const SEEN = 0, YAW = 5, DIST = 7;
-  const potential = v => v[SEEN] > 0 && (v[1] > 0 || v[2] > 0) ? (1 - Math.min(1, v[DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[YAW]))) : 0;
+  // (gamma * after - before): a potential, so going round in circles near a fly earns nothing overall.
+  // Prey is a fly (or golden one) that sits still, or is stuck in silk: one it can catch. Any of the front eyes' three
+  // things counts, the best of them. (Until 2026-12-12 it was only the first thing seen, sitting or buzzing: watching
+  // a fly buzz past paid as much as watching one that had landed, which only a sitting fly is worth)
+  const SLOT = 1 + YS.SENSES.KINDS.length + 5, SEEN = 0, YAW = SLOT - 5, DIST = SLOT - 3, MOVING = SLOT - 2, STUCK = SLOT - 1;
+  // (m.still === false: the old way, the first thing seen, sitting or not, to compare with)
+  let oldWay = false;
+  const potential = v => {
+    if (oldWay) return v[SEEN] > 0 && (v[1] > 0 || v[2] > 0) ? (1 - Math.min(1, v[DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[YAW]))) : 0;
+    let best = 0;
+    for (let j = 0; j < YS.SENSES.FRONT_N; j++) {
+      const o = j * SLOT;
+      if (!(v[o + SEEN] > 0 && (v[o + 1] > 0 || v[o + 2] > 0) && (!(v[o + MOVING] > 0) || v[o + STUCK] > 0))) continue;
+      best = Math.max(best, (1 - Math.min(1, v[o + DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[o + YAW]))));
+    }
+    return best;
+  };
+  const FIDGET = { WILD: ENV.WILD, WEB: ENV.WEB, TURN: ENV.TURN };
   let hunts = null; // the rollout worker's hunts, carried on between rollouts: {e, mind, x (inputs now), level, shaped, reward}
   function rollout(m) {
     if (m.pounce !== undefined) ENV.POUNCE = m.pounce; // (the gym can try other sizes)
+    // the fidget dings, as a share of their sizes (0: none, as before 2026-12-12), and the old prey hint, to compare
+    const fz = m.fidget ?? 1; ENV.WILD = FIDGET.WILD * fz; ENV.WEB = FIDGET.WEB * fz; ENV.TURN = FIDGET.TURN * fz;
+    oldWay = m.still === false;
     const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), logStd = pol.meta.std || YS.Hunter.std();
     const r = YS.seeded(m.seed), T = m.steps, K = m.envs, n = T * K, g = m.gamma, lam = m.lam, k = m.shape || 0;
     // (now and then an easier level: by m.mixW, the share each gets, or evenly)
@@ -232,7 +250,7 @@
       rew[i] = st.reward + shaped + liked; h.reward += st.reward; h.shaped += shaped; h.liked += liked;
       if (st.done) {
         const f = st.info;
-        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3), liked: +h.liked.toFixed(3) });
+        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces, wild: f.wild, webs: f.webs, turn: f.turn, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3), liked: +h.liked.toFixed(3) });
         // ran out of energy: the end. Out of time: not the spider's doing, so what it would have gone on to get counts
         stop[i] = 1; nextV[i] = f.truncated ? YS.Brain.forward(val, xn)[0] : 0;
         h.mind.reset(); fresh(h);

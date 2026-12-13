@@ -92,7 +92,9 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
         out.sort((a, b) => a.seed - b.seed);
         ok({ level, policy, hunts: out.length, perMin: +(sum('caught') / secs * 60).toFixed(2), minutes: +(secs / out.length / 60).toFixed(2),
           starved: +(out.filter(h => h.starved).length / out.length).toFixed(2), reward: +(sum('reward') / out.length).toFixed(2),
-          gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), pounces: sum('pounces'), each: out });
+          gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), pounces: sum('pounces'),
+          // fidgeting, a minute: leaps at nothing (no instinct took them), webs and lines glued, radians turned with no fly in front
+          wild: +(sum('wild') / secs * 60).toFixed(2), webs: +(sum('webs') / secs * 60).toFixed(2), turn: +(sum('turn') / secs * 60).toFixed(1), each: out });
       };
       w.onerror = e => { ws.forEach(x => x.terminate()); no(e.message); };
       w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy, sample }));
@@ -438,7 +440,7 @@ async function practise(opt = {}) {
   if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Teach a brain first (one with a memory).');
   const W = workerCount(), envs = opt.envs || Math.max(1, +$('penvs').value || 8), steps = opt.steps || Math.max(16, +$('psteps').value || 128);
   const iters = opt.iters || Math.max(1, +$('piters').value || 200), shape = opt.shape ?? +$('pshape').value;
-  const P = practising = { stop: false, level: opt.level ?? +$('plevel').value, hist: [], steps: brain.meta.steps || 0, policy: brain, meta: { ...brain.meta, rounds: (brain.meta.rounds || 0) + 1 } };
+  const P = practising = { stop: false, level: Math.min(ENV.LEVELS.length - 1, opt.level ?? +$('plevel').value), hist: [], steps: brain.meta.steps || 0, policy: brain, meta: { ...brain.meta, rounds: (brain.meta.rounds || 0) + 1 } };
   $('pgo').textContent = 'Stop practising'; $('pgo').disabled = false;
   const rollers = Array.from({ length: W }, () => new Worker(blob)), learner = new Worker(blob);
   const out = t => say('practiceout', t);
@@ -454,11 +456,11 @@ async function practise(opt = {}) {
     let policy = brain, value = YS.Brain.save(YS.Brain.create({ sizes: [N_IN, ...VALUE, 1], seed: 7 }));
     const lastHunts = {}; // the last hunts at each level, to see when to move up
     const t$ = $('its'); t$.hidden = false;
-    t$.innerHTML = '<tr><th>lesson</th><th>level</th><th>flies a minute</th><th>ran out</th><th>hints a minute</th><th>falls · flings · flips a minute</th><th>moved (KL)</th><th>clipped</th><th>widths</th><th>sure-ness</th></tr>';
+    t$.innerHTML = '<tr><th>lesson</th><th>level</th><th>flies a minute</th><th>ran out</th><th>hints a minute</th><th>falls · flings · flips a minute</th><th title="leaps at nothing (no instinct took them on) · webs and lines glued · radians turned with no fly in front">fidgets a minute: wild leaps · webs · turning</th><th>moved (KL)</th><th>clipped</th><th>widths</th><th>sure-ness</th></tr>';
     const t0 = performance.now();
     for (let it = 1; it <= iters && !P.stop; it++) {
       const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
-      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, mixW: review(lastHunts, P.level), seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, pref: prefK ? likes.model : undefined, prefK })));
+      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, mixW: review(lastHunts, P.level), seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, fidget: opt.fidget, still: opt.still, pref: prefK ? likes.model : undefined, prefK })));
       const hunts = rolls.flatMap(r => r.hunts), n = rolls.reduce((a, r) => a + r.n, 0);
       P.steps += warm ? 0 : n;
       for (const h of hunts) (lastHunts[h.level] = lastHunts[h.level] || []).push(h);
@@ -488,7 +490,7 @@ async function practise(opt = {}) {
       // the hack watch: what it is getting for things that aren't catching flies
       const mins = hunts.reduce((a, h) => a + h.secs, 0) / 60 || 1, sum = k => hunts.reduce((a, h) => a + h[k], 0);
       const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
-      const row = { it, level: P.level, perMin, here, done: (lastHunts[P.level] || []).length, starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, leaps: sum('leaps') / mins, pounces: sum('pounces') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
+      const row = { it, level: P.level, perMin, here, done: (lastHunts[P.level] || []).length, starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, leaps: sum('leaps') / mins, pounces: sum('pounces') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, wild: sum('wild') / mins, webs: sum('webs') / mins, turn: sum('turn') / mins, idleShaped, ...L, hunts: hunts.length };
       // up a level, when it is good enough at this one (and has played enough hunts there to tell)
       // Its practice hunts roll their actions (a wobble on every walk and look, and coin tosses for the buttons), and
       // hunt worse than it does for real (the Fly hunt plays its likelier choices): at level 2 it caught 0.3 flies a
@@ -497,12 +499,16 @@ async function practise(opt = {}) {
       // level it had reached), it hunts its own way straight away and every OWN_EVERY lessons after, however it rolls: a leap-happy brain can
       // catch nothing rolling (every leap a coin toss) and plenty for real, and would never get to show it
       const need = ENV.CURRICULUM[P.level], enough = (lastHunts[P.level] || []).length >= 20;
+      // (the top level has a goal too, for the curve, but there's nowhere above it to go: it once went "up to level 13",
+      // a level that isn't there, which played as level 12 under the wrong number)
+      const top = P.level >= ENV.LEVELS.length - 1;
       let up = need !== undefined && enough && perMin[P.level] >= need;
       const again = P.level < (opt.back || 0); // (and needn't wait for 20 rolled hunts first)
       if (need !== undefined && !up && !warm && (again || enough && perMin[P.level] >= need / 2) && it - ownAt >= OWN_EVERY) {
         ownAt = it; const own = await bench({ level: P.level, policy: 'brain', hunts: OWN_HUNTS });
         row.own = own.perMin; up = own.perMin >= need;
       }
+      if (top) up = false; // (its own way is still measured there, and shown)
       if (up) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; best = 0; bestAt = it; ownAt = -OWN_EVERY; }
       // stuck, and growing is on: more neurons (it hunts just as before), and the learner starts again from the grown brain
       else if (growing && !warm && (lastHunts[P.level] || []).length >= 20 && it - Math.max(levelFrom, bestAt, grewAt) >= growAfter && YS.Hunter.canGrow(policy)) {
@@ -531,7 +537,7 @@ async function practise(opt = {}) {
       }
       P.hist.push(row);
       drawPractice(P.hist);
-      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level + 1}${row.up ? ' → ' + (P.level + 1) : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
+      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level + 1}${row.up ? ' → ' + (P.level + 1) : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${row.wild.toFixed(2)} · ${row.webs.toFixed(2)} · ${row.turn.toFixed(0)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
       t$.scrollTop = t$.scrollHeight;
       const warnings = [];
       if (row.flips > 1) warnings.push('it is flipping the switches a lot');

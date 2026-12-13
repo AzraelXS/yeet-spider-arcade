@@ -3157,7 +3157,9 @@ details#adv>summary:hover{color:var(--ink)}
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
 // Rewards: a fly +1, a golden one +3, +0.5 more for one caught by a pounce (a leap, or just after it lands), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
-// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
+// tenth of a second it takes (-0.001). And small dings for fidgeting (the brain's own doing, never an instinct's): a leap
+// at nothing -0.05, a web or safety line glued -0.02, and turning with no fly in its front eyes -0.004 a radian.
+// info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
 // a lit ring of the hob: back to the start, cooker.js). The practice levels leave the hob off.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
@@ -3176,6 +3178,13 @@ details#adv>summary:hover{color:var(--ink)}
     POUNCE: 0.5, POUNCE_AFTER: 0.5,
     WALL_BACK: 2, // s: a fly frightened off the walls' levels comes back to the wall after this long flying
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
+    // fidgeting (2026-12-12): Noodle hunted well but spent a lot of its time going round in circles, laying bits of web
+    // and leaping about. Each costs a little, small next to a fly (+1), as the switch flip's cost cut flips without
+    // costing flies. Only what is the brain's own: a leap the instincts take on (a pounce, swing, stalk, lining up, a
+    // hop across a gap) costs nothing, nor a turn of the turn-to-look reflex
+    WILD: -0.05,  // a leap press none of the instincts took on: a plain leap, at nothing much
+    WEB: -0.02,   // a glue press that started a safety line or laid a strand (clamping a line in the air is free)
+    TURN: -0.004, // a radian turned (its own look) with no fly or golden fly in its front eyes: going round and round
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
@@ -3303,7 +3312,7 @@ details#adv>summary:hover{color:var(--ink)}
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0; aimed = false;
-      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, steps: 0, level, seed: env.seed };
+      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, wild: 0, webs: 0, turn: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = pouncing && aimed; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'burn') env.info.burns++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
       watch(d);
       return env.observe();
@@ -3353,7 +3362,10 @@ details#adv>summary:hover{color:var(--ink)}
         // the turn-to-look reflex (bots.js k.orient, as hunter.js): a movement that stopped, and it faces it and looks
         const o = env.seen && K.orient(env.seen, E.DT * E.REPEAT);
         if (own && o) { if (o.turn) { d.look(o.turn, 0); cur.lk = [0, 0]; axes.x = 0; axes.y = o.step; axes.sneak = false; } d.lookAt(o.look); }
-        if (own && a.glue) d.glue();
+        if (own && a.glue) { const g = d.glue(); if (g === 'anchor' || g === 'strand') { info.webs++; cur.reward += E.WEB; } }
+        // turning with nothing to hunt in front: going round and round (its own look only: the reflex's is above)
+        const yaw = Math.abs(Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[0] || 0)));
+        if (own && yaw && !(env.seen && env.seen.front.some(f => f.kind === 'fly' || f.kind === 'gold'))) { info.turn += yaw; cur.reward += E.TURN * yaw; }
         if (own && a.snip) d.cutLine(true); // (its own line only, never a strand: as hunter.js)
         if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
         if (pouncing || lined) { /* the instinct's */ }
@@ -3362,7 +3374,7 @@ details#adv>summary:hover{color:var(--ink)}
           if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = aimed = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
           else if (K.hop(s, prey)) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
-          else K.leap(prey); // (on a safety line: bots.js)
+          else if (K.leap(prey)) { info.wild++; cur.reward += E.WILD; } // (on a safety line: bots.js) none of the instincts': a leap at nothing much
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -3895,7 +3907,7 @@ details#adv>summary:hover{color:var(--ink)}
 //   out: {t: 'stats', decisions, simSecs, episodes, epSecs, caught, gold, falls, flings, flips, starved, leaps, wallMs}
 //        (the per-hunt counts, and epSecs, only from hunts that have finished)
 //        {t: 'checked', hash, steps, caught, reward}
-//        {t: 'hunt', seed, caught, gold, secs, starved, reward, falls, flings, flips, leaps, pounces}   one per bench seed
+//        {t: 'hunt', seed, caught, gold, secs, starved, reward, falls, flings, flips, leaps, pounces, wild, webs, turn}   one per bench seed
 //        {t: 'gathered', obs, tgt, n, caught, secs}   (Float32Arrays, handed over; caught, secs: the brain's, coached)
 //        {t: 'epoch', epoch, train, test, heads}   {t: 'brain', brain, heads}
 //        {t: 'rolled', n, X, raw, logp, adv, ret, hunts: [{level, caught, gold, secs, starved, falls, flings, flips,
@@ -3981,7 +3993,7 @@ details#adv>summary:hover{color:var(--ink)}
       let r, reward = 0;
       do { r = play(e, p); reward += r.reward; } while (!r.done);
       const f = r.info;
-      postMessage({ t: 'hunt', seed, caught: f.caught, gold: f.gold, secs: e.t, starved: !f.truncated, reward: +reward.toFixed(3), falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces });
+      postMessage({ t: 'hunt', seed, caught: f.caught, gold: f.gold, secs: e.t, starved: !f.truncated, reward: +reward.toFixed(3), falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces, wild: f.wild, webs: f.webs, turn: +f.turn.toFixed(2) });
     }
   }
 
@@ -4073,12 +4085,30 @@ details#adv>summary:hover{color:var(--ink)}
 
   // ---- practice (RL): PPO ----
   // A little reward for having prey in front, nearer and more nearly straight ahead, given as the change in it
-  // (gamma * after - before): a potential, so going round in circles near a fly earns nothing overall
-  const SEEN = 0, YAW = 5, DIST = 7;
-  const potential = v => v[SEEN] > 0 && (v[1] > 0 || v[2] > 0) ? (1 - Math.min(1, v[DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[YAW]))) : 0;
+  // (gamma * after - before): a potential, so going round in circles near a fly earns nothing overall.
+  // Prey is a fly (or golden one) that sits still, or is stuck in silk: one it can catch. Any of the front eyes' three
+  // things counts, the best of them. (Until 2026-12-12 it was only the first thing seen, sitting or buzzing: watching
+  // a fly buzz past paid as much as watching one that had landed, which only a sitting fly is worth)
+  const SLOT = 1 + YS.SENSES.KINDS.length + 5, SEEN = 0, YAW = SLOT - 5, DIST = SLOT - 3, MOVING = SLOT - 2, STUCK = SLOT - 1;
+  // (m.still === false: the old way, the first thing seen, sitting or not, to compare with)
+  let oldWay = false;
+  const potential = v => {
+    if (oldWay) return v[SEEN] > 0 && (v[1] > 0 || v[2] > 0) ? (1 - Math.min(1, v[DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[YAW]))) : 0;
+    let best = 0;
+    for (let j = 0; j < YS.SENSES.FRONT_N; j++) {
+      const o = j * SLOT;
+      if (!(v[o + SEEN] > 0 && (v[o + 1] > 0 || v[o + 2] > 0) && (!(v[o + MOVING] > 0) || v[o + STUCK] > 0))) continue;
+      best = Math.max(best, (1 - Math.min(1, v[o + DIST] / 1.5)) * (1 - 0.5 * Math.min(1, Math.abs(v[o + YAW]))));
+    }
+    return best;
+  };
+  const FIDGET = { WILD: ENV.WILD, WEB: ENV.WEB, TURN: ENV.TURN };
   let hunts = null; // the rollout worker's hunts, carried on between rollouts: {e, mind, x (inputs now), level, shaped, reward}
   function rollout(m) {
     if (m.pounce !== undefined) ENV.POUNCE = m.pounce; // (the gym can try other sizes)
+    // the fidget dings, as a share of their sizes (0: none, as before 2026-12-12), and the old prey hint, to compare
+    const fz = m.fidget ?? 1; ENV.WILD = FIDGET.WILD * fz; ENV.WEB = FIDGET.WEB * fz; ENV.TURN = FIDGET.TURN * fz;
+    oldWay = m.still === false;
     const pol = YS.Brain.load(m.policy), val = YS.Brain.load(m.value), logStd = pol.meta.std || YS.Hunter.std();
     const r = YS.seeded(m.seed), T = m.steps, K = m.envs, n = T * K, g = m.gamma, lam = m.lam, k = m.shape || 0;
     // (now and then an easier level: by m.mixW, the share each gets, or evenly)
@@ -4105,7 +4135,7 @@ details#adv>summary:hover{color:var(--ink)}
       rew[i] = st.reward + shaped + liked; h.reward += st.reward; h.shaped += shaped; h.liked += liked;
       if (st.done) {
         const f = st.info;
-        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3), liked: +h.liked.toFixed(3) });
+        out.push({ level: h.level, caught: f.caught, gold: f.gold, secs: h.e.t, starved: !f.truncated, falls: f.falls, flings: f.flings, flips: f.flips, leaps: f.leaps, pounces: f.pounces, wild: f.wild, webs: f.webs, turn: f.turn, reward: +h.reward.toFixed(3), shaped: +h.shaped.toFixed(3), liked: +h.liked.toFixed(3) });
         // ran out of energy: the end. Out of time: not the spider's doing, so what it would have gone on to get counts
         stop[i] = 1; nextV[i] = f.truncated ? YS.Brain.forward(val, xn)[0] : 0;
         h.mind.reset(); fresh(h);
@@ -8197,7 +8227,9 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //     glue, snip, light, fan }   a press (light and fan: the wall switch, at most one flip every FLIP_EVERY s)
 // Energy (the robot's hunger meter; people don't have one): it drains, a catch fills it, and at 0 the episode is over.
 // Rewards: a fly +1, a golden one +3, +0.5 more for one caught by a pounce (a leap, or just after it lands), a long fall with no safety line -0.5, a switch flip -0.05, and a little for every
-// tenth of a second it takes (-0.001). info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
+// tenth of a second it takes (-0.001). And small dings for fidgeting (the brain's own doing, never an instinct's): a leap
+// at nothing -0.05, a web or safety line glued -0.02, and turning with no fly in its front eyes -0.004 a radian.
+// info counts what a brain might learn to game (flings off the fan, switch flips) for watching, and burns (stepping on
 // a lit ring of the hob: back to the start, cooker.js). The practice levels leave the hob off.
 // Seeded: the same seed, level and actions give the same run, every time, on any machine running the same build.
 (function (YS) {
@@ -8216,6 +8248,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
     POUNCE: 0.5, POUNCE_AFTER: 0.5,
     WALL_BACK: 2, // s: a fly frightened off the walls' levels comes back to the wall after this long flying
     FLIP: -0.05, // a switch flip: a little, so a brain doesn't flick the lamp for nothing (one did, 3 times a minute)
+    // fidgeting (2026-12-12): Noodle hunted well but spent a lot of its time going round in circles, laying bits of web
+    // and leaping about. Each costs a little, small next to a fly (+1), as the switch flip's cost cut flips without
+    // costing flies. Only what is the brain's own: a leap the instincts take on (a pounce, swing, stalk, lining up, a
+    // hop across a gap) costs nothing, nor a turn of the turn-to-look reflex
+    WILD: -0.05,  // a leap press none of the instincts took on: a plain leap, at nothing much
+    WEB: -0.02,   // a glue press that started a safety line or laid a strand (clamping a line in the air is free)
+    TURN: -0.004, // a radian turned (its own look) with no fly or golden fly in its front eyes: going round and round
     // practice levels, easiest first (phase 4's curriculum moves a brain up them as it gets good)
     LEVELS: [
       { name: 'one still fly', flies: 1, near: [12, 30], calm: true },
@@ -8343,7 +8382,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0; aimed = false;
-      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, steps: 0, level, seed: env.seed };
+      env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, wild: 0, webs: 0, turn: 0, steps: 0, level, seed: env.seed };
       d.feel = (kind, x) => { if (kind === 'leap') { env.info.leaps++; leapt = pouncing && aimed; landedT = 0; } else if (kind === 'fling') env.info.flings++; else if (kind === 'burn') env.info.burns++; else if (kind === 'eat') meals.push({ gold: !!x.gold, pounce: leapt }); };
       watch(d);
       return env.observe();
@@ -8393,7 +8432,10 @@ gl_FragColor=vec4(col,uAlpha);}`;
         // the turn-to-look reflex (bots.js k.orient, as hunter.js): a movement that stopped, and it faces it and looks
         const o = env.seen && K.orient(env.seen, E.DT * E.REPEAT);
         if (own && o) { if (o.turn) { d.look(o.turn, 0); cur.lk = [0, 0]; axes.x = 0; axes.y = o.step; axes.sneak = false; } d.lookAt(o.look); }
-        if (own && a.glue) d.glue();
+        if (own && a.glue) { const g = d.glue(); if (g === 'anchor' || g === 'strand') { info.webs++; cur.reward += E.WEB; } }
+        // turning with nothing to hunt in front: going round and round (its own look only: the reflex's is above)
+        const yaw = Math.abs(Math.max(-E.LOOK, Math.min(E.LOOK, +cur.lk[0] || 0)));
+        if (own && yaw && !(env.seen && env.seen.front.some(f => f.kind === 'fly' || f.kind === 'gold'))) { info.turn += yaw; cur.reward += E.TURN * yaw; }
         if (own && a.snip) d.cutLine(true); // (its own line only, never a strand: as hunter.js)
         if (own) for (const k of ['light', 'fan']) if (a[k] && env.t - flipT >= E.FLIP_EVERY) { flipT = env.t; d.flip(k); info.flips++; cur.reward += E.FLIP; }
         if (pouncing || lined) { /* the instinct's */ }
@@ -8402,7 +8444,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
           if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = aimed = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
           else if (K.hop(s, prey)) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
-          else K.leap(prey); // (on a safety line: bots.js)
+          else if (K.leap(prey)) { info.wild++; cur.reward += E.WILD; } // (on a safety line: bots.js) none of the instincts': a leap at nothing much
         } else if (!a.leap && d.charge >= 0) d.aimUp();
       }
       meals.length = 0;
@@ -9526,7 +9568,9 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
         out.sort((a, b) => a.seed - b.seed);
         ok({ level, policy, hunts: out.length, perMin: +(sum('caught') / secs * 60).toFixed(2), minutes: +(secs / out.length / 60).toFixed(2),
           starved: +(out.filter(h => h.starved).length / out.length).toFixed(2), reward: +(sum('reward') / out.length).toFixed(2),
-          gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), pounces: sum('pounces'), each: out });
+          gold: sum('gold'), falls: sum('falls'), flings: sum('flings'), flips: sum('flips'), leaps: sum('leaps'), pounces: sum('pounces'),
+          // fidgeting, a minute: leaps at nothing (no instinct took them), webs and lines glued, radians turned with no fly in front
+          wild: +(sum('wild') / secs * 60).toFixed(2), webs: +(sum('webs') / secs * 60).toFixed(2), turn: +(sum('turn') / secs * 60).toFixed(1), each: out });
       };
       w.onerror = e => { ws.forEach(x => x.terminate()); no(e.message); };
       w.postMessage(withBrain({ t: 'bench', seeds: seeds.filter((_, k) => k % Math.min(workers, hunts) === i), level, policy, sample }));
@@ -9872,7 +9916,7 @@ async function practise(opt = {}) {
   if (!(brain && brain.meta && brain.meta.memory)) throw new Error('Teach a brain first (one with a memory).');
   const W = workerCount(), envs = opt.envs || Math.max(1, +$('penvs').value || 8), steps = opt.steps || Math.max(16, +$('psteps').value || 128);
   const iters = opt.iters || Math.max(1, +$('piters').value || 200), shape = opt.shape ?? +$('pshape').value;
-  const P = practising = { stop: false, level: opt.level ?? +$('plevel').value, hist: [], steps: brain.meta.steps || 0, policy: brain, meta: { ...brain.meta, rounds: (brain.meta.rounds || 0) + 1 } };
+  const P = practising = { stop: false, level: Math.min(ENV.LEVELS.length - 1, opt.level ?? +$('plevel').value), hist: [], steps: brain.meta.steps || 0, policy: brain, meta: { ...brain.meta, rounds: (brain.meta.rounds || 0) + 1 } };
   $('pgo').textContent = 'Stop practising'; $('pgo').disabled = false;
   const rollers = Array.from({ length: W }, () => new Worker(blob)), learner = new Worker(blob);
   const out = t => say('practiceout', t);
@@ -9888,11 +9932,11 @@ async function practise(opt = {}) {
     let policy = brain, value = YS.Brain.save(YS.Brain.create({ sizes: [N_IN, ...VALUE, 1], seed: 7 }));
     const lastHunts = {}; // the last hunts at each level, to see when to move up
     const t$ = $('its'); t$.hidden = false;
-    t$.innerHTML = '<tr><th>lesson</th><th>level</th><th>flies a minute</th><th>ran out</th><th>hints a minute</th><th>falls · flings · flips a minute</th><th>moved (KL)</th><th>clipped</th><th>widths</th><th>sure-ness</th></tr>';
+    t$.innerHTML = '<tr><th>lesson</th><th>level</th><th>flies a minute</th><th>ran out</th><th>hints a minute</th><th>falls · flings · flips a minute</th><th title="leaps at nothing (no instinct took them on) · webs and lines glued · radians turned with no fly in front">fidgets a minute: wild leaps · webs · turning</th><th>moved (KL)</th><th>clipped</th><th>widths</th><th>sure-ness</th></tr>';
     const t0 = performance.now();
     for (let it = 1; it <= iters && !P.stop; it++) {
       const warm = it <= (opt.warm ?? 2); // the first lessons only teach the worth of things, so the nudges make sense
-      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, mixW: review(lastHunts, P.level), seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, pref: prefK ? likes.model : undefined, prefK })));
+      const rolls = await Promise.all(rollers.map((w, i) => ask(w, { t: 'rollout', policy, value, envs, steps, level: P.level, mix: 0.25, mixW: review(lastHunts, P.level), seed: it * 1000 + i + (opt.seed || 0) * 1e6, gamma: 0.99, lam: 0.95, shape, pounce: opt.pounce, fidget: opt.fidget, still: opt.still, pref: prefK ? likes.model : undefined, prefK })));
       const hunts = rolls.flatMap(r => r.hunts), n = rolls.reduce((a, r) => a + r.n, 0);
       P.steps += warm ? 0 : n;
       for (const h of hunts) (lastHunts[h.level] = lastHunts[h.level] || []).push(h);
@@ -9922,7 +9966,7 @@ async function practise(opt = {}) {
       // the hack watch: what it is getting for things that aren't catching flies
       const mins = hunts.reduce((a, h) => a + h.secs, 0) / 60 || 1, sum = k => hunts.reduce((a, h) => a + h[k], 0);
       const idle = hunts.filter(h => !h.caught), idleShaped = idle.length ? idle.reduce((a, h) => a + h.shaped, 0) / idle.length : 0;
-      const row = { it, level: P.level, perMin, here, done: (lastHunts[P.level] || []).length, starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, leaps: sum('leaps') / mins, pounces: sum('pounces') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, idleShaped, ...L, hunts: hunts.length };
+      const row = { it, level: P.level, perMin, here, done: (lastHunts[P.level] || []).length, starved: hunts.length ? sum('starved') / hunts.length : 0, shaped: sum('shaped') / mins, liked: sum('liked') / mins, falls: sum('falls') / mins, leaps: sum('leaps') / mins, pounces: sum('pounces') / mins, flings: sum('flings') / mins, flips: sum('flips') / mins, wild: sum('wild') / mins, webs: sum('webs') / mins, turn: sum('turn') / mins, idleShaped, ...L, hunts: hunts.length };
       // up a level, when it is good enough at this one (and has played enough hunts there to tell)
       // Its practice hunts roll their actions (a wobble on every walk and look, and coin tosses for the buttons), and
       // hunt worse than it does for real (the Fly hunt plays its likelier choices): at level 2 it caught 0.3 flies a
@@ -9931,12 +9975,16 @@ async function practise(opt = {}) {
       // level it had reached), it hunts its own way straight away and every OWN_EVERY lessons after, however it rolls: a leap-happy brain can
       // catch nothing rolling (every leap a coin toss) and plenty for real, and would never get to show it
       const need = ENV.CURRICULUM[P.level], enough = (lastHunts[P.level] || []).length >= 20;
+      // (the top level has a goal too, for the curve, but there's nowhere above it to go: it once went "up to level 13",
+      // a level that isn't there, which played as level 12 under the wrong number)
+      const top = P.level >= ENV.LEVELS.length - 1;
       let up = need !== undefined && enough && perMin[P.level] >= need;
       const again = P.level < (opt.back || 0); // (and needn't wait for 20 rolled hunts first)
       if (need !== undefined && !up && !warm && (again || enough && perMin[P.level] >= need / 2) && it - ownAt >= OWN_EVERY) {
         ownAt = it; const own = await bench({ level: P.level, policy: 'brain', hunts: OWN_HUNTS });
         row.own = own.perMin; up = own.perMin >= need;
       }
+      if (top) up = false; // (its own way is still measured there, and shown)
       if (up) { P.level++; row.up = true; lastHunts[P.level] = []; levelFrom = it; best = 0; bestAt = it; ownAt = -OWN_EVERY; }
       // stuck, and growing is on: more neurons (it hunts just as before), and the learner starts again from the grown brain
       else if (growing && !warm && (lastHunts[P.level] || []).length >= 20 && it - Math.max(levelFrom, bestAt, grewAt) >= growAfter && YS.Hunter.canGrow(policy)) {
@@ -9965,7 +10013,7 @@ async function practise(opt = {}) {
       }
       P.hist.push(row);
       drawPractice(P.hist);
-      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level + 1}${row.up ? ' → ' + (P.level + 1) : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
+      t$.insertAdjacentHTML('beforeend', `<tr><td>${it}${warm ? ' (warming up)' : ''}${row.coached ? ' (coached)' : ''}${row.grew ? ' (grew to ' + row.grew + ')' : ''}</td><td>${row.level + 1}${row.up ? ' → ' + (P.level + 1) : ''}</td><td>${row.here ?? '–'}${row.own !== undefined ? ` (its own way: ${row.own})` : ''}</td><td>${pc(row.starved)}</td><td>${row.shaped.toFixed(2)}</td><td>${row.falls.toFixed(2)} · ${row.flings.toFixed(2)} · ${row.flips.toFixed(2)}</td><td>${row.wild.toFixed(2)} · ${row.webs.toFixed(2)} · ${row.turn.toFixed(0)}</td><td>${L.kl}</td><td>${pc(L.clipped)}</td><td>${L.std.join(' ')}</td><td>${L.entropy}</td></tr>`);
       t$.scrollTop = t$.scrollHeight;
       const warnings = [];
       if (row.flips > 1) warnings.push('it is flipping the switches a lot');
