@@ -208,12 +208,12 @@ function lookThrough(dt) {
 }
 
 // ---- the brain view (N, the Brain button; shown while a robot with a learned brain is along): its brain as it
-// thinks (brainview.js), with the game slowed to a quarter (Slow-mo; only hunting alone). Tap a neuron: what it is;
+// thinks (brainview.js), at full speed. Tap a neuron: what it is;
 // for a thinking one, what it listens to most and the three moments it fired hardest (what the robot saw then,
 // drawn as the eye view draws it). Closed, it costs nothing: the brain isn't asked for its layers ----
 const brainLabels = YS.BrainView.hunterLabels(), brainView = YS.BrainView($('braincv'), brainLabels);
 const minis = [...$('moments').querySelectorAll('canvas')].map(c => ({ canvas: c, eye: YS.EyeView(c) })), N_SENSES = YS.SENSES.size;
-let brainOf = null, brainKeep = null, brainN = -1, brainT = 0, slowmo = true, pickN = null, tops = null;
+let brainOf = null, brainKeep = null, brainN = -1, brainT = 0, pickN = null, tops = null;
 function brainOpen() {
   if (brainOf) { brainClose(); return; }
   const mine = robots.filter(b => b.bp), b = mine.includes(drivenBot) ? drivenBot : mine.sort((x, y) => len(sub(x.d.sp.p, sp.p)) - len(sub(y.d.sp.p, sp.p)))[0];
@@ -229,7 +229,6 @@ function brainClose() {
   brainOf = null; brainKeep = null; tops = null;
   $('brainpanel').hidden = true; $('brainbtn').setAttribute('aria-pressed', 'false');
 }
-$('slowmo').onclick = () => { slowmo = !slowmo; $('slowmo').setAttribute('aria-pressed', String(slowmo)); };
 // after each decision: each thinking neuron keeps its three strongest moments (a second or more apart)
 function remember() {
   const t = match.t;
@@ -446,7 +445,6 @@ YS.loop(dt => {
   hintTick(dt);
   if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
   let step = rec ? rec.begin(dt) : dt;
-  if (brainOf && slowmo && crew.alone() && !(rec && rec.on)) step *= 0.25; // watching it think: the game goes slow
   match.step(step); // everyone moves, the fan turns, the flies fly (match.js)
   if (rec) rec.end();
   for (const b of robots) if (b.les) b.les.tick(step, drivenBot === b);

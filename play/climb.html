@@ -112,7 +112,6 @@ button.primary kbd.pad{box-shadow:0 0 0 2px rgba(0,0,0,.25)}
 #brainpanel{position:fixed;left:max(10px,env(safe-area-inset-left));top:max(84px,calc(env(safe-area-inset-top) + 74px));bottom:150px;width:min(460px,48vw);display:grid;grid-template-rows:auto 1fr auto auto;gap:4px;background:rgba(13,19,30,.93);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:6px 8px;z-index:2}
 #brainpanel header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #brainpanel header b{color:var(--acc);font-size:14px}
-#brainpanel header button{min-height:34px;font-size:13px}
 #braincv{position:static;width:100%;height:100%;min-height:0;touch-action:manipulation}
 #neuron{font-size:13px;color:var(--ink);min-height:2.6em}
 #moments{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}#moments:empty,#moments.none{display:none}
@@ -137,7 +136,7 @@ button.primary kbd.pad{box-shadow:0 0 0 2px rgba(0,0,0,.25)}
 <div id="ptr" hidden aria-hidden="true"></div>
 <div id="toast"></div>
 <section id="brainpanel" hidden aria-labelledby="brainwho">
-  <header><b id="brainwho"></b><button id="slowmo" aria-pressed="true" title="Slow the game down while you watch it think">Slow-mo</button></header>
+  <header><b id="brainwho"></b></header>
   <canvas id="braincv" role="img" aria-label="The robot's brain: what it sees on the left, its thinking neurons in the middle, what it does on the right. Tap a neuron to learn about it"></canvas>
   <div id="neuron" role="status">Tap a dot to learn what it does.</div>
   <div id="moments"><canvas></canvas><canvas></canvas><canvas></canvas></div>
@@ -153,7 +152,7 @@ button.primary kbd.pad{box-shadow:0 0 0 2px rgba(0,0,0,.25)}
   <button id="home" hidden title="Send the nearest robot spider home">Home<kbd>H</kbd></button>
   <button id="wheel" hidden aria-pressed="false" title="Take the wheel of your robot friend and show it how to hunt (again to give it back)">Drive<kbd>G</kbd></button>
   <button id="treat" hidden title="Toss your robot friend a glow-jelly treat: Good spider!">Treat<kbd>T</kbd></button>
-  <button id="brainbtn" hidden aria-pressed="false" title="Look inside your robot's brain as it thinks (the game goes slow while it's open)">Brain<kbd>N</kbd></button>
+  <button id="brainbtn" hidden aria-pressed="false" title="Look inside your robot's brain as it thinks">Brain<kbd>N</kbd></button>
   <button id="eyes" aria-pressed="false" title="See what a spider's eight eyes tell it: yours, then each robot's (again to close)">Eyes<kbd>V</kbd></button>
   <button id="snd" aria-pressed="true">Sound<kbd>M</kbd></button>
 </div></div>
@@ -5740,12 +5739,12 @@ function lookThrough(dt) {
 }
 
 // ---- the brain view (N, the Brain button; shown while a robot with a learned brain is along): its brain as it
-// thinks (brainview.js), with the game slowed to a quarter (Slow-mo; only hunting alone). Tap a neuron: what it is;
+// thinks (brainview.js), at full speed. Tap a neuron: what it is;
 // for a thinking one, what it listens to most and the three moments it fired hardest (what the robot saw then,
 // drawn as the eye view draws it). Closed, it costs nothing: the brain isn't asked for its layers ----
 const brainLabels = YS.BrainView.hunterLabels(), brainView = YS.BrainView($('braincv'), brainLabels);
 const minis = [...$('moments').querySelectorAll('canvas')].map(c => ({ canvas: c, eye: YS.EyeView(c) })), N_SENSES = YS.SENSES.size;
-let brainOf = null, brainKeep = null, brainN = -1, brainT = 0, slowmo = true, pickN = null, tops = null;
+let brainOf = null, brainKeep = null, brainN = -1, brainT = 0, pickN = null, tops = null;
 function brainOpen() {
   if (brainOf) { brainClose(); return; }
   const mine = robots.filter(b => b.bp), b = mine.includes(drivenBot) ? drivenBot : mine.sort((x, y) => len(sub(x.d.sp.p, sp.p)) - len(sub(y.d.sp.p, sp.p)))[0];
@@ -5761,7 +5760,6 @@ function brainClose() {
   brainOf = null; brainKeep = null; tops = null;
   $('brainpanel').hidden = true; $('brainbtn').setAttribute('aria-pressed', 'false');
 }
-$('slowmo').onclick = () => { slowmo = !slowmo; $('slowmo').setAttribute('aria-pressed', String(slowmo)); };
 // after each decision: each thinking neuron keeps its three strongest moments (a second or more apart)
 function remember() {
   const t = match.t;
@@ -5978,7 +5976,6 @@ YS.loop(dt => {
   hintTick(dt);
   if (rec && rec.on && !crew.alone()) rec.stop('crew'); // someone else is here: their spiders can't be replayed
   let step = rec ? rec.begin(dt) : dt;
-  if (brainOf && slowmo && crew.alone() && !(rec && rec.on)) step *= 0.25; // watching it think: the game goes slow
   match.step(step); // everyone moves, the fan turns, the flies fly (match.js)
   if (rec) rec.end();
   for (const b of robots) if (b.les) b.les.tick(step, drivenBot === b);
