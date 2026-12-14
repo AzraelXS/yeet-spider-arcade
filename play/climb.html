@@ -3602,12 +3602,14 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (li && li.fan) {
           if (fan.w) li.pts = li.pts.map(q => outF(fan.F1, inF(fan.F0, q)));
           if (sp.hanging() && Math.abs(fan.w) > 0.5 * YS.FAN.SPIN && !d.whirled) { d.whirled = true; d.say(['Wheeee! Carnival ride!', 'Round and round!', 'Spinny spider!'][Math.floor(rnd() * 3)], 1200); d.feel('fling'); }
-          if (!sp.hanging()) d.whirled = false;
           if (sp.state === 'stick' && !d.riding && sp.lineLen() > T.LINE + 8) { const a = li.pts[li.pts.length - 1]; sp.leap(add(mul(sub(a, sp.p), 1.5 / (len(sub(a, sp.p)) || 1) * 100), [0, 40, 0])); li.taut = true; li.L = T.LINE; }
         } else if (sp.line && fan.cutting()) {
           const q = [...sp.line.pts, sp.p];
           if (d.riding || q.some((a, k) => k && fan.crosses(q[k - 1], a))) { sp.cut(); d.say('The fan cut your line!', 1100); d.feel('lineCut'); }
         }
+        // the ride (and the camera turning with it, game.js) ends the moment it isn't hanging from the fan: a line
+        // cut mid-whirl too, or the next line it hangs from would whirl the camera as if it were still on the fan
+        if (!sp.hanging() || !(sp.line && sp.line.fan)) d.whirled = false;
         d.wasAir = sp.state === 'air';
       });
       for (const d of ds) { d.Fprev = d.F || d.sp.drawFrame(); d.F = d.sp.drawFrame(); }
