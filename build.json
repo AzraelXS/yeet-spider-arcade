@@ -71,6 +71,7 @@
     },
     "climb.html": {
       "src": "climb",
+      "data": { "brain": "brains/Noodle.json" },
       "scripts": [
         "@arcade-link",
         "@fly",

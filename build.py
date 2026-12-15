@@ -12,6 +12,8 @@ A script named "@name" comes from engine/name.js (shared snippets only some game
 another game's script.
 A game may also list "worker" scripts: they fill a /*WORKER*/ slot (inside <script type="text/plain">) as text the
 page can start Web Workers from, so the page stays one self-contained file. "@name" and "../" work there too.
+A game may also list "data": {name: path} of JSON files (paths from the repo's root, e.g. "brains/Noodle.json"),
+baked in after the engine as YS.data[name], parsed, so the page carries them without a fetch.
 """
 import json, os, sys
 
@@ -28,6 +30,15 @@ def piece(text):
     return text.strip('\n') + '\n'
 
 
+def baked(files):
+    """the data files as one script: YS.data.<name> = the parsed JSON (minified, with "</" escaped so it can't end the <script>)"""
+    lines = ['(globalThis.YS = globalThis.YS || {}).data = YS.data || {};']
+    for name, path in files.items():
+        text = json.dumps(json.loads(read(path)), separators=(',', ':'), ensure_ascii=True).replace('</', '<\\/')
+        lines.append(f'YS.data[{json.dumps(name)}] = {text};')
+    return '\n'.join(lines)
+
+
 def build(out, spec, engine, base_css):
     get = lambda s: read('games', spec['src'], s) if not s.startswith('@') else read('engine', s[1:] + '.js')
     scripts = [get(s) for s in spec['scripts']]
@@ -42,7 +53,8 @@ def build(out, spec, engine, base_css):
         if '</script' in text.lower():
             sys.exit(f'{out}: a worker script contains "</script", which would end the page\'s text block')
         html = html.replace('/*WORKER*/', text)
-    html = html.replace('/*SCRIPTS*/', '\n'.join(piece(s) for s in engine + scripts))
+    data = [baked(spec['data'])] if spec.get('data') else []
+    html = html.replace('/*SCRIPTS*/', '\n'.join(piece(s) for s in engine + data + scripts))
     banner = f'<!-- Built by build.py from engine/ + games/{spec["src"]}/ - edit those, then run: python3 build.py -->\n'
     return html.replace('<head>\n', '<head>\n' + banner, 1)
 

@@ -91,8 +91,8 @@ const flip = me.flip;
 
 // ---- robot friends (bots.js): spiders this page plays with a robot's senses and brain. The Robot button (B) brings
 // one, then a second; once more and they go home. ?bots=1 (or 2) brings them at the start, ?botlevel=easy slows them.
-// A brain the player taught and picked in the robot gym (trainer.html) hunts in place of the scripted one, unless
-// ?brain=off. A recording of this hunt ends when one comes (a recording must replay with the robots it had, and a
+// They hunt with a learned brain: the one the player taught and picked in the robot gym (trainer.html), else the
+// built-in Noodle (below); ?brain=off gives them the scripted one. A recording of this hunt ends when one comes (a recording must replay with the robots it had, and a
 // brain's hunt isn't replayed); with recordings on, the brain's robot keeps lessons instead (recorder.js) ----
 const robots = [], qs = new URLSearchParams(location.search), botLevel = qs.get('botlevel') === 'easy' ? 'easy' : 'normal';
 crew.setLocals(match.framesOf);
@@ -302,8 +302,17 @@ let robotBrain = null;
 const lessons = YS.ClimbRecorder.wanted();
 addEventListener('pagehide', () => { for (const b of robots) if (b.les && b.les.on) b.les.flush(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) for (const b of robots) if (b.les && b.les.on) b.les.flush(); });
-const brainPick = YS.store.server && qs.get('brain') !== 'off' && YS.store.get('ys-climb-brain');
-const startBots = () => { for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
+// the built-in brain, Noodle (brains/Noodle.json, baked into the page by build.py: build.json's "data"): the robots
+// hunt with it when the player hasn't picked one of their own, or theirs can't be had (no server, gone, or made for
+// other senses). ?brain=off: no brain at all, the scripted robot
+const BUILT_IN = 'Noodle';
+const builtIn = () => {
+  const j = YS.data && YS.data.brain;
+  if (!j || !YS.Hunter.fits(j)) return null;
+  const b = YS.Brain.load(j); b.name = BUILT_IN; return b;
+};
+const brainOff = qs.get('brain') === 'off', brainPick = !brainOff && YS.store.server && YS.store.get('ys-climb-brain');
+const startBots = () => { if (!robotBrain && !brainOff) robotBrain = builtIn(); for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
 if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
   if (j && YS.Hunter.fits(j)) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
 }).catch(() => {}).then(startBots);

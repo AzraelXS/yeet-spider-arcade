@@ -33,7 +33,8 @@ games/<src>/         one folder per page
   template.html      the page's markup and its own CSS, with two slots: /*BASE_CSS*/ and /*SCRIPTS*/
   *.js               the game's own scripts (listed in build.json)
 build.json           engine module order, and for each built page: its folder and scripts ("@name" = engine/name.js,
-                     "../other/x.js" = another game's), and optional "worker" scripts (text for Web Workers)
+                     "../other/x.js" = another game's), optional "worker" scripts (text for Web Workers), and optional
+                     "data" JSON files baked in as YS.data[name] (the Fly hunt's built-in brain: brains/Noodle.json)
 build.py             the build
 server.py            the arcade server: serves play/, player accounts (name + password) and their saved data in data/arcade.db
 deploy/              systemd user service for server.py (deploy/install.sh)

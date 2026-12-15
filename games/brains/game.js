@@ -76,7 +76,7 @@ async function show() {
     const dl = el.querySelector('dl');
     for (const [k, v] of facts) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
     const row = el.querySelector('.row'), btn = (t, fn, primary) => { const x = document.createElement('button'); x.textContent = t; x.onclick = fn; if (primary) x.className = 'primary'; row.append(x); return x; };
-    btn(b.name === inUse ? 'Stop hunting with it' : 'Hunt with this one', () => { YS.store.set('ys-climb-brain', b.name === inUse ? '' : b.name); YS.store.flush(); show(); YS.ui.toast(b.name === inUse ? 'The robots will use their own brain' : `${b.name} will hunt with you!`, 1300); });
+    btn(b.name === inUse ? 'Stop hunting with it' : 'Hunt with this one', () => { YS.store.set('ys-climb-brain', b.name === inUse ? '' : b.name); YS.store.flush(); show(); YS.ui.toast(b.name === inUse ? 'The robots will hunt with Noodle, their built-in brain' : `${b.name} will hunt with you!`, 1300); });
     btn('Look inside', () => openInside(b));
     if (canPick) btn('Which hunt was better?', () => openPick(b), true);
     cards.append(el);
