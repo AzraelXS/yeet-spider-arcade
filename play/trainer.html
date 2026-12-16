@@ -61,7 +61,7 @@ input[type=number]{width:90px}
 .wide{flex-basis:100%}
 #practiceout,#hackwatch{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
 #hackwatch.bad{color:#ff6b6b}
-canvas#pcurve{height:180px}
+canvas#pcurve{height:240px}
 #its{max-height:260px;overflow:auto;display:block}
 #teachout,#bnote,#lessonsout,#picksout,p.note{color:var(--dim);font-variant-numeric:tabular-nums;white-space:pre-wrap}
 canvas.wide{position:static;display:block;width:100%;height:150px;background:var(--panel);border-radius:10px}
@@ -160,7 +160,7 @@ details#adv>summary:hover{color:var(--ink)}
     <button id="pgo" disabled>Practise the brain</button>
     <button id="growgo" disabled title="32 more neurons in each thinking layer, now (up to 192). It hunts just as before until it practises">Grow it now</button>
     <div class="wide" id="practiceout" role="status"></div>
-    <canvas class="wide" id="pcurve" width="800" height="180" hidden></canvas>
+    <canvas class="wide" id="pcurve" width="800" height="240" hidden></canvas>
     <div class="wide" id="hackwatch" role="status"></div>
     <table class="wide" id="its" hidden></table>
   </fieldset>
@@ -9982,20 +9982,52 @@ $('kgo').onclick = () => learnPicks().catch(() => {});
 const VALUE = [64, 64], CKPT_EVERY = 10; // a snapshot every 10 lessons
 let practising = null;
 const ask = (w, m, tr) => new Promise((ok, no) => { w.onmessage = ({ data }) => ok(data); w.onerror = e => no(e.message); w.postMessage(m, tr || []); });
+// the practice chart: a line for each level it has hunted, flies a minute there (its last 40 hunts). The level it is
+// practising is drawn thick and bright, the easier ones (review) thin and faint behind it; each line ends with its
+// level's number, nudged apart where they would overlap. A colour of its own for each level (a hue round the wheel,
+// a golden angle on from the last, so neighbouring levels look nothing alike)
+const levelColour = (L, a = 1) => `hsla(${Math.round(L * 137.5 + 175) % 360}, 90%, ${L % 2 ? 68 : 60}%, ${a})`;
 function drawPractice(hist) {
   const c = $('pcurve'), g = c.getContext('2d'), W = c.width, Hh = c.height; c.hidden = false;
   g.clearRect(0, 0, W, Hh);
   const max = Math.max(2, ...hist.flatMap(h => Object.values(h.perMin))) * 1.1, n = Math.max(2, hist.length);
-  const x = i => 40 + (W - 60) * i / (n - 1), y = v => Hh - 20 - (Hh - 35) * v / max;
-  const COLS = ['#59ffeb', '#ff761a', '#ffd84a', '#c38bff', '#7dff6b', '#ff5fa2'];
-  g.font = '12px system-ui'; g.fillStyle = '#a3b3c5'; g.fillText('flies a minute, each level', 4, 14); g.fillText('lesson ' + hist.length, W - 80, Hh - 4);
-  for (let L = 0; L < ENV.LEVELS.length; L++) {
+  const left = 34, right = W - 104, top = 24, bottom = Hh - 18;
+  const x = i => left + (right - left) * i / (n - 1), y = v => bottom - (bottom - top) * v / max;
+  const now = hist.length ? hist[hist.length - 1].level : 0;
+  g.font = '12px system-ui'; g.textBaseline = 'alphabetic';
+  // a few flies-a-minute marks, faint
+  const stepV = max > 12 ? 4 : max > 6 ? 2 : max > 3 ? 1 : 0.5;
+  g.strokeStyle = '#ffffff14'; g.fillStyle = '#7c8a9a'; g.lineWidth = 1; g.textAlign = 'right';
+  for (let v = 0; v < max; v += stepV) { g.beginPath(); g.moveTo(left, y(v)); g.lineTo(right, y(v)); g.stroke(); g.fillText(String(v), left - 5, y(v) + 4); }
+  g.textAlign = 'left'; g.fillStyle = '#a3b3c5';
+  g.fillText(`flies a minute on each level: practising level ${now + 1} (thick), easier ones it reviews (faint)`, 4, 14);
+  g.textAlign = 'right'; g.fillText('lesson ' + hist.length, right, Hh - 3); g.textAlign = 'left';
+  for (const [i, h] of hist.entries()) if (h.up) { g.strokeStyle = '#ffffff40'; g.lineWidth = 1; g.beginPath(); g.moveTo(x(i), top); g.lineTo(x(i), bottom); g.stroke(); }
+  const ends = [];
+  const order = [...Array(ENV.LEVELS.length).keys()].filter(L => L !== now).concat(now); // the one it's practising on top
+  for (const L of order) {
     const pts = hist.map((h, i) => [i, h.perMin[L]]).filter(p => p[1] !== undefined); if (!pts.length) continue;
-    g.strokeStyle = g.fillStyle = COLS[L % COLS.length]; g.lineWidth = 2; g.beginPath();
+    const mine = L === now;
+    g.strokeStyle = levelColour(L, mine ? 1 : 0.55); g.lineWidth = mine ? 3.5 : 1.5; g.lineJoin = 'round'; g.beginPath();
     pts.forEach(([i, v], k) => { k ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); }); g.stroke();
-    g.fillText('level ' + (L + 1), 200 + 70 * L, 14);
+    const v = pts[pts.length - 1][1];
+    ends.push({ L, mine, y: y(v), text: mine ? `level ${L + 1}: ${v}` : `${L + 1}` });
   }
-  for (const [i, h] of hist.entries()) if (h.up) { g.strokeStyle = '#ffffff55'; g.beginPath(); g.moveTo(x(i), 20); g.lineTo(x(i), Hh - 20); g.stroke(); }
+  // the labels at the right, in line order, pushed apart so none overlap (then the lot back up if they ran off the bottom)
+  ends.sort((a, b) => a.y - b.y);
+  const gap = 13;
+  for (let k = 1; k < ends.length; k++) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + gap);
+  const over = ends.length ? ends[ends.length - 1].y - (Hh - 4) : 0;
+  if (over > 0) for (const e of ends) e.y -= over;
+  for (let k = ends.length - 2; k >= 0; k--) ends[k].y = Math.min(ends[k].y, ends[k + 1].y - gap);
+  // a row of small numbers in one place is hard to tell apart: the faint ones side by side where they bunch up
+  let col = 0;
+  for (const [k, e] of ends.entries()) {
+    col = !e.mine && k && !ends[k - 1].mine && ends[k].y - ends[k - 1].y <= gap + 0.5 ? col + 1 : 0;
+    g.font = e.mine ? 'bold 13px system-ui' : '11px system-ui';
+    g.fillStyle = levelColour(e.L, e.mine ? 1 : 0.85);
+    g.fillText(e.text, right + 8 + (e.mine ? 0 : (col % 3) * 22), e.y + 4);
+  }
 }
 // the easier levels' share of practice (a quarter of the hunts): mostly to the ones it is furthest below the goal on,
 // by its last practice hunts there (a level not tried yet counts as far below); each keeps a little, so none is
