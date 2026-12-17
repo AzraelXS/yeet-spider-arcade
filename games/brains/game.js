@@ -46,6 +46,7 @@ const HOW_LEARNED = m => m.from === 'practice' ? 'practising in the robot gym' :
 async function show() {
   if (!server) { say('Log in on the arcade (the Wardrobe) to see your robot brains.'); return; }
   const j = await fetch('/api/brains').then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)));
+  for (const b of j.brains) b.meta = YS.Hunter.upMeta(b.meta || {}); // (levels as this build numbers them)
   const inUse = YS.store.get('ys-climb-brain'), log = readLog(), cards = $('cards');
   cards.innerHTML = '';
   if (!j.brains.length) { say('No brains yet. A grown-up can teach one in the robot gym (trainer.html).'); return; }
@@ -147,7 +148,7 @@ let picking = null, clips = null; // picking: {b, brain, seed, level, rolls: [a,
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(s); };
 const rand = () => Math.floor(Math.random() * 2 ** 31);
 async function openPick(b) {
-  const j = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.ok ? r.json() : null).catch(() => null);
+  const j = YS.Hunter.upgrade(await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.ok ? r.json() : null).catch(() => null));
   if (!j || !YS.Hunter.fits(j)) { YS.ui.toast('This brain doesn’t fit this game any more', 1600); return; }
   const lv = levelOf(b), level = Math.max(0, Math.min(E_LEVELS.length - 1, Math.floor(lv ?? 0)));
   $('pick').hidden = false;
@@ -205,10 +206,10 @@ function moment(net) {
 async function openInside(b) {
   const j = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!j) { YS.ui.toast('Couldn\u2019t get that brain', 1300); return; }
-  const now = YS.Brain.load(j), nets = [];
+  const now = YS.Brain.load(YS.Hunter.upgrade(j)), nets = [];
   for (let i = 0; i < (b.ckpts || 0); i++) {
     const c = await fetch(`/api/brains/ckpt?name=${encodeURIComponent(b.name)}&i=${i}`).then(r => r.ok ? r.json() : null).catch(() => null);
-    if (c) try { nets.push({ net: YS.Brain.unsqueeze(c), steps: c.steps, skill: c.skill / 100, how: YS.Hunter.curve.HOW[c.how] }); } catch (e) { /* a snapshot of another shape */ }
+    if (c) try { const old = c.sizes[0] < now.sizes[0], net = YS.Hunter.upgrade(YS.Brain.unsqueeze(c)), sk = YS.Hunter.upMeta({ kind: 'hunter', senses: old ? c.sizes[0] - YS.HUNTER.MEMORY.length : N_S, curve: [0, c.skill, 0] }).curve[1]; nets.push({ net, steps: c.steps, skill: sk / 100, how: YS.Hunter.curve.HOW[c.how] }); } catch (e) { /* a snapshot of another shape */ }
   }
   const pts = YS.Hunter.curve.points(now.meta || {});
   nets.push({ net: now, steps: now.meta.steps || 0, skill: pts.length ? pts[pts.length - 1].skill : null, how: null, now: true });

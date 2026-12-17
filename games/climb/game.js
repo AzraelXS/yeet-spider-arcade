@@ -307,13 +307,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) for (
 // other senses). ?brain=off: no brain at all, the scripted robot
 const BUILT_IN = 'Noodle';
 const builtIn = () => {
-  const j = YS.data && YS.data.brain;
+  const j = YS.Hunter.upgrade(YS.data && YS.data.brain); // (made for older senses: brought up to date)
   if (!j || !YS.Hunter.fits(j)) return null;
   const b = YS.Brain.load(j); b.name = BUILT_IN; return b;
 };
 const brainOff = qs.get('brain') === 'off', brainPick = !brainOff && YS.store.server && YS.store.get('ys-climb-brain');
 const startBots = () => { if (!robotBrain && !brainOff) robotBrain = builtIn(); for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
-if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
+if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(YS.Hunter.upgrade).then(j => {
   if (j && YS.Hunter.fits(j)) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
 }).catch(() => {}).then(startBots);
 else startBots();

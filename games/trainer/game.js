@@ -122,7 +122,7 @@ const readTakes = async () => {
   const out = [];
   for (const { take } of list.takes) {
     const text = await fetch('/api/recordings/take?id=' + take).then(r => r.text());
-    out.push(text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout === N_SENSES).sort((a, b) => a.part - b.part));
+    out.push(text.trim().split('\n').map(l => JSON.parse(l)).filter(p => p.samples && p.layout <= N_SENSES).sort((a, b) => a.part - b.part));
   }
   return out;
 };
@@ -670,7 +670,7 @@ async function openBrain(b) {
   // (a brain that won't load leaves the open one as it was)
   const got = await fetch('/api/brains/get?name=' + encodeURIComponent(b.name)).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!got || !Array.isArray(got.sizes)) throw new Error(`${b.name} wouldn’t open: the arcade server couldn’t find it. Try reloading the page.`);
-  brain = got; delete brain.name; brainName = b.name;
+  delete got.name; brain = YS.Hunter.upgrade(got); brainName = b.name; // (made for older senses: brought up to date)
   ckpts = []; for (let i = 0; i < (b.ckpts || 0); i++) { const c = await fetch(`/api/brains/ckpt?name=${encodeURIComponent(b.name)}&i=${i}`).then(r => r.ok ? r.json() : null).catch(() => null); if (c) ckpts.push(c); }
   $('bname').value = b.name; brainReady();
 }
@@ -683,6 +683,7 @@ function huntWith(name) { YS.store.set('ys-climb-brain', name); YS.store.flush()
 async function listBrains() {
   if (!server) { say('bnote', 'Log in on the arcade to keep brains and give them to the Fly hunt’s robots. You can still download one.'); return; }
   const j = await fetch('/api/brains').then(r => r.json()), inUse = YS.store.get('ys-climb-brain');
+  for (const b of j.brains) b.meta = YS.Hunter.upMeta(b.meta || {}); // (levels as this build numbers them)
   kept = j.brains; renderMine();
   const ul = $('blist'); ul.innerHTML = '';
   for (const b of j.brains) {
@@ -715,7 +716,7 @@ $('bdown').onclick = () => {
 };
 $('bfile').onchange = async () => {
   const f = $('bfile').files[0]; if (!f) return;
-  try { const j = JSON.parse(await f.text()); delete j.name; YS.Brain.load(j); brain = j; brainName = null; ckpts = []; brainReady(); say('bnote', `Opened ${f.name}.`); }
+  try { let j = JSON.parse(await f.text()); delete j.name; YS.Brain.load(j); j = YS.Hunter.upgrade(j); brain = j; brainName = null; ckpts = []; brainReady(); say('bnote', `Opened ${f.name}.`); }
   catch (e) { say('bnote', 'That file isn’t a spider brain.'); }
 };
 $('recnote').textContent = server && globalThis.YS_SERVER && YS_SERVER.recordings ? HOW_TO_RECORD : 'Recorded hunts need the arcade\u2019s home server with recordings on.';

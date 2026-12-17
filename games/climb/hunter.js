@@ -17,6 +17,11 @@
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10, FLIP_EVERY = 30;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
+  // brains made for older senses, and what changed since (YS.Hunter.upgrade): senses, the count they had; levelsAt,
+  // levels: that many practice levels were put in at that one (theirs from there on are that much higher)
+  const UPGRADES = [
+    { senses: 117, levelsAt: 12, levels: 2 }, // 2026-12-16: seeing silk and edges (19 more), and the two web-bridge levels before the whole kitchen
+  ];
   const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
     // the bell curves' starting widths: walking can wobble a bit, the aim (and the pitch a leap goes at) much less
     STD: [0.15, 0.15, 0.08, 0.05] };
@@ -43,6 +48,33 @@
     canGrow: net => Math.max(...net.sizes.slice(1, -1)) < H.WIDEST,
     // the bell curves' starting widths (log), for a brain that hasn't practised yet
     std: () => H.STD.map(Math.log),
+    // a brain made for older senses, brought up to date (or j as it is, if there's nothing to do): the senses added
+    // since go in after the ones it had (senses.js adds them at the end), each with no say in anything yet (zero
+    // weights), so it hunts just as it did; practice teaches it to use them. Its levels move up past the ones put in
+    // below them (UPGRADES). j: a brain's JSON (YS.Brain.save) -> its JSON, or a net (YS.Brain.load/unsqueeze) -> that
+    // net, changed. A snapshot has no meta: its first layer's size says
+    upgrade(j) {
+      if (!j || !j.sizes) return j;
+      const m = j.meta || {}, isNet = !!j.layers, snap = !m.kind; // (a snapshot: brains with a memory made them)
+      if (!snap && m.kind !== 'hunter') return j;
+      const mem = snap || m.memory === 'short' ? MEMORY.length : 0, had = snap ? j.sizes[0] - mem : m.senses;
+      const up = UPGRADES.find(u => u.senses === had);
+      if (!up || j.sizes[0] !== had + mem) return j;
+      const net = isNet ? j : YS.Brain.load(j), k = S() - had, A = net.layers[0], nin = A.nin + k, W = new Float32Array(A.n * nin);
+      for (let r = 0; r < A.n; r++) { W.set(A.W.subarray(r * A.nin, r * A.nin + had), r * nin); W.set(A.W.subarray(r * A.nin + had, (r + 1) * A.nin), r * nin + had + k); }
+      net.layers[0] = { ...A, nin, W }; net.sizes[0] = nin;
+      if (!snap) net.meta = YS.Hunter.upMeta(m);
+      return isNet ? net : YS.Brain.save(net, net.meta);
+    },
+    // a brain's meta (as the server lists it) with its levels as this build numbers them
+    upMeta(m) {
+      const up = m && m.kind === 'hunter' && UPGRADES.find(u => u.senses === m.senses);
+      if (!up) return m;
+      const lv = x => x >= up.levelsAt ? x + up.levels : x, out = { ...m, senses: S() };
+      if (m.level != null) out.level = lv(m.level);
+      if (m.curve) { out.curve = m.curve.slice(); for (let i = 1; i < out.curve.length; i += 3) if (out.curve[i] >= up.levelsAt * 100) out.curve[i] += up.levels * 100; }
+      return out;
+    },
     // a brain this build can run: a hunter, made for these senses and controls
     fits(j) { const m = j && j.meta || {}; return m.kind === 'hunter' && m.senses === S() && m.act === ACT.join(' ') && j.sizes[0] === S() + (m.memory === 'short' ? MEMORY.length : 0); },
     // the short memory: mind.see(senses) -> the brain's inputs (the same array each time: copy it to keep it), and

@@ -3683,6 +3683,13 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
 // sound is to a person), and the body knows itself: which way is down, how it moves, where it stands, its line, the
 // leap it is holding, where its aim points, how long since it ate, and what each foot touches. The leg hairs feel heat
 // too: a foot near a lit ring on the cooker's hob (cooker.js) reads less, and below 0 once it is hot (-1: on the ring).
+// Added later (2026-12-16), at the end so the numbers before them keep their places (hunter.js upgrade):
+//   silk: the eyes see web strands (the front and corner eyes, a wide view in front): the nearest SILK_N, each
+//     where it is nearest (bearing, distance) and which way it runs from there, away from the spider. A bridge across
+//     a gap is something it can see, and walk to
+//   edge: where the surface it stands on ends (a drop: an edge or a gap), looking along it ahead, ahead to each side
+//     and to each side: how near the edge is (0: none within EDGE_RANGE, 1: right at its feet). On a wall or a strand,
+//     along that
 (function (YS) {
   const { add, sub, mul, dot, len, norm, clamp } = YS.math;
   const { outF } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L, DEG = Math.PI / 180;
@@ -3696,6 +3703,8 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
     // the motion eyes: yaw from..to (degrees; 0 ahead, positive to the right)
     EYES: [{ name: 'ALE-L', from: -70, to: 10 }, { name: 'ALE-R', from: -10, to: 70 }, { name: 'PLE-L', from: -170, to: -55 }, { name: 'PLE-R', from: 55, to: 170 }],
     DEPTH: [[0, 0], [-10, 0], [10, 0], [0, -10], [0, 10]], // the front eyes' depth rays: [yaw, pitch] degrees
+    SILK_N: 2, SILK_CONE: 70 * DEG, SILK_RANGE: 80,    // strands seen: how many, half-angle (body frame), cm
+    EDGE: [0, -45, 45, -90, 90], EDGE_RANGE: 30, EDGE_STEP: 3, // where the surface ends: yaws (degrees), cm, cm a look
   };
 
   // ---- the layout of s.vec: groups of named numbers (the brain view labels its inputs with these) ----
@@ -3708,8 +3717,12 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
   group('light', ['left', 'right']);
   group('body', ['down x', 'down y', 'down z', 'vel x', 'vel y', 'vel z', 'stick', 'air', 'hanging', 'on silk', 'on fan', 'on spider',
     'line', 'taut', 'line len', 'power', 'aiming', 'aim yaw', 'aim pitch', 'hungry', ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => 'foot ' + i)]);
+  for (let i = 0; i < S.SILK_N; i++) group('silk ' + (i + 1), ['seen', 'yaw', 'pitch', 'dist', 'runs x', 'runs y', 'runs z']);
+  group('edge', S.EDGE.map(y => `edge ${y}`));
   S.layout = layout; S.size = layout.length; S.at = at;
 
+  const EDGE_DROP = 2; // cm: a spot further than this from any surface is off the edge
+  const SILK_FELT = 1.5; // cm: a strand this near the eyes is underfoot, felt rather than seen
   const gauss = rnd => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
   const bulb = KIT.solids.find(s => s.o && s.o.lamp === 'bulb'), windowLure = KIT.lures.find(l => !l.lamp);
   const mid = b => b.min.map((v, i) => (v + b.max[i]) / 2);
@@ -3852,6 +3865,42 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
       sp.line ? 1 : 0, sp.line && sp.line.taut ? 1 : 0, sp.lineLen() / T.LINE, d.charge >= 0 ? d.power() : 0, d.charge >= 0 ? 1 : 0,
       aimYaw / Math.PI, aimPitch / (Math.PI / 2), (d.energy != null ? 1 - d.energy : Math.min(1, (d.sinceAte || 0) / 60)), ...feet];
     body.forEach((x, i) => { v[o + i] = x; });
+
+    // ---- silk: the strands in view, nearest first. Each where it comes nearest the eye (in a wide view in front: the
+    // front eyes and the corner ones), and which way it runs from there (toward its further end) ----
+    const silk = [];
+    for (const st of sdf.strands) {
+      const ab = sub(st.b, st.a), l2 = dot(ab, ab) || 1, t = clamp(dot(sub(eye, st.a), ab) / l2, 0, 1), q = add(st.a, mul(ab, t));
+      const dist = len(sub(q, eye)); if (dist > S.SILK_RANGE) continue;
+      const b = bearing(q, 0); if (dist > SILK_FELT && Math.hypot(b.yaw, b.pitch) > S.SILK_CONE) continue; // (one underfoot is felt, wherever it is)
+      const far = len(sub(st.a, eye)) > len(sub(st.b, eye)) ? st.a : st.b, runs = norm(sub(far, q));
+      silk.push({ q, dist, yaw: b.yaw, pitch: b.pitch, runs: len(sub(far, q)) > 1e-3 ? inB(runs) : [0, 0, 0] });
+    }
+    silk.sort((a, b) => a.dist - b.dist);
+    out.silk = [];
+    for (const k of silk) {
+      if (out.silk.length >= S.SILK_N) break;
+      if (k.dist > SILK_FELT && !clear(k.q, k.dist)) continue;
+      const o = at['silk ' + (out.silk.length + 1)];
+      v[o] = 1; v[o + 1] = k.yaw / S.SILK_CONE; v[o + 2] = k.pitch / S.SILK_CONE; v[o + 3] = k.dist / S.SILK_RANGE; v[o + 4] = k.runs[0]; v[o + 5] = k.runs[1]; v[o + 6] = k.runs[2];
+      out.silk.push(k);
+    }
+
+    // ---- edges: along the surface it stands on, how far till there's nothing under its feet. Stepping out, a spot
+    // with no surface within EDGE_DROP of it is past the edge (a wall rising, or a corner, isn't one: there is surface) ----
+    out.edge = S.EDGE.map(() => 0);
+    if (sp.state === 'stick') {
+      const n = sp.up, fl = w => { const u = sub(w, mul(n, dot(w, n))), l = len(u); return l > 1e-4 ? mul(u, 1 / l) : null; };
+      const ahead = fl(F.z), side = fl(F.x);
+      if (ahead && side) S.EDGE.forEach((y, i) => {
+        const a = y * DEG, u = add(mul(ahead, Math.cos(a)), mul(side, -Math.sin(a))); // (yaw: + right, as the eyes)
+        for (let r = S.EDGE_STEP; r <= S.EDGE_RANGE + 1e-6; r += S.EDGE_STEP) {
+          const q = add(sp.p, mul(u, r)); // (the solids first, on their grid: the strands only where they've ended)
+          if (sdf.solid(q).d > EDGE_DROP && !sdf.strands.some(st => sdf.eval(st, q).d <= EDGE_DROP)) { out.edge[i] = 1 - (r - S.EDGE_STEP) / S.EDGE_RANGE; break; }
+        }
+        v[at.edge + i] = out.edge[i];
+      });
+    }
     out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet, heat: Math.max(0, ...heats) };
     return out;
   };
@@ -3870,6 +3919,12 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
       out.blips.push({ eye: e.name, yaw: Math.atan2(v[o + 1], v[o + 2]), pitch: v[o + 3] * Math.PI / 2, far: v[o + 4], speed: v[o + 5] });
     }
     if (v[at.buzz] > 0) out.buzz = { loud: v[at.buzz], yaw: Math.atan2(v[at.buzz + 1], v[at.buzz + 2]), pitch: v[at.buzz + 3] * Math.PI / 2 };
+    out.silk = [];
+    for (let i = 0; i < S.SILK_N; i++) {
+      const o = at['silk ' + (i + 1)]; if (!(v[o] > 0.5)) continue;
+      out.silk.push({ yaw: v[o + 1] * S.SILK_CONE, pitch: v[o + 2] * S.SILK_CONE, dist: v[o + 3] * S.SILK_RANGE, runs: [v[o + 4], v[o + 5], v[o + 6]] });
+    }
+    out.edge = S.EDGE.map((_, i) => v[at.edge + i] || 0);
     return out;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -4635,6 +4690,11 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
   const ACT = ['x', 'y', 'yaw', 'pitch', 'sneak', 'leap', 'glue', 'snip', 'light', 'fan'], CONT = 4, LOOK = 0.6, HZ = 10, FLIP_EVERY = 30;
   const MEMORY = [...ACT.map(k => 'last ' + k), ...['seen', 'fly', 'gold', 'spider', 'fan', 'yaw', 'pitch', 'dist', 'moving', 'stuck'].map(k => 'saw ' + k), 'saw ago', 'watching'];
   const S = () => YS.SENSES.size;
+  // brains made for older senses, and what changed since (YS.Hunter.upgrade): senses, the count they had; levelsAt,
+  // levels: that many practice levels were put in at that one (theirs from there on are that much higher)
+  const UPGRADES = [
+    { senses: 117, levelsAt: 12, levels: 2 }, // 2026-12-16: seeing silk and edges (19 more), and the two web-bridge levels before the whole kitchen
+  ];
   const H = YS.HUNTER = { ACT, CONT, LOOK, HZ, HIDDEN: [128, 128], GROW: 32, WIDEST: 192, MEMORY, get INPUTS() { return S() + MEMORY.length; },
     // the bell curves' starting widths: walking can wobble a bit, the aim (and the pitch a leap goes at) much less
     STD: [0.15, 0.15, 0.08, 0.05] };
@@ -4661,6 +4721,33 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
     canGrow: net => Math.max(...net.sizes.slice(1, -1)) < H.WIDEST,
     // the bell curves' starting widths (log), for a brain that hasn't practised yet
     std: () => H.STD.map(Math.log),
+    // a brain made for older senses, brought up to date (or j as it is, if there's nothing to do): the senses added
+    // since go in after the ones it had (senses.js adds them at the end), each with no say in anything yet (zero
+    // weights), so it hunts just as it did; practice teaches it to use them. Its levels move up past the ones put in
+    // below them (UPGRADES). j: a brain's JSON (YS.Brain.save) -> its JSON, or a net (YS.Brain.load/unsqueeze) -> that
+    // net, changed. A snapshot has no meta: its first layer's size says
+    upgrade(j) {
+      if (!j || !j.sizes) return j;
+      const m = j.meta || {}, isNet = !!j.layers, snap = !m.kind; // (a snapshot: brains with a memory made them)
+      if (!snap && m.kind !== 'hunter') return j;
+      const mem = snap || m.memory === 'short' ? MEMORY.length : 0, had = snap ? j.sizes[0] - mem : m.senses;
+      const up = UPGRADES.find(u => u.senses === had);
+      if (!up || j.sizes[0] !== had + mem) return j;
+      const net = isNet ? j : YS.Brain.load(j), k = S() - had, A = net.layers[0], nin = A.nin + k, W = new Float32Array(A.n * nin);
+      for (let r = 0; r < A.n; r++) { W.set(A.W.subarray(r * A.nin, r * A.nin + had), r * nin); W.set(A.W.subarray(r * A.nin + had, (r + 1) * A.nin), r * nin + had + k); }
+      net.layers[0] = { ...A, nin, W }; net.sizes[0] = nin;
+      if (!snap) net.meta = YS.Hunter.upMeta(m);
+      return isNet ? net : YS.Brain.save(net, net.meta);
+    },
+    // a brain's meta (as the server lists it) with its levels as this build numbers them
+    upMeta(m) {
+      const up = m && m.kind === 'hunter' && UPGRADES.find(u => u.senses === m.senses);
+      if (!up) return m;
+      const lv = x => x >= up.levelsAt ? x + up.levels : x, out = { ...m, senses: S() };
+      if (m.level != null) out.level = lv(m.level);
+      if (m.curve) { out.curve = m.curve.slice(); for (let i = 1; i < out.curve.length; i += 3) if (out.curve[i] >= up.levelsAt * 100) out.curve[i] += up.levels * 100; }
+      return out;
+    },
     // a brain this build can run: a hunter, made for these senses and controls
     fits(j) { const m = j && j.meta || {}; return m.kind === 'hunter' && m.senses === S() && m.act === ACT.join(' ') && j.sizes[0] === S() + (m.memory === 'short' ? MEMORY.length : 0); },
     // the short memory: mind.see(senses) -> the brain's inputs (the same array each time: copy it to keep it), and
@@ -5034,8 +5121,8 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
   };
   // the senses a part carries, back as numbers (-1..1)
   YS.ClimbReplay.senses = part => {
-    const s = atob(part.samples.senses), out = [], N = part.layout;
-    for (let i = 0; i < part.samples.n; i++) { const v = new Float32Array(N); for (let j = 0; j < N; j++) { const c = s.charCodeAt(i * N + j); v[j] = (c > 127 ? c - 256 : c) / 127; } out.push(v); }
+    const s = atob(part.samples.senses), out = [], N = part.layout, M = Math.max(N, YS.SENSES.size); // (older parts: the senses added since read 0, nothing seen)
+    for (let i = 0; i < part.samples.n; i++) { const v = new Float32Array(M); for (let j = 0; j < N; j++) { const c = s.charCodeAt(i * N + j); v[j] = (c > 127 ? c - 256 : c) / 127; } out.push(v); }
     return out;
   };
 })(globalThis.YS = globalThis.YS || {});
@@ -5887,13 +5974,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) for (
 // other senses). ?brain=off: no brain at all, the scripted robot
 const BUILT_IN = 'Noodle';
 const builtIn = () => {
-  const j = YS.data && YS.data.brain;
+  const j = YS.Hunter.upgrade(YS.data && YS.data.brain); // (made for older senses: brought up to date)
   if (!j || !YS.Hunter.fits(j)) return null;
   const b = YS.Brain.load(j); b.name = BUILT_IN; return b;
 };
 const brainOff = qs.get('brain') === 'off', brainPick = !brainOff && YS.store.server && YS.store.get('ys-climb-brain');
 const startBots = () => { if (!robotBrain && !brainOff) robotBrain = builtIn(); for (let i = 0; i < Math.min(2, +qs.get('bots') || 0); i++) robot(); };
-if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(j => {
+if (brainPick) fetch('/api/brains/get?name=' + encodeURIComponent(brainPick)).then(r => r.ok ? r.json() : null).then(YS.Hunter.upgrade).then(j => {
   if (j && YS.Hunter.fits(j)) { robotBrain = YS.Brain.load(j); robotBrain.name = brainPick; }
 }).catch(() => {}).then(startBots);
 else startBots();

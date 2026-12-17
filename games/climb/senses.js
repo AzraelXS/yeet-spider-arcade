@@ -17,6 +17,13 @@
 // sound is to a person), and the body knows itself: which way is down, how it moves, where it stands, its line, the
 // leap it is holding, where its aim points, how long since it ate, and what each foot touches. The leg hairs feel heat
 // too: a foot near a lit ring on the cooker's hob (cooker.js) reads less, and below 0 once it is hot (-1: on the ring).
+// Added later (2026-12-16), at the end so the numbers before them keep their places (hunter.js upgrade):
+//   silk: the eyes see web strands (the front and corner eyes, a wide view in front): the nearest SILK_N, each
+//     where it is nearest (bearing, distance) and which way it runs from there, away from the spider. A bridge across
+//     a gap is something it can see, and walk to
+//   edge: where the surface it stands on ends (a drop: an edge or a gap), looking along it ahead, ahead to each side
+//     and to each side: how near the edge is (0: none within EDGE_RANGE, 1: right at its feet). On a wall or a strand,
+//     along that
 (function (YS) {
   const { add, sub, mul, dot, len, norm, clamp } = YS.math;
   const { outF } = YS.climbMath, T = YS.CLIMB, KIT = YS.KITCHEN, L = T.L, DEG = Math.PI / 180;
@@ -30,6 +37,8 @@
     // the motion eyes: yaw from..to (degrees; 0 ahead, positive to the right)
     EYES: [{ name: 'ALE-L', from: -70, to: 10 }, { name: 'ALE-R', from: -10, to: 70 }, { name: 'PLE-L', from: -170, to: -55 }, { name: 'PLE-R', from: 55, to: 170 }],
     DEPTH: [[0, 0], [-10, 0], [10, 0], [0, -10], [0, 10]], // the front eyes' depth rays: [yaw, pitch] degrees
+    SILK_N: 2, SILK_CONE: 70 * DEG, SILK_RANGE: 80,    // strands seen: how many, half-angle (body frame), cm
+    EDGE: [0, -45, 45, -90, 90], EDGE_RANGE: 30, EDGE_STEP: 3, // where the surface ends: yaws (degrees), cm, cm a look
   };
 
   // ---- the layout of s.vec: groups of named numbers (the brain view labels its inputs with these) ----
@@ -42,8 +51,12 @@
   group('light', ['left', 'right']);
   group('body', ['down x', 'down y', 'down z', 'vel x', 'vel y', 'vel z', 'stick', 'air', 'hanging', 'on silk', 'on fan', 'on spider',
     'line', 'taut', 'line len', 'power', 'aiming', 'aim yaw', 'aim pitch', 'hungry', ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => 'foot ' + i)]);
+  for (let i = 0; i < S.SILK_N; i++) group('silk ' + (i + 1), ['seen', 'yaw', 'pitch', 'dist', 'runs x', 'runs y', 'runs z']);
+  group('edge', S.EDGE.map(y => `edge ${y}`));
   S.layout = layout; S.size = layout.length; S.at = at;
 
+  const EDGE_DROP = 2; // cm: a spot further than this from any surface is off the edge
+  const SILK_FELT = 1.5; // cm: a strand this near the eyes is underfoot, felt rather than seen
   const gauss = rnd => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
   const bulb = KIT.solids.find(s => s.o && s.o.lamp === 'bulb'), windowLure = KIT.lures.find(l => !l.lamp);
   const mid = b => b.min.map((v, i) => (v + b.max[i]) / 2);
@@ -186,6 +199,42 @@
       sp.line ? 1 : 0, sp.line && sp.line.taut ? 1 : 0, sp.lineLen() / T.LINE, d.charge >= 0 ? d.power() : 0, d.charge >= 0 ? 1 : 0,
       aimYaw / Math.PI, aimPitch / (Math.PI / 2), (d.energy != null ? 1 - d.energy : Math.min(1, (d.sinceAte || 0) / 60)), ...feet];
     body.forEach((x, i) => { v[o + i] = x; });
+
+    // ---- silk: the strands in view, nearest first. Each where it comes nearest the eye (in a wide view in front: the
+    // front eyes and the corner ones), and which way it runs from there (toward its further end) ----
+    const silk = [];
+    for (const st of sdf.strands) {
+      const ab = sub(st.b, st.a), l2 = dot(ab, ab) || 1, t = clamp(dot(sub(eye, st.a), ab) / l2, 0, 1), q = add(st.a, mul(ab, t));
+      const dist = len(sub(q, eye)); if (dist > S.SILK_RANGE) continue;
+      const b = bearing(q, 0); if (dist > SILK_FELT && Math.hypot(b.yaw, b.pitch) > S.SILK_CONE) continue; // (one underfoot is felt, wherever it is)
+      const far = len(sub(st.a, eye)) > len(sub(st.b, eye)) ? st.a : st.b, runs = norm(sub(far, q));
+      silk.push({ q, dist, yaw: b.yaw, pitch: b.pitch, runs: len(sub(far, q)) > 1e-3 ? inB(runs) : [0, 0, 0] });
+    }
+    silk.sort((a, b) => a.dist - b.dist);
+    out.silk = [];
+    for (const k of silk) {
+      if (out.silk.length >= S.SILK_N) break;
+      if (k.dist > SILK_FELT && !clear(k.q, k.dist)) continue;
+      const o = at['silk ' + (out.silk.length + 1)];
+      v[o] = 1; v[o + 1] = k.yaw / S.SILK_CONE; v[o + 2] = k.pitch / S.SILK_CONE; v[o + 3] = k.dist / S.SILK_RANGE; v[o + 4] = k.runs[0]; v[o + 5] = k.runs[1]; v[o + 6] = k.runs[2];
+      out.silk.push(k);
+    }
+
+    // ---- edges: along the surface it stands on, how far till there's nothing under its feet. Stepping out, a spot
+    // with no surface within EDGE_DROP of it is past the edge (a wall rising, or a corner, isn't one: there is surface) ----
+    out.edge = S.EDGE.map(() => 0);
+    if (sp.state === 'stick') {
+      const n = sp.up, fl = w => { const u = sub(w, mul(n, dot(w, n))), l = len(u); return l > 1e-4 ? mul(u, 1 / l) : null; };
+      const ahead = fl(F.z), side = fl(F.x);
+      if (ahead && side) S.EDGE.forEach((y, i) => {
+        const a = y * DEG, u = add(mul(ahead, Math.cos(a)), mul(side, -Math.sin(a))); // (yaw: + right, as the eyes)
+        for (let r = S.EDGE_STEP; r <= S.EDGE_RANGE + 1e-6; r += S.EDGE_STEP) {
+          const q = add(sp.p, mul(u, r)); // (the solids first, on their grid: the strands only where they've ended)
+          if (sdf.solid(q).d > EDGE_DROP && !sdf.strands.some(st => sdf.eval(st, q).d <= EDGE_DROP)) { out.edge[i] = 1 - (r - S.EDGE_STEP) / S.EDGE_RANGE; break; }
+        }
+        v[at.edge + i] = out.edge[i];
+      });
+    }
     out.body = { down, vel, state, onSilk: nearSilk, onFan: d.riding, onSpider, line: sp.line ? (sp.line.taut ? 'taut' : 'out') : null, power: d.charge >= 0 ? d.power() : null, aimYaw, aimPitch, feet, heat: Math.max(0, ...heats) };
     return out;
   };
@@ -204,6 +253,12 @@
       out.blips.push({ eye: e.name, yaw: Math.atan2(v[o + 1], v[o + 2]), pitch: v[o + 3] * Math.PI / 2, far: v[o + 4], speed: v[o + 5] });
     }
     if (v[at.buzz] > 0) out.buzz = { loud: v[at.buzz], yaw: Math.atan2(v[at.buzz + 1], v[at.buzz + 2]), pitch: v[at.buzz + 3] * Math.PI / 2 };
+    out.silk = [];
+    for (let i = 0; i < S.SILK_N; i++) {
+      const o = at['silk ' + (i + 1)]; if (!(v[o] > 0.5)) continue;
+      out.silk.push({ yaw: v[o + 1] * S.SILK_CONE, pitch: v[o + 2] * S.SILK_CONE, dist: v[o + 3] * S.SILK_RANGE, runs: [v[o + 4], v[o + 5], v[o + 6]] });
+    }
+    out.edge = S.EDGE.map((_, i) => v[at.edge + i] || 0);
     return out;
   };
 })(globalThis.YS = globalThis.YS || {});

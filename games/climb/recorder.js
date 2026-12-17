@@ -206,8 +206,8 @@
   };
   // the senses a part carries, back as numbers (-1..1)
   YS.ClimbReplay.senses = part => {
-    const s = atob(part.samples.senses), out = [], N = part.layout;
-    for (let i = 0; i < part.samples.n; i++) { const v = new Float32Array(N); for (let j = 0; j < N; j++) { const c = s.charCodeAt(i * N + j); v[j] = (c > 127 ? c - 256 : c) / 127; } out.push(v); }
+    const s = atob(part.samples.senses), out = [], N = part.layout, M = Math.max(N, YS.SENSES.size); // (older parts: the senses added since read 0, nothing seen)
+    for (let i = 0; i < part.samples.n; i++) { const v = new Float32Array(M); for (let j = 0; j < N; j++) { const c = s.charCodeAt(i * N + j); v[j] = (c > 127 ? c - 256 : c) / 127; } out.push(v); }
     return out;
   };
 })(globalThis.YS = globalThis.YS || {});

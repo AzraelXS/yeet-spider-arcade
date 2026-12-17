@@ -68,6 +68,15 @@
       // its front eyes look along the wall: it can't see back to the worktop, and the level starved every hunt)
       { name: 'a fly across the gap', flies: 1, gap: 6, light: 'any' },
       { name: 'flies across the gap', flies: 3, gap: null, light: 'any' },
+      // the web bridge (2026-12-16): from the trolley's top to the table, 49 cm out and 16 cm down: too far for any leap
+      // (a hop goes 30), and the walk round is down a leg, across the floor and up another. But a strand runs across,
+      // left there (not the spider's own, so it doesn't count toward its 34 and it can't snip it): walking onto it and
+      // along it gets there in some 5 s. Its eyes see silk, and where the edge is (senses.js), so it can find it. The
+      // spider starts on the trolley by the far edge facing the table; its flies sit on the other side from it, so it
+      // crosses both ways. First, a stepping stone: the bridge straight in front of it and the fly at its far end
+      // (bridge: cm either way along the edge the fly may be from it); then the bridge anywhere along, flies anywhere
+      { name: 'a fly over the web bridge', flies: 1, bridge: 3, light: 'any' },
+      { name: 'flies over the web bridge', flies: 3, bridge: null, light: 'any' },
       // the last level, where all the drills come together (2026-12-12): the whole kitchen as the Fly hunt has it, the
       // hob lit or not too. Practice gets here past the gap and stays (the levels below are its review: practise, in
       // the gym), so a brain that has learnt its moves spends most of its practice where it will hunt for real. Before,
@@ -82,7 +91,8 @@
     // 0.95: the robot 1.57, swinging down onto them. Both with frightened flies coming back, WALL_BACK)
     // The gap's two: 3.3 and 5.8 (the steady robot 5.51 and 9.63, hopping across)
     // The last level has nowhere further to go: its number is a yardstick (how far along the brain's curve shows it)
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8, 2],
+    // The web bridge's two: first guesses, to be measured (no scripted robot uses the bridge yet)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8, 1.5, 1, 2],
   };
 
   YS.ClimbEnv = function (opt = {}) {
@@ -136,6 +146,25 @@
       }
       return false;
     }
+    // the web bridge's (lv.bridge): the trolley's top by its far edge, and the table by its near edge, across from it.
+    // Flies sit on the other side from the spider (as for the gap), x along the edge: lv.bridge cm either way of the
+    // bridge's foot (null: anywhere along the trolley's width)
+    const BRIDGE = { x: [20, 50], top: [91, -47], table: [75, 8], topBand: [-68, -52], tableBand: [12, 26] }; // (its ends 3 cm in on each top: one at the very edge walked the spider over it, down the table's side)
+    const bridgeAt = lv => 'bridge' in lv;
+    const onTable = p => p[2] > -20; // (past halfway across)
+    let bridgeX = 35;
+    function bridgePerch(fl) {
+      const sp = env.d.sp, M = env.match, r = env.rnd, w = lv.bridge, X = TROLLEY.x;
+      for (let i = 0; i < 40; i++) {
+        const table = !onTable(sp.p), band = table ? BRIDGE.tableBand : BRIDGE.topBand, y = table ? BRIDGE.table[0] : BRIDGE.top[0];
+        const x = w == null ? X[0] + 2 + r() * (X[1] - X[0] - 4) : bridgeX + w * (r() * 2 - 1);
+        const s = M.sdf.onSurface([x, y + 2, band[0] + r() * (band[1] - band[0])]), at = add(s.p, mul(s.n, 0.12 * L));
+        if (s.n[1] < 0.95 || Math.abs(M.sdf.solid(at).d - 0.12 * L) > 0.05 * L) continue;
+        Object.assign(fl, { state: 'land', p: at, up: s.n, v: [0, 0, 0], spot: null, timer: Infinity, alarm: -1, calm: false, wary: 1, gold: false, feel: 0 });
+        return true;
+      }
+      return false;
+    }
     function wallPerch(fl, start) {
       const d = env.d, sp = d.sp, M = env.match, r = env.rnd, n = sp.up, [lo, hi] = lv.wall;
       if (Math.abs(n[1]) > 0.3) return false; // (not on a wall just now: it comes back when the spider is)
@@ -163,16 +192,24 @@
       for (let i = 0; lv.wall && i < 8; i++) { const at = wallStart(); if (!at) break; const c = M.climber(at); if (Math.abs(c.up[1]) < 0.1) { sp = c; sp.f = norm(flat([0, -1, 0], sp.up)); break; } }
       // the gap: on the worktop by its edge, facing the trolley across it
       if (gapAt(lv)) { sp = M.climber([TROLLEY.x[0] + 4 + rnd() * (TROLLEY.x[1] - TROLLEY.x[0] - 8), TROLLEY.y + 1, TROLLEY.z - 4 - rnd() * 4]); sp.f = [0, 0, 1]; }
+      // the web bridge: the strand across, and the spider on the trolley by its far edge (in front of the bridge first,
+      // anywhere along after), facing the table
+      if (bridgeAt(lv)) {
+        bridgeX = BRIDGE.x[0] + rnd() * (BRIDGE.x[1] - BRIDGE.x[0]);
+        M.sdf.strands.push({ type: 'cap', a: [bridgeX, BRIDGE.top[0], BRIDGE.top[1]], b: [bridgeX, BRIDGE.table[0], BRIDGE.table[1]], r: T.SILK, id: 'bridge', web: null, mine: false });
+        const x = lv.bridge != null ? bridgeX : TROLLEY.x[0] + 3 + rnd() * (TROLLEY.x[1] - TROLLEY.x[0] - 6);
+        sp = M.climber([x, BRIDGE.top[0] + 1, BRIDGE.top[1] - 2 - rnd() * 4]); sp.f = [0, 0, 1];
+      }
       sp.web = null;
       const d = env.d = M.add(YS.ClimbDriver(sp, M, { rnd }));
       if (lv.wall && Math.abs(sp.up[1]) < 0.1) { d.aim.up = sp.up.slice(); d.aim.h = sp.f.slice(); d.aim.pitch = 0; }
-      else if (gapAt(lv)) { d.aim.up = [0, 1, 0]; d.aim.h = norm([(rnd() - 0.5) * 0.3, 0, 1]); d.aim.pitch = 0; } // (facing across, about)
+      else if (gapAt(lv) || bridgeAt(lv)) { d.aim.up = [0, 1, 0]; d.aim.h = norm([(rnd() - 0.5) * 0.3, 0, 1]); d.aim.pitch = 0; } // (facing across, about)
       else d.look(rnd() * 2 * Math.PI, 0); // facing anywhere
       const on = v => v === 'any' ? rnd() < 0.5 : !!v;
       if (M.fan.light !== on(lv.light === undefined ? true : lv.light)) M.fan.flip('light');
       if (M.fan.spin !== on(lv.fan)) M.fan.flip('fan');
       M.cooker.set(on(lv.hob)); // (the hob: off, but on the last level)
-      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); });
+      if (lv.flies) M.flies.list.forEach((fl, i) => { if (i >= lv.flies) park(fl); else if (lv.near) perch(fl, lv.calm, lv.wary); else if (lv.wall) wallPerch(fl, true) || park(fl); else if (gapAt(lv)) gapPerch(fl) || park(fl); else if (bridgeAt(lv)) bridgePerch(fl) || park(fl); });
       d.energy = 1; d.sinceAte = 0; K = YS.ClimbPounce(d); pouncing = false;
       env.coach = null; env.steps = 0; env.t = 0; flipT = -E.FLIP_EVERY; fallFrom = null; inAir = false; leapt = false; landedT = 0; aimed = false;
       env.info = { caught: 0, gold: 0, pounces: 0, leaps: 0, falls: 0, flings: 0, flips: 0, burns: 0, wild: 0, webs: 0, turn: 0, steps: 0, level, seed: env.seed };
@@ -280,12 +317,13 @@
       if (lv.near) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') perch(fl, lv.calm, lv.wary) || park(fl);
       if (lv.wall) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') wallPerch(fl, false) || park(fl);
       if (gapAt(lv)) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') gapPerch(fl) || park(fl);
+      if (bridgeAt(lv)) for (const fl of M.flies.list.slice(0, lv.flies)) if (fl.state === 'gone') bridgePerch(fl) || park(fl);
       // and a fly frightened off one comes back to it after a couple of seconds' flying (else a spooked fly is gone for
       // good, somewhere about the kitchen, and a hunt is one try: a brain walking down at it, as it had learned to
       // elsewhere, spooked it in its first seconds and had nothing to learn from for the rest of the hunt)
-      if (lv.wall || gapAt(lv)) for (const fl of M.flies.list.slice(0, lv.flies)) {
+      if (lv.wall || gapAt(lv) || bridgeAt(lv)) for (const fl of M.flies.list.slice(0, lv.flies)) {
         fl.awayT = fl.state === 'fly' ? (fl.awayT || 0) + E.DT * E.REPEAT : 0;
-        if (fl.awayT > E.WALL_BACK) { fl.awayT = 0; (gapAt(lv) ? gapPerch : wallPerch)(fl, false); }
+        if (fl.awayT > E.WALL_BACK) { fl.awayT = 0; (gapAt(lv) ? gapPerch : bridgeAt(lv) ? bridgePerch : wallPerch)(fl, false); }
       }
       const done = d.energy <= 0 || env.t >= E.SECS;
       info.truncated = env.t >= E.SECS && d.energy > 0;

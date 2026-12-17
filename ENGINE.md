@@ -208,6 +208,10 @@ exactly the game a person does:
   and no practice level lights it). The scripted robot backs off and turns round when its feet get hot. `s.vec` is a
   `Float32Array(YS.SENSES.size)` laid out by `YS.SENSES.layout` (named and grouped, for a brain and its view).
   'hungry' is `1 - driver.energy` when the spider has an energy meter (env.js), else how long since it last ate.
+  Added at the end (so the numbers before keep their places): `silk` (the two nearest web strands in a wide view in
+  front, or underfoot: where, how far, which way each runs; `s.silk`) and `edge` (along the surface it stands on,
+  how near the drop is ahead, ahead to each side and to each side; `s.edge`). New senses always go at the end, with
+  an entry in hunter.js's `UPGRADES`, so kept brains and recordings still work.
 - **bots.js** `YS.BotPilot(driver, match, {level})`: the scripted hunter (snap round to movement, look, stalk,
   hold still and fix it, leap, snip the line), seeing only through its senses and acting only through the verbs.
   `YS.ClimbBot(match)` makes a whole robot friend (spider, driver, pilot, a random outfit and a name). In the game:
@@ -234,7 +238,10 @@ exactly the game a person does:
   decision, whoever drove it.
 - **engine/brain.js** `YS.Brain`: a small neural network (tanh layers, a plain last layer) in plain JS, with Adam
   (`trainer(net).add(x, grad)` ... `step()`), and `save` / `load` as JSON (the numbers as float32 in base64).
-- **hunter.js** `YS.Hunter` / `YS.BrainPilot`: a brain as a fly hunter. 117 senses in (plus, for brains made since
+- **hunter.js** `YS.Hunter` / `YS.BrainPilot`: a brain as a fly hunter. 136 senses in (117 before 2026-12-16:
+  `YS.Hunter.upgrade(brain)` gives an older brain the senses added since, with zero weights so it hunts just as it
+  did, and moves its levels past the ones put in below them; `upMeta(meta)` does the levels alone, for listings.
+  Call `upgrade` wherever a kept brain is loaded) (plus, for brains made since
   practice came in, `meta.memory: 'short'`, a 22-number memory, `YS.HUNTER.MEMORY`: what it meant to do last
   decision, what its front eyes last saw and how long ago, and how long it has been watching prey; `YS.Hunter.mind()`
   keeps it, `YS.Hunter.player(net)` plays with it), 10 outputs: walk x and y,
