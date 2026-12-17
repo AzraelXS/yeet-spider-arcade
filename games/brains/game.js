@@ -89,7 +89,7 @@ async function show() {
 // ---- a clip: a brain hunting in the training env, a frame at a time, drawn as the Fly hunt draws ----
 const CLIP_DECISIONS = 100; // 10 s
 function Clip(box) {
-  const canvas = box.querySelector('canvas'), g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085 });
+  const canvas = box.querySelector('canvas'), g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085, light: YS.KITCHEN.sun });
   if (!g) return null;
   const cam = YS.Camera({ fov: 60, near: 0.3 * L, far: 1400 }), count = box.querySelector('span');
   const C = { done: true, senses: [], acts: [] };
@@ -134,11 +134,14 @@ function Clip(box) {
     view.arm = room < view.arm ? room : view.arm + (room - view.arm) * damp(4, dt);
     cam.up = d.aim.up; cam.follow({ e: add(view.t, mul(f, -view.arm)), t: add(view.t, f) }, dt, Infinity);
     cam.update(g.resize(), dt);
+    const parts = S.spiderOf(sp, { squint: d.charge >= 0 || d.sneaking, eat: d.eatT }), fan = S.fanItems(M.fan), ck = S.cookerItems(M.cooker, M.t), flies = M.flies.parts(g, M.t);
+    const movers = [...parts, ...fan, ...ck, ...flies];
+    S.occlude([sp]); S.sun(sp.p, movers, M.fan, { fine: 1024, wide: 1024, lamp: 1024 }); S.view(cam, movers); // smaller maps: two clips play at once
     g.begin(cam);
-    g.drawAll(S.scenery); S.fan(M.fan); S.cooker(M.cooker, M.t); S.splash(M.splashes); S.strands(); S.lineOf(sp);
-    g.drawAll(S.spiderOf(sp, { squint: d.charge >= 0 || d.sneaking, eat: d.eatT }));
-    g.drawAll(M.flies.parts(g, M.t));
-    g.blended(() => { S.lampPool(M.fan); S.hobGlow(M.cooker); S.shadows(sp); });
+    g.drawAll(S.scenery); g.drawAll(fan); g.drawAll(ck); S.splash(M.splashes); S.strands(); S.lineOf(sp);
+    g.drawAll(parts);
+    g.drawAll(flies);
+    g.blended(() => S.hobGlow(M.cooker));
   }
   return C;
 }

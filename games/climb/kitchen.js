@@ -162,5 +162,8 @@
   // beside it that is red while the rings are on. hob: the height of the hob's glass (the rings sit on it)
   const cooker = { lever: [-120, 95], lamp: [-114, 95], face: -149, hob: 91 };
 
-  YS.KITCHEN = { solids, decor, lures, fan, cooker, mug: MUG, start: [-5, 91.3, -100] };
+  // the light: the sun shines in through the window (the only way in: walls and ceiling stop it) and lands on the
+  // table, and the lamp's bulb hangs under its shade over the table (fan.js switches it). window: the glass's opening
+  const sun = YS.math.norm([0.25, -0.75, -1]), window = { min: [-60, 110, Z - 1], max: [40, 190, Z] }, bulb = [0, 154, 50];
+  YS.KITCHEN = { solids, decor, lures, fan, cooker, mug: MUG, start: [-5, 91.3, -100], sun, window, bulb };
 })(globalThis.YS = globalThis.YS || {});

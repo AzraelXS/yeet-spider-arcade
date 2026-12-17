@@ -14,7 +14,7 @@ engine/              shared code, stitched into every game in the order listed i
   spider.js          YS.Spider: the creature (poses, gait, tone/stun, self-righting, wander, vision + obstacle avoidance, climbing, goTo, lookAt, launch)
   web.js             YS.Web: springy polar net pinned at the rim; anything landing on it sinks in and bounces
   prop.js            YS.Prop: small rigid objects (snacks...) to grab, throw, carry kinematically, hide
-  gfx.js             YS.Gfx: raw WebGL1 renderer, generated meshes, paint finishes + env cube map, palette, planar shadows, decor rocks
+  gfx.js             YS.Gfx: raw WebGL1 renderer, generated meshes, paint finishes + env cube map, palette, planar shadows, shadow maps, decor rocks
   spiderView.js      YS.spiderShape (the jumping-spider body: boxy carapace stations, face, eyes, mouth, abdomen) and
                      YS.spiderMeshes (its lofted meshes); YS.spiderParts: the plain robot look (replaced by look.js below)
   camera.js          YS.Camera: smoothed follow rig, shake, project/ray/planePoint; YS.orbit helper
@@ -195,8 +195,16 @@ exactly the game a person does:
   (`YS.Hunter.player(net).act(senses, keep)`), and the game runs at a quarter speed (Slow-mo; hunting alone only).
   Tap a neuron: what it sees or does, or for a thinking one, what it listens to most and its three strongest
   moments (a second or more apart; their senses drawn by the eye view, `YS.SpiderSenses.decode(vec)`).
-- **scene.js** `YS.ClimbScene(g, sdf)`: the drawing helpers (kitchen shapes, silk, lines, shadows, the fading
+- **scene.js** `YS.ClimbScene(g, sdf)`: the drawing helpers (kitchen shapes, silk, lines, the fading
   spider, `spiderOf(climber, {look, squint, eat})`), shared by the Fly hunt and the brains page's clips.
+  The light: `S.sun(focus, movers, fan, {fine, wide, lamp})` before `g.begin` each frame. The sun (make the Gfx with
+  `light: YS.KITCHEN.sun`) comes in only through the window: the walls and ceiling cast too, with a hole at
+  `KITCHEN.window`, so it lands as a patch with the glazing bars' cross in it; a wide map covers the room, a fine one
+  30 cm across follows `focus`; `g.fill` lets some of it into the shade (sky light). The lamp (`KITCHEN.bulb`) is a
+  shadowed spotlight while `fan.light` is on. `S.occlude(climbers)` (each frame, every spider in the room) makes
+  their bodies shut out the sky's soft light near them, so a spider out of the sun still sits on its surface.
+  `S.view(cam, movers)` (after `cam.update`) gives everything else its nooks: screen-space occlusion. Casters: the still kitchen plus `movers` (spiders, flies,
+  `S.fanItems(fan)`, `S.cookerItems(cooker, t)`).
 - **senses.js** `YS.SpiderSenses(match, driver, {noise})`: what one spider can tell, the way a jumping spider can:
   the big front eyes (a narrow cone, tipped up or down as the spider looks, `driver.tilt()`: what, exactly where, how
   far, still things too, plus depth straight ahead; `s.tilt`), the
@@ -425,3 +433,19 @@ knee, ankle and palp joint balls (`null` = the steel `YS.palette.joint`).
 (`fin` 0 glossy · 1 metal · 2 mirror · 3 iridescent, `glit` 1 = glitter; both default to tags `YS.look.colour` puts on the colour array;
 metal and mirror reflect a cube map generated at startup),
 `YS.palette`.
+**Shadow maps** (everything shading everything, itself included, on any surface; `g.shadows(items)` above is the
+cheaper flat-floor kind): `m = g.shadowMap(size)` (null if the GPU can't), `m.render(items, box)` with
+`box = g.lightBox(min, max, pad)` (or `{c, r, d}`: centre, half width, half depth along the light), then put maps
+in `g.sun = {fine, wide}` and `g.begin` hands them to the shader: inside `fine` it's used, outside it `wide`, a soft
+blend between. `g.fill` (0..1): how much of the main light still reaches what those maps shade. A lamp:
+`g.lamp = {p, c, reach, cone: [full, edge], map}`, a spotlight pointing straight down (cone angles in radians from
+straight down, `c` its colour, fading with distance past `reach`), shadowed by `map.renderSpot(items, {p, half, far})`
+(a perspective map storing distance from `p`). Occlusion: `g.occluders = [[x, y, z, r], ...]` (up to 24 balls)
+darken the ambient and sky light (not the sun's or lamp's, which have their maps) near them, `g.aoK` how much.
+Screen-space occlusion (every nook, anything on screen): set `g.ssao.k` (how dark, 0 off), then each frame
+`g.viewDepth(items, cam)` after `cam.update` and before `g.begin`: it draws the view's distances at half size, works
+out how much of the half ball over each pixel's surface is blocked (radius `g.ssao.r` = [cm per cm from the camera,
+least, most], contrast `g.ssao.c`), blurs that without crossing edges, and `g.begin` hands it to the shader. Call `render`/`renderSpot` before `g.begin` (they draw into their own
+framebuffer). Glows (`e >= 0.5`), `o.noCast`
+and see-through items (`alpha < 0.5`) cast none. Depth is packed in RGBA8 (no extensions needed); the samplers are
+`highp`, else the packed depth is read too coarsely and surfaces stripe with false shadow.

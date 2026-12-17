@@ -13,11 +13,11 @@ const sp = match.climber(KIT.start), me = match.add(YS.ClimbDriver(sp, match, { 
 const crew = match.crew = YS.ClimbTogether(sp, sdf, flies, n => { if (sp.state === 'stick' && !sp.line && len(sub(sp.p, startAt(0))) < L) sp.place(startAt(n)); }, fan, { cooker: match.cooker });
 
 const canvas = document.getElementById('c'), $ = id => document.getElementById(id);
-const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085 });
+const g = YS.Gfx(canvas, { fog: [0.16, 0.2, 0.24], fogK: 0.00085, light: YS.KITCHEN.sun });
 if (!g) { $('status').textContent = 'WebGL is not available in this browser.'; throw 0; }
 
 // drawing the kitchen and the spiders (scene.js)
-const S = YS.ClimbScene(g, sdf), { disc, shadows, lit, lineOf, drawSpider } = S;
+const S = YS.ClimbScene(g, sdf), { disc, lit, lineOf, drawSpider } = S;
 
 // ---- camera: rolls with the spider. h = where the view is headed, kept perpendicular to up as both turn over edges ----
 // the camera keeps to the spider's scale (L: distances as first tuned for a bigger spider); zoomed out it can pull
@@ -462,27 +462,27 @@ YS.loop(dt => {
   tallyBrains(step);
   moveCamera(dt);
   const parts = lit(YS.spiderParts(g, sp.rig, sp.pose(), { squint: me.charge >= 0 || me.sneaking ? 0.4 : 0, fang: me.eatT > 0 ? 0.5 + 0.5 * Math.sin(me.eatT * 30) : 0 }), sp);
+  // the others playing (together.js): dressed in their own outfits, trailing their own silk
+  const crewSp = [...crew.others(), ...robots.map(b => b.o)], drivenO = drivenBot && drivenBot.o;
+  const crewParts = crewSp.map(o => lit(YS.spiderParts(g, o.c.rig, o.c.pose(), { look: o.look, squint: o.squint ? 0.4 : 0, fang: o.eat > 0 ? 0.5 + 0.5 * Math.sin(o.eat * 30) : 0 }), o.c));
+  const fanItems = S.fanItems(fan), cookerItems = S.cookerItems(match.cooker, match.t), flyItems = flies.parts(g, match.t);
+  S.occlude([sp, ...crewSp.map(o => o.c)]);
+  const movers = [...parts, ...crewParts.flat(), ...fanItems, ...cookerItems, ...flyItems];
+  S.sun(driven.sp.p, movers, fan); S.view(cam, movers); // the light, shadows and nooks, before the frame
   g.begin(cam);
   g.drawAll(S.scenery);
-  S.fan(fan);
-  S.cooker(match.cooker, match.t);
+  g.drawAll(fanItems);
+  g.drawAll(cookerItems);
   S.splash(match.splashes);
   S.strands();
   lineOf(sp);
-  // the others playing (together.js): dressed in their own outfits, trailing their own silk
-  const crewSp = [...crew.others(), ...robots.map(b => b.o)], drivenO = drivenBot && drivenBot.o;
-  for (const o of crewSp) {
-    if (o === drivenO) continue; // drawn last, fading like the player's own
-    g.drawAll(lit(YS.spiderParts(g, o.c.rig, o.c.pose(), { look: o.look, squint: o.squint ? 0.4 : 0, fang: o.eat > 0 ? 0.5 + 0.5 * Math.sin(o.eat * 30) : 0 }), o.c));
+  crewSp.forEach((o, i) => {
+    if (o !== drivenO) g.drawAll(crewParts[i]); // the one being driven is drawn last, fading like the player's own
     lineOf(o.c, o.look.web);
-  }
-  if (drivenO) lineOf(drivenO.c, drivenO.look.web);
-  for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
-  g.drawAll(flies.parts(g, match.t));
-  g.blended(() => {
-    S.lampPool(fan); S.hobGlow(match.cooker);
-    shadows(sp); for (const o of crewSp) shadows(o.c);
   });
+  for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
+  g.drawAll(flyItems);
+  g.blended(() => S.hobGlow(match.cooker));
   const D = driven, Dsp = D.sp;
   if (D.charge >= 0) {
     const a = Dsp.predict(Dsp.p, Dsp.leapV(viewFwd(), D.power()));
@@ -496,7 +496,7 @@ YS.loop(dt => {
   ghost += (want - ghost) * damp(10, dt);
   if (drivenO) {
     g.drawAll(parts);
-    drawSpider(lit(YS.spiderParts(g, drivenO.c.rig, drivenO.c.pose(), { look: drivenO.look, squint: drivenO.squint ? 0.4 : 0, fang: drivenO.eat > 0 ? 0.5 + 0.5 * Math.sin(drivenO.eat * 30) : 0 }), drivenO.c), ghost);
+    drawSpider(crewParts[crewSp.indexOf(drivenO)], ghost);
   } else drawSpider(parts, ghost);
   pointer();
   crew.label(cam, canvas.clientWidth, canvas.clientHeight); labelRobots();
@@ -506,5 +506,5 @@ YS.loop(dt => {
   brainTick(dt);
   hud();
 });
-YS.climbGame = { fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, home, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
+YS.climbGame = { g, S, fan, flip, ghost: () => ghost, pad, ups, sp, sdf, view, cam, keys, reset, flies, crew, caught: () => me.caught, match, me, pilot, rec, robots, robot, home, wheel, treat, eyes, brain: brainOpen, get brainOf() { return brainOf; }, brainView, get tops() { return tops; },  get eyesOf() { return eyesOf; }, get driven() { return driven; } };
 }

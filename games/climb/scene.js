@@ -2,7 +2,8 @@
 // clips (games/brains). Only drawing: nothing here moves anything.
 //   const S = YS.ClimbScene(g, sdf)      g: YS.Gfx, sdf: the match's (sdf.js)
 //   S.shape(solid) -> draw items         S.scenery: the still kitchen, made once
-//   S.silk(a, b, r, glow, web)  S.lineOf(climber, web)  S.disc(p, n, r, colour, alpha, e)  S.shadows(climber)
+//   S.silk(a, b, r, glow, web)  S.lineOf(climber, web)  S.disc(p, n, r, colour, alpha, e)
+//   S.sun(focus, movers, opt)   the shadows: call before g.begin each frame (focus: where the sharp ones go)
 //   S.lit(parts, climber)       S.drawSpider(parts, alpha)   S.spiderOf(climber, {look, squint, eat})
 //   S.strands(), S.fan(fan)     the match's web strands and the fan's moving parts
 //   S.cooker(cooker, t), S.hobGlow(cooker)   the hob's rings (glowing while on), its switch, and crisped flies' smoke
@@ -22,18 +23,30 @@
     // the kitchen as drawn once at the start: everything but the lamp and the hob's rings (they light up) and what
     // fan.js and cooker.js add (they move)
     S.scenery = [...KIT.solids.filter(s => !(s.o && (s.o.lamp || s.o.burner))), ...KIT.decor].flatMap(S.shape);
-    S.fan = fan => g.drawAll(fan.shapes().flatMap(S.shape));
+    // what of the kitchen casts shadows: everything still, the walls and ceiling too, but with a hole where the window's
+    // glass is, so the sun only comes in through it (and its glazing bars throw a cross on the patch of sunlight)
+    const W = KIT.window, holed = s => {
+      const a = s.min, b = s.max;
+      if (b[2] < W.min[2] || a[2] > W.max[2] || b[0] < W.min[0] || a[0] > W.max[0] || b[1] < W.min[1] || a[1] > W.max[1]) return [s];
+      const part = (x0, y0, x1, y1) => ({ ...s, min: [x0, y0, a[2]], max: [x1, y1, b[2]] });
+      return [part(a[0], a[1], W.min[0], b[1]), part(W.max[0], a[1], b[0], b[1]), part(W.min[0], a[1], W.max[0], W.min[1]), part(W.min[0], W.max[1], W.max[0], b[1])];
+    };
+    const still = [...KIT.solids.filter(s => !(s.o && (s.o.lamp || s.o.burner))).flatMap(s => s.o && s.o.e >= 0.25 && s.type === 'box' ? holed(s) : [s]), ...KIT.decor].flatMap(S.shape);
+    S.fanItems = fan => fan.shapes().flatMap(S.shape);
+    S.fan = fan => g.drawAll(S.fanItems(fan));
     // the hob, and each fly it has burnt to a crisp: black all over, tumbling down and shrinking away (its smoke is
     // in hobGlow, which is drawn see-through)
     const CRISP = { body: [0.07, 0.06, 0.05], bodyO: { spec: 0.3 }, wing: [0.2, 0.2, 0.2], eye: [0.12, 0.1, 0.1], eyeGlow: 0 };
-    S.cooker = (ck, t) => {
-      g.drawAll(ck.shapes(t).flatMap(S.shape));
+    S.cooker = (ck, t) => g.drawAll(S.cookerItems(ck, t));
+    S.cookerItems = (ck, t) => {
+      const out = ck.shapes(t).flatMap(S.shape);
       for (const f of ck.puffs) {
         const k = f.t / 0.9; if (k >= 1) continue;
         const a = f.t * 9 + f.seed, c = Math.cos(a), sn = Math.sin(a), up = norm(add(mul(f.up, c), mul(f.fwd, sn))), z = norm(sub(f.fwd, mul(up, dot(f.fwd, up))));
         const o = sub(f.p, [0, 12 * f.t * f.t, 0]);
-        g.drawAll(YS.flyParts(g, { o, x: cross(up, z), y: up, z }, YS.FLIES.SCALE * (1 - k), { ...CRISP, flap: 0.05 }));
+        out.push(...YS.flyParts(g, { o, x: cross(up, z), y: up, z }, YS.FLIES.SCALE * (1 - k), { ...CRISP, flap: 0.05 }));
       }
+      return out;
     };
     // a spider in the coffee: a crown of brown drops jumps up out of the mug and falls back in
     const COFFEE = [0.3, 0.17, 0.09];
@@ -61,11 +74,30 @@
       const x = norm(cross(Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n)), z = cross(x, n);
       g.draw(g.M.ring, model(mul(x, r), mul(n, 0.01 * L), mul(z, r), add(p, mul(n, 0.03 * L))), c, { alpha, e });
     };
-    S.shadows = sp => { // the engine's shadows only know the floor; these sit on whatever the spider is on
-      const dark = [0.02, 0.03, 0.05], s = sdf.onSurface(sp.p), h = len(sub(sp.p, s.p)), Z = T.SIZE;
-      const flatness = r => { const x = norm(cross(Math.abs(s.n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], s.n)), z = cross(x, s.n); let m = 0; for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) m = Math.max(m, Math.abs(sdf.exact(add(s.p, add(mul(x, a), mul(z, b)))).d)); return m; };
-      if (h < 5 * L) { const a = 0.34 * (1 - h / (5 * L)) * clamp(1 - flatness(0.8 * Z) / (0.3 * Z), 0, 1); if (a > 0.02) S.disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
-      if (sp.state === 'stick') for (const ft of sp.feet) if (ft.t >= 1) S.disc(sub(ft.p, mul(ft.n, 0.08 * Z)), ft.n, 0.2 * Z, dark, 0.3, 0);
+    // the light (gfx.js shadow maps). The sun (g.light, from KIT.sun: make the Gfx with it) through the window: a wide
+    // map over the whole room, and a fine one 30 cm across round the focus (the spider the camera follows) for crisp
+    // legs that shade the spider's own body. Where it doesn't reach, a little of it still does: light from the sky.
+    // The lamp, while it's on: a warm spotlight down from the bulb, with shadows of its own.
+    // movers: the draw items that move this frame (spiders, flies, the fan, the cooker's bits). fan: fan.js's (the
+    // lamp's switch). opt.fine/opt.wide/opt.lamp: map sizes (texels)
+    const boxes = KIT.solids.filter(s => s.type === 'box'); // the room's box, walls and all (the window's wall must cast)
+    const ROOM = g.lightBox([0, 1, 2].map(k => Math.min(...boxes.map(s => s.min[k]))), [0, 1, 2].map(k => Math.max(...boxes.map(s => s.max[k]))), 2);
+    const LAMP = { p: KIT.bulb, c: [1.15, 0.86, 0.55], reach: 95, cone: [0.95, 1.12], map: null };
+    g.fill = 0.55;
+    // spiders sit on what they stand on: their bodies (each capsule's two ends, as balls) shut out the sky's light
+    // near them. climbers: every spider in the room
+    S.occlude = climbers => { g.occluders = climbers.flatMap(c => c.shapes().flatMap(s => [[...s.a, s.r], [...s.b, s.r]])); };
+    // ...and every nook of the room shades itself too (gfx.js g.ssao): what the camera sees, as distances, each frame
+    g.ssao.k = 0.75;
+    S.view = (cam, movers) => g.viewDepth(S.scenery.concat(movers), cam);
+    S.sun = (focus, movers, fan, opt = {}) => {
+      const sun = g.sun;
+      if (sun.wide === null && !sun.tried) { sun.tried = true; sun.wide = g.shadowMap(opt.wide || 2048); sun.fine = g.shadowMap(opt.fine || 2048); LAMP.map = g.shadowMap(opt.lamp || 2048); }
+      const all = still.concat(movers);
+      if (sun.wide) sun.wide.render(all, ROOM);
+      if (sun.fine) { const Ld = g.light, c = sub(focus, mul(Ld, dot(Ld, sub(focus, ROOM.c)))); sun.fine.render(all, { c, r: 15, d: ROOM.d }); }
+      g.lamp = fan.light ? LAMP : null;
+      if (fan.light && LAMP.map) LAMP.map.renderSpot(all, { p: LAMP.p, half: 1.15, far: 300 });
     };
     // silk in the outfit's web colour (the wardrobe's web, the feeder's glow jelly); the factory web is glow-jelly cyan.
     // Rainbow and cotton candy are cut into short pieces so their colour bands drift along each thread.
@@ -104,8 +136,6 @@
       g.blended(() => { for (const it of parts) g.draw(it[0], it[1], it[2], { ...it[3], alpha: a }); });
       gl.depthFunc(gl.LESS);
     };
-    // the lamp's pool of light on the table
-    S.lampPool = fan => { if (fan.light) S.disc([KIT.fan.hub[0], 75, KIT.fan.hub[2]], [0, 1, 0], 32, [1, 0.86, 0.55], 0.13); };
     return S;
   };
 })(globalThis.YS = globalThis.YS || {});
