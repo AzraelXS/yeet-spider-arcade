@@ -172,7 +172,7 @@
     // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector, face: a world
     // direction to face while walking (crab walk: sideways, or backwards, still facing it), else where it walks} ----
     function stick(dt, inp) {
-      const want = mul(flat(inp.move, C.n), T.SPEED);
+      const want = feel(mul(flat(inp.move, C.n), T.SPEED));
       C.v = lerp(flat(C.v, C.n), want, damp(T.ACCEL, dt));
       const before = C.p, s = settle(add(C.p, mul(C.v, dt)));
       if (s.off > 0.4 * SIZE) { C.leap([0, 0, 0]); return; } // what it stood on is gone
@@ -184,6 +184,27 @@
       }
       C.p = s.p; C.n = s.n; C.v = q(C.v);
       if (len(inp.move) > 0.05) face(inp.face || C.v, 10, dt);
+    }
+    // the legs feel silk: walking along a strand (within GRAB of it, and heading its way) that leaves the surface just
+    // ahead, the walk bends sideways onto it, as legs a body's length out find the line. Without this only the body's
+    // middle counted, and a strand could be stepped onto only dead in line with it, to a few millimetres: 5 mm off,
+    // a spider walking at a bridge went over the edge beside it (2026-12-16)
+    const GRAB = 2.5, AHEAD = 2, PULL = 8;
+    function feel(want) {
+      const sp = len(want); if (sp < 1 || !sdf.strands.length) return want;
+      const w = mul(want, 1 / sp);
+      for (const st of sdf.strands) {
+        const ab = sub(st.b, st.a), l = len(ab); if (l < AHEAD + 1) continue;
+        const u = mul(ab, 1 / l), t = clamp(dot(sub(C.p, st.a), u), 0, l), q = add(st.a, mul(u, t)), r = sub(q, C.p);
+        if (len(r) > GRAB) continue;
+        const along = dot(u, w), sgn = Math.sign(along); if (Math.abs(along) < 0.7) continue;
+        const ahead = clamp(t + sgn * AHEAD, 0, l); if (Math.abs(ahead - t) < AHEAD - 1e-6) continue; // (off its end: nothing to follow)
+        if (sdf.solid(add(st.a, mul(u, ahead))).d < 0.5) continue; // (lying on the surface there: the surface does)
+        const side = flat(flat(r, C.n), w); // (how far off its line, across the walk)
+        const e = len(side); if (e < 0.05) return want;
+        return add(want, mul(side, Math.min(3 * sp, PULL * e) / e)); // (sideways, PULL cm/s a cm off, at most three times the walk)
+      }
+      return want;
     }
     function face(dir, rate, dt) {
       const d = flat(dir, C.up); if (len(d) < 0.1) return;

@@ -104,7 +104,7 @@ function bench({ level = ENV.LEVELS.length - 1, policy = 'scripted', hunts = 28,
 
 // ---- teaching a brain by copying ----
 const workerCount = () => Math.max(1, Math.min(32, +$('workers').value || 1));
-const LEVELS = [0, 1, 2, 3, 0, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11]; // the scripted robot is at its best on the easy ones: more of those (and the walls twice: a swing is a few moments in a long wait)
+const LEVELS = [0, 1, 2, 3, 0, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10, 11, 12, 13]; // the scripted robot is at its best on the easy ones: more of those (and the walls twice: a swing is a few moments in a long wait; and the web bridges, since it walks them, 2026-12-16)
 // the scripted robot hunting, in every worker at once: -> [{obs, tgt, n}], one per worker (each covers every level)
 function gatherScripted(total, how = { t: 'gather' }, salt = 0) {
   const W = workerCount(), each = Math.ceil(total / W);

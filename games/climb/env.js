@@ -91,8 +91,8 @@
     // 0.95: the robot 1.57, swinging down onto them. Both with frightened flies coming back, WALL_BACK)
     // The gap's two: 3.3 and 5.8 (the steady robot 5.51 and 9.63, hopping across)
     // The last level has nowhere further to go: its number is a yardstick (how far along the brain's curve shows it)
-    // The web bridge's two: first guesses, to be measured (no scripted robot uses the bridge yet)
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8, 1.5, 1, 2],
+    // The web bridge's two: 0.7 and 1.55 (the steady robot 1.17 and 2.61, walking over, 2026-12-16)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8, 0.7, 1.55, 2],
   };
 
   YS.ClimbEnv = function (opt = {}) {

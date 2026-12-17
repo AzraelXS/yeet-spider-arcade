@@ -2484,7 +2484,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // ---- one substep. inp: {move: world direction (length 0..1), reel: -1..1, swing: world vector, face: a world
     // direction to face while walking (crab walk: sideways, or backwards, still facing it), else where it walks} ----
     function stick(dt, inp) {
-      const want = mul(flat(inp.move, C.n), T.SPEED);
+      const want = feel(mul(flat(inp.move, C.n), T.SPEED));
       C.v = lerp(flat(C.v, C.n), want, damp(T.ACCEL, dt));
       const before = C.p, s = settle(add(C.p, mul(C.v, dt)));
       if (s.off > 0.4 * SIZE) { C.leap([0, 0, 0]); return; } // what it stood on is gone
@@ -2496,6 +2496,27 @@ gl_FragColor=vec4(col,uAlpha);}`;
       }
       C.p = s.p; C.n = s.n; C.v = q(C.v);
       if (len(inp.move) > 0.05) face(inp.face || C.v, 10, dt);
+    }
+    // the legs feel silk: walking along a strand (within GRAB of it, and heading its way) that leaves the surface just
+    // ahead, the walk bends sideways onto it, as legs a body's length out find the line. Without this only the body's
+    // middle counted, and a strand could be stepped onto only dead in line with it, to a few millimetres: 5 mm off,
+    // a spider walking at a bridge went over the edge beside it (2026-12-16)
+    const GRAB = 2.5, AHEAD = 2, PULL = 8;
+    function feel(want) {
+      const sp = len(want); if (sp < 1 || !sdf.strands.length) return want;
+      const w = mul(want, 1 / sp);
+      for (const st of sdf.strands) {
+        const ab = sub(st.b, st.a), l = len(ab); if (l < AHEAD + 1) continue;
+        const u = mul(ab, 1 / l), t = clamp(dot(sub(C.p, st.a), u), 0, l), q = add(st.a, mul(u, t)), r = sub(q, C.p);
+        if (len(r) > GRAB) continue;
+        const along = dot(u, w), sgn = Math.sign(along); if (Math.abs(along) < 0.7) continue;
+        const ahead = clamp(t + sgn * AHEAD, 0, l); if (Math.abs(ahead - t) < AHEAD - 1e-6) continue; // (off its end: nothing to follow)
+        if (sdf.solid(add(st.a, mul(u, ahead))).d < 0.5) continue; // (lying on the surface there: the surface does)
+        const side = flat(flat(r, C.n), w); // (how far off its line, across the walk)
+        const e = len(side); if (e < 0.05) return want;
+        return add(want, mul(side, Math.min(3 * sp, PULL * e) / e)); // (sideways, PULL cm/s a cm off, at most three times the walk)
+      }
+      return want;
     }
     function face(dir, rate, dt) {
       const d = flat(dir, C.up); if (len(d) < 0.1) return;
@@ -4029,6 +4050,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
 //   - near enough: work out a leap that lands on it (the same arc a person sees while aiming), glue a safety line,
 //     raise the front legs, power up, leap
 //   - landed: snip the line. Caught on the line: climb back up it
+//   - a fly across a gap too wide to leap, and a strand in view that runs that way: walk over on it
+//   - over a web bridge and nothing about there for a while: back over it
 //   - nothing to see: listen for a buzz and go that way; else wander toward the light (flies like the window and
 //     the lamp), stopping now and then to watch, since a still spider sees movement best
 //   - hot feet (a lit ring on the cooker's hob, felt through the leg hairs): back off and turn round
@@ -4051,6 +4074,13 @@ gl_FragColor=vec4(col,uAlpha);}`;
   // the stalk (k.lineUp's other half): a still fly out of a pounce's reach and within STALK_REACH cm, sneaking once
   // within STALK_SNEAK cm, for at most LINE_FOR s
   const STALK_REACH = 60, STALK_SNEAK = 8;
+  // the way back: LONELY s with nothing seen, heard or moving where it crossed to over a web bridge, and back over it
+  // it goes, to hunt where it was (a fly that landed over there, up on a higher top, is out of sight from below; a look
+  // right round now and then, tried first, cost it 5-15% of its flies on the levels with no bridge, 2026-12-16)
+  const LONELY = 16;
+  // the web bridge (BotPilot's bridgeWay): the longest a walk over one to a fly it saw may take, and how long it
+  // remembers where it saw a strand (s; it turns away from one to face a fly)
+  const BRIDGE_FOR = 25, SILK_KEEP = 120, STEP_ON = 8;
   const HOP_MIN = 6, HOP_MAX = 30, GAP = 3; // (aside: on a wall, a swing only comes back straight under where it took off: get right above the fly first)
   // cm: a still fly this far below (at least) and this near (at most) may be swung onto, landing this near it (out of a fly's notice of a spider landing, and in a pounce's reach)
 
@@ -4219,7 +4249,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       const r = sub(at, sp.p), l = len(r), u = mul(r, 1 / l);
       for (let t = Math.min(l, HOP_MAX) - 2; t >= HOP_MIN; t -= 2) {
         const q = add(sp.p, mul(u, t)), s = sp.sdf.onSurface(q);
-        if (len(sub(s.p, q)) < 2.5 && hopTo(s.p)) return true;
+        if (len(sub(s.p, q)) < 2.5 && sp.sdf.solid(s.p).d < 0.5 && hopTo(s.p)) return true; // (onto something solid: a spot on a strand, a web bridge, was a fall)
       }
       return false;
     }
@@ -4336,7 +4366,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     const K = YS.ClimbPounce(d); // its pounce (and its fixing a still fly with the front eyes)
     const B = { mode: 'wander', senses: null, axes: () => A, level: opt.level || 'normal', get plan() { return K.plan; }, set plan(v) { K.plan = v; } };
     // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, hotT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null;
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, hotT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null, route = null, quietT = 0, strands = [], back = null;
 
     // turn the aim by `yaw` (radians, + right) and set its pitch
     const turnBy = yaw => d.look(yaw, 0);
@@ -4347,6 +4377,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
     function think() {
       const s = B.senses = YS.SpiderSenses(match, d, { noise: lv.noise, rnd });
       A.x = A.y = 0; A.slow = A.sneak = false; B.lining = false;
+      remember(s);
       if (K.swinging) { B.mode = 'swinging'; return; }
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
@@ -4358,6 +4389,7 @@ gl_FragColor=vec4(col,uAlpha);}`;
       // a friend in front: wave hello now and then
       const pal = s.front.find(f => f.kind === 'spider' && f.dist < 30);
       if (pal && t - hiT > 25) { hiT = t; d.ups.play(1); }
+      if (prey || s.blips.length || s.buzz && s.buzz.loud > 0.02) quietT = 0; else quietT += 1 / lv.hz;
       if (prey) {
         memo = { at: prey.at, t };
         // on a wall, a still fly below: get straight above it, then swing down onto it (the pounce's wallWay)
@@ -4369,11 +4401,15 @@ gl_FragColor=vec4(col,uAlpha);}`;
         if (K.start(prey)) { B.mode = 'pounce'; return; }
         // a still fly across a gap, out of a pounce's reach but in a leap's: hop across to it (walking round is long)
         if (K.hop(null, prey)) { B.mode = 'hop'; return; }
+        // across a gap no hop gets over: over a bridge, if it has seen one that goes its way
+        if ((!prey.moving || prey.stuck) && prey.dist > HOP_MAX && K.across(sp.p, prey.at) && bridgeWay(s, prey.at)) return;
         B.mode = 'stalk'; B.lining = (!prey.moving || prey.stuck) && prey.dist <= STALK_REACH; // (what a brain presses leap for: the stalk instinct)
         turnBy(aimTurn(s, prey.yaw));
         A.y = prey.dist < 8 ? 0.35 : 0.55; A.sneak = prey.dist < 8; // under a run, which flies notice from further off
         return;
       }
+      if (route && bridgeWay(s)) return; // (out of sight now: on over the bridge, to where it was)
+      if (quietT > LONELY && back) { route = { at: back, t, q: null, u: null, from: sp.p.slice() }; back = null; quietT = 0; if (bridgeWay(s)) return; }
       if (still > 0) { still -= 1 / lv.hz; B.mode = 'watching'; }
       // movement in a side eye (or a fly seen just now): snap round to it, then hold still a moment to look
       const blip = s.blips.slice().sort((a, b) => a.far - b.far || b.speed - a.speed)[0];
@@ -4401,6 +4437,65 @@ gl_FragColor=vec4(col,uAlpha);}`;
       else if ((stuckT += 1 / lv.hz) > 6) { stuckT = 0; turnBy(Math.PI * (0.5 + rnd())); pitchTo(0.5); if (!sp.line) d.glue(); d.aimDown(); B.plan = { power: 0.5 + 0.4 * rnd() }; }
     }
     const maybePause = () => { if (rnd() < 0.012) still = lv.still * (1 + 2 * rnd()); };
+
+    // the web bridge: a fly across a gap no hop gets over, and a strand in view that runs its way: walk to the strand
+    // and along it (real ones walk their draglines back and forth). route: { at: where the fly was, t: since when,
+    // q, u: the strand, where it was nearest and which way it runs toward the fly }, kept till it is on the fly's
+    // side (nothing but air between: not across), or BRIDGE_FOR s go by. All from its senses: the strands it sees
+    // (senses.js silk) and where its front eyes put the fly, as for any stalk. true if it walks the bridge this decision
+    // the strands it has seen lately, where (q: a point on it) and which way they run (u), in the world: { q, u, t }
+    function remember(s) {
+      const F = s.frame;
+      for (const k of s.silk) {
+        const u = norm(add(add(mul(F.x, k.runs[0]), mul(F.y, k.runs[1])), mul(F.z, k.runs[2]))); if (!(len(u) > 0.5)) continue;
+        const same = strands.find(o => Math.abs(dot(o.u, u)) > 0.95 && len(flat(sub(k.q, o.q), o.u)) < 2);
+        if (same) { same.q = k.q; same.u = u; same.t = t; } else strands.push({ q: k.q, u, t });
+      }
+      strands = strands.filter(o => t - o.t < SILK_KEEP).slice(-6);
+    }
+    function bridgeWay(s, at) {
+      if (at) { if (!route) route = { at, t, q: null, u: null, from: sp.p.slice() }; else if (len(sub(route.at, at)) > 3) { route.at = at; route.t = t; } } // (another look, or another fly: where it goes, not how)
+      if (!route) return false;
+      if (t - route.t > BRIDGE_FOR || !s.body.onSilk && !K.across(sp.p, route.at)) { // (over, and off the silk: on the fly's side; or given up)
+        if (t - route.t <= BRIDGE_FOR && route.crossed) { back = route.from; quietT = 0; } // (the way back, for later)
+        route = null; return false;
+      }
+      const way = (q, u) => { const g = sub(route.at, q), o = dot(u, g) >= 0 ? u : mul(u, -1); return len(g) > 1 && dot(o, norm(g)) > 0.5 ? o : null; };
+      if (s.body.onSilk) { // on it: on toward the fly (aimed straight at it: the silk takes it along, and where two
+        // strands meet, onto the one going its way; a strand's own way there may be off its end, 2026-12-16)
+        aimAt(route.at); route.crossed = true; B.mode = 'on the bridge'; A.y = len(sub(route.at, sp.p)) < 30 ? 0.5 : 0.8; return true; // (slower near the fly: flies notice a running spider)
+      }
+      let best = null; // (the nearest it has seen lately that runs the fly's way)
+      for (const o of strands) { const u = !o.bad && way(o.q, o.u), r = len(sub(o.q, sp.p)); if (u && (!best || r < best.dist)) best = { q: o.q, u, dist: r, o }; }
+      if (best) { // (the same strand seen from somewhere else: the same foot. Another: line up afresh)
+        const foot = footOf(best.q, best.u);
+        if (![6, 9, 12].some(r => sp.sdf.solid(add(foot, mul(best.u, r))).d > 1.5)) { best.o.bad = true; return false; } // (one that doesn't leave the surface, out over a gap: no bridge)
+        if (!route.q || len(sub(foot, route.foot)) > 3 || dot(best.u, route.u) < 0.95) route.on = false;
+        route.q = best.q; route.u = best.u; route.foot = foot; route.strand = best.o;
+      }
+      if (!route.q) { if (at) route = null; return false; } // (no strand its way seen: the stalk, as before)
+      // line up behind its foot first, then face along it and step on (coming at it from the side, it walked past it, over
+      // the edge it starts from); stepping on that hasn't got it onto the silk in STEP_ON s: line up again
+      const along = norm(flat(route.u, sp.up)), stage = sub(route.foot, mul(along, 4)), r = len(flat(sub(stage, sp.p), sp.up));
+      if (route.on && t - route.on > STEP_ON) { // (twice, and that's not a strand it gets onto: forget it)
+        route.on = false;
+        if ((route.tries = (route.tries || 0) + 1) >= 2) { route.strand.bad = true; route = null; return false; }
+      }
+      if (!route.on && r < 1.5) route.on = t + 1e-6; // (when it began stepping on)
+      // (turning on the spot first, a tiny step at a time, then walking: turning as it walked, it swung wide of the strand)
+      const facing = w => dot(norm(flat(sp.f, sp.up)), w) > Math.cos(25 * DEG);
+      if (route.on) { aimAt(add(route.foot, mul(route.u, 10))); B.mode = 'onto the bridge'; A.y = facing(along) ? 0.4 : 0.12; return true; }
+      aimAt(stage); B.mode = 'to the bridge'; A.y = r < 3 && !facing(norm(flat(sub(stage, sp.p), sp.up))) ? 0.12 : r < 6 ? 0.4 : 0.6; return true;
+    }
+    // where a strand seen at q, running u (toward the fly), comes down to a surface on the near side: its foot. Back
+    // along it from q to where it first runs within a cm of a surface, and on back as far as it stays that near (the
+    // same foot from wherever it was seen: from in front of its end, q is out past the edge)
+    const footOf = (q, u) => {
+      let r = 0; while (r <= 60 && sp.sdf.solid(sub(q, mul(u, r))).d >= 1) r += 0.5;
+      if (r > 60) return q;
+      while (r <= 70 && Math.abs(sp.sdf.solid(sub(q, mul(u, r + 0.5))).d) < 1) r += 0.5; // (not into it, where one ends on a surface it slopes down to)
+      return sub(q, mul(u, r));
+    };
 
     B.poll = dt => {
       t += dt;
@@ -4525,8 +4620,8 @@ gl_FragColor=vec4(col,uAlpha);}`;
     // 0.95: the robot 1.57, swinging down onto them. Both with frightened flies coming back, WALL_BACK)
     // The gap's two: 3.3 and 5.8 (the steady robot 5.51 and 9.63, hopping across)
     // The last level has nowhere further to go: its number is a yardstick (how far along the brain's curve shows it)
-    // The web bridge's two: first guesses, to be measured (no scripted robot uses the bridge yet)
-    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8, 1.5, 1, 2],
+    // The web bridge's two: 0.7 and 1.55 (the steady robot 1.17 and 2.61, walking over, 2026-12-16)
+    CURRICULUM: [6, 3, 1.75, 1.5, 0.2, 0.35, 0.35, 0.6, 1.2, 0.95, 3.3, 5.8, 0.7, 1.55, 2],
   };
 
   YS.ClimbEnv = function (opt = {}) {
