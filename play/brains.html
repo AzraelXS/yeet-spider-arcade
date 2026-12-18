@@ -4304,6 +4304,11 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
   // it goes, to hunt where it was (a fly that landed over there, up on a higher top, is out of sight from below; a look
   // right round now and then, tried first, cost it 5-15% of its flies on the levels with no bridge, 2026-12-16)
   const LONELY = 16;
+  // the ceiling (2026-12-17): no fly sits up there (flies.js TOP), and a robot up there went round and round. The drop:
+  // a leap press on the ceiling with nothing to pounce on lets go straight down on a safety line (DROP_PITCH: as far from
+  // the ceiling as the aim tips), and the lowering instinct reels it down till it lands, on the table, the worktop or
+  // the floor, where the flies are. The scripted robot drops after CEILING_FOR s up there with nothing to hunt
+  const CEILING_UP = -0.7, DROP_PITCH = 1.3, DROP_POWER = 0.1, CEILING_FOR = 3;
   // the web bridge (BotPilot's bridgeWay): the longest a walk over one to a fly it saw may take, and how long it
   // remembers where it saw a strand (s; it turns away from one to face a fly)
   const BRIDGE_FOR = 25, SILK_KEEP = 120, STEP_ON = 8;
@@ -4455,7 +4460,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     let lining = null, seenBlips = [], target = null, targetT = -99, now = 0; // a brain's press it is lining up for: { t } (secs at it)
     // the safety line before every leap, as real jumping spiders always glue one: `mine` is the one an instinct glued,
     // for landed() to tidy away (a line the brain glued itself is its own business)
-    let mine = null;
+    let mine = null, drop = null; // drop: the line of a drop off the ceiling, while it lowers on it
     const safety = () => { if (!sp.line) { d.glue(); mine = sp.line; } };
     // the hop: leap across a gap to `at` (a spot on a surface), landing there; true if it found a leap that does
     function hopTo(at) {
@@ -4487,7 +4492,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       // landed with the line out, across a gap from where it was glued: fix it there, a strand to walk back on. An
       // instinct, a brain's and the scripted robot's alike (else a robot snips it, and a brain leaves it be)
       bridge() {
-        if (sp.state === 'air' || !sp.line || sp.line.taut || sp.hanging()) return false;
+        if (sp.state === 'air' || !sp.line || sp.line.taut || sp.hanging() || sp.line.drop) return false; // (a drop's line: no way back up wanted)
         const pts = sp.line.pts; if (!across(pts[pts.length - 1], sp.contact())) return false;
         return d.glue() === 'strand';
       },
@@ -4496,6 +4501,22 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       // caught and leaves it hanging (another press lets go: no fall) rather than a fall. Before this a brain on the
       // ceiling never pressed leap (a fall), and walked round up there till a wall took it down
       leap(prey) { if (!YS.ClimbPounce.wild(d, prey)) return false; safety(); d.aimDown(); return true; },
+      // the drop (CEILING_UP): a leap press on the ceiling that no pounce took. True if it starts one: the leap is the
+      // instinct's (as a hop's) till it lets go, a moment later, then k.lowering has the legs till it lands
+      onCeiling: () => sp.state === 'stick' && sp.up[1] < CEILING_UP,
+      drop() {
+        if (!k.onCeiling() || d.charge >= 0) return false;
+        safety(); drop = { line: sp.line, flew: false }; if (sp.line) sp.line.drop = true; pitchTo(DROP_PITCH);
+        plan = { power: DROP_POWER, drop: true }; lostT = 0;
+        d.aimDown();
+        return true;
+      },
+      // hanging on a drop's line: reel down (the walk's y, as a person's) till it lands. Then landed() snips the line
+      get lowering() {
+        if (drop && (sp.line !== drop.line || drop.flew && sp.state !== 'air')) drop = null; // (landed, or the line is gone)
+        if (drop && sp.state === 'air') drop.flew = true;
+        return !!drop && sp.hanging();
+      },
       // the turn-to-look reflex (a brain's, not learned): something moving in a side eye that stops there or goes out of
       // sight (most often a fly landing: still, only the front eyes see it) and the spider whips round to face where
       // it last moved and tips its eyes to it, as real ones do, so the front eyes get a look. Before this, of the still
@@ -4560,7 +4581,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
         return true;
       },
       steer(prey, dt) { // aiming: keep the leap on it; lost it a while: go anyway
-        if (plan && (plan.swing || plan.hop)) return; // (a swing was worked out once, for a still fly, and a hop for a spot: it holds)
+        if (plan && (plan.swing || plan.hop || plan.drop)) return; // (a swing was worked out once, for a still fly, a hop for a spot, and a drop goes straight down: it holds)
         if (prey) { const at = fixate(prey), c = leapFor(at); if (c) { if (c.tilt) aimAlong(c.dir); else aimAt(at); pitchTo(c.pitch); plan = c; lostT = 0; } }
         else if ((lostT += dt) > 0.4) plan = { power: d.power() };
       },
@@ -4592,7 +4613,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     const K = YS.ClimbPounce(d); // its pounce (and its fixing a still fly with the front eyes)
     const B = { mode: 'wander', senses: null, axes: () => A, level: opt.level || 'normal', get plan() { return K.plan; }, set plan(v) { K.plan = v; } };
     // robots on one page take turns thinking (each its own slot in the tenth of a second), so they never all think in one frame
-    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, hotT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null, route = null, quietT = 0, strands = [], back = null;
+    let t = 0, next = ((opt.turn || 0) * 0.37 % 1) / lv.hz, still = 0, turnT = 0, hiT = -99, hotT = -99, wanderTurn = 0, stuckT = 0, lastP = sp.p.slice(), memo = null, route = null, quietT = 0, strands = [], back = null, ceilT = 0;
 
     // turn the aim by `yaw` (radians, + right) and set its pitch
     const turnBy = yaw => d.look(yaw, 0);
@@ -4605,6 +4626,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       A.x = A.y = 0; A.slow = A.sneak = false; B.lining = false;
       remember(s);
       if (K.swinging) { B.mode = 'swinging'; return; }
+      if (K.lowering) { B.mode = 'lowering'; A.y = -1; return; } // (off the ceiling, down to the flies)
       if (sp.hanging()) { B.mode = 'climbing the line'; A.y = 1; return; }
       if (sp.state === 'air') { B.mode = 'leaping'; return; }
       const prey = YS.ClimbPounce.prey(s);
@@ -4635,6 +4657,9 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
         return;
       }
       if (route && bridgeWay(s)) return; // (out of sight now: on over the bridge, to where it was)
+      // on the ceiling with nothing to hunt a while: drop off it, down to where the flies are
+      ceilT = K.onCeiling() ? ceilT + 1 / lv.hz : 0;
+      if (ceilT > CEILING_FOR && K.drop()) { B.mode = 'drop'; return; } // (and again, as the coach, each decision it's still up there)
       if (quietT > LONELY && back) { route = { at: back, t, q: null, u: null, from: sp.p.slice() }; back = null; quietT = 0; if (bridgeWay(s)) return; }
       if (still > 0) { still -= 1 / lv.hz; B.mode = 'watching'; }
       // movement in a side eye (or a fly seen just now): snap round to it, then hold still a moment to look
@@ -4836,7 +4861,11 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       // hob lit or not too. Practice gets here past the gap and stays (the levels below are its review: practise, in
       // the gym), so a brain that has learnt its moves spends most of its practice where it will hunt for real. Before,
       // the gap was the top and the whole kitchen (level 8) a quick stop on the way: some 2% of a top brain's practice
-      { name: 'the whole kitchen, for real', light: 'any', fan: 'any', hob: 'any' },
+      // ceiling: the share of its hunts that start up on the ceiling (2026-12-17). No practice ever started a brain there,
+      // and flies don't sit up there: Noodle, the gap-crossing champion, found its way up in the Fly hunt and went round
+      // and round, looking at the ceiling. Starting there now and then, it learns the drop (bots.js: leap with nothing to
+      // pounce on, up there, and it lets go on a safety line and lowers down to the flies)
+      { name: 'the whole kitchen, for real', light: 'any', fan: 'any', hob: 'any', ceiling: 0.25 },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
@@ -4955,6 +4984,12 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
         const x = lv.bridge != null ? bridgeX : TROLLEY.x[0] + 3 + rnd() * (TROLLEY.x[1] - TROLLEY.x[0] - 6);
         sp = M.climber([x, BRIDGE.top[0] + 1, BRIDGE.top[1] - 2 - rnd() * 4]); sp.f = [0, 0, 1];
       }
+      // up on the ceiling, now and then (lv.ceiling): anywhere over the room, but clear of the fan
+      if (lv.ceiling && rnd() < lv.ceiling) for (let i = 0; i < 20; i++) {
+        const q = [(rnd() * 2 - 1) * 190, 239, (rnd() * 2 - 1) * 135];
+        const hub = YS.KITCHEN.fan.hub; if (Math.hypot(q[0] - hub[0], q[2] - hub[2]) < 75) continue;
+        const c = M.climber(q); if (c.up[1] < -0.9) { sp = c; break; }
+      }
       sp.web = null;
       const d = env.d = M.add(YS.ClimbDriver(sp, M, { rnd }));
       if (lv.wall && Math.abs(sp.up[1]) < 0.1) { d.aim.up = sp.up.slice(); d.aim.h = sp.f.slice(); d.aim.pitch = 0; }
@@ -5007,6 +5042,8 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
         const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = !!g.sneak; cur.lk = [0, 0]; };
         let lined = false;
         if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = aimed = true; }
+        // lowering on a drop's line, off the ceiling (the instinct, as in the live game): it reels down till it lands
+        if (!pouncing && !lined && K.lowering) { walk({ x: 0, y: -1 }); lined = true; }
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
@@ -5028,6 +5065,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
           const s = sense(), prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey);
           if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = aimed = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
+          else if (K.drop()) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // on the ceiling: a drop, down to the flies (as hunter.js)
           else if (K.hop(s, prey)) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
           else if (K.leap(prey)) { info.wild++; cur.reward += E.WILD; } // (on a safety line: bots.js) none of the instincts': a leap at nothing much
         } else if (!a.leap && d.charge >= 0) d.aimUp();
@@ -5555,6 +5593,8 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       // lining up under a wall fly: the instinct has the legs and the aim till it swings (then the pounce has it)
       if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = !!g.sneak; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
+      // lowering on a drop's line, off the ceiling: the instinct reels it down till it lands
+      if (K.lowering) { A.x = 0; A.y = -1; A.sneak = false; look = [0, 0]; return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look; d.lookAt(-a.look[1] / LOOK); // (where its eyes look: driver.js lookAt)
       // the turn-to-look reflex (bots.js k.orient): a movement in a side eye that stopped (a fly landing), and it faces
       // it and tips its eyes to it, so the front eyes get a look (as env.js)
@@ -5571,6 +5611,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
         const prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey); // (no leap that gets it, prey in reach: no leap, rather than a wild one)
         if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; A.x = A.y = 0; look = [0, 0]; }
         else if (g) { A.x = g.x; A.y = g.y; A.sneak = !!g.sneak; look = [0, 0]; }
+        else if (K.drop()) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } // on the ceiling: a drop, down to the flies
         else if (K.hop(s, prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } // a hop across a gap: at the fly, or where it looks
         else K.leap(prey); // (on a safety line: bots.js)
       } else if (!a.leap && d.charge >= 0) d.aimUp();

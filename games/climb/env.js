@@ -81,7 +81,11 @@
       // hob lit or not too. Practice gets here past the gap and stays (the levels below are its review: practise, in
       // the gym), so a brain that has learnt its moves spends most of its practice where it will hunt for real. Before,
       // the gap was the top and the whole kitchen (level 8) a quick stop on the way: some 2% of a top brain's practice
-      { name: 'the whole kitchen, for real', light: 'any', fan: 'any', hob: 'any' },
+      // ceiling: the share of its hunts that start up on the ceiling (2026-12-17). No practice ever started a brain there,
+      // and flies don't sit up there: Noodle, the gap-crossing champion, found its way up in the Fly hunt and went round
+      // and round, looking at the ceiling. Starting there now and then, it learns the drop (bots.js: leap with nothing to
+      // pounce on, up there, and it lets go on a safety line and lowers down to the flies)
+      { name: 'the whole kitchen, for real', light: 'any', fan: 'any', hob: 'any', ceiling: 0.25 },
     ],
     // practice (the robot gym) moves up a level when it hunts this many flies a minute there: about 60% of what the
     // scripted robot manages under a brain's limits (its steady self: 8.2, 5.5, 2.9, 2.6, 0.29, 0.59, 0.59 at levels
@@ -200,6 +204,12 @@
         const x = lv.bridge != null ? bridgeX : TROLLEY.x[0] + 3 + rnd() * (TROLLEY.x[1] - TROLLEY.x[0] - 6);
         sp = M.climber([x, BRIDGE.top[0] + 1, BRIDGE.top[1] - 2 - rnd() * 4]); sp.f = [0, 0, 1];
       }
+      // up on the ceiling, now and then (lv.ceiling): anywhere over the room, but clear of the fan
+      if (lv.ceiling && rnd() < lv.ceiling) for (let i = 0; i < 20; i++) {
+        const q = [(rnd() * 2 - 1) * 190, 239, (rnd() * 2 - 1) * 135];
+        const hub = YS.KITCHEN.fan.hub; if (Math.hypot(q[0] - hub[0], q[2] - hub[2]) < 75) continue;
+        const c = M.climber(q); if (c.up[1] < -0.9) { sp = c; break; }
+      }
       sp.web = null;
       const d = env.d = M.add(YS.ClimbDriver(sp, M, { rnd }));
       if (lv.wall && Math.abs(sp.up[1]) < 0.1) { d.aim.up = sp.up.slice(); d.aim.h = sp.f.slice(); d.aim.pitch = 0; }
@@ -252,6 +262,8 @@
         const walk = g => { axes.x = g.x; axes.y = g.y; axes.sneak = !!g.sneak; cur.lk = [0, 0]; };
         let lined = false;
         if (!pouncing && K.lining) { const g = K.line(seen(), E.DT * E.REPEAT); if (g) { walk(g); lined = true; } else if (d.charge >= 0) pouncing = aimed = true; }
+        // lowering on a drop's line, off the ceiling (the instinct, as in the live game): it reels down till it lands
+        if (!pouncing && !lined && K.lowering) { walk({ x: 0, y: -1 }); lined = true; }
         // pouncing (hunter.js's instinct, as in the live game): it has the aim and the leap until it lets go
         if (pouncing) { axes.x = axes.y = 0; cur.lk = [0, 0]; K.steer(YS.ClimbPounce.prey(YS.SpiderSenses(env.match, d, { noise: opt.noise || 0, rnd: env.rnd })), E.DT * E.REPEAT); }
         // presses happen once, at the start of the decision, as a person's would between frames. Not while an instinct
@@ -273,6 +285,7 @@
           const s = sense(), prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey);
           if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = aimed = true; axes.x = axes.y = 0; cur.lk = [0, 0]; }
           else if (g) walk(g);
+          else if (K.drop()) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // on the ceiling: a drop, down to the flies (as hunter.js)
           else if (K.hop(s, prey)) { pouncing = true; aimed = false; axes.x = axes.y = 0; cur.lk = [0, 0]; } // a hop across a gap (as hunter.js)
           else if (K.leap(prey)) { info.wild++; cur.reward += E.WILD; } // (on a safety line: bots.js) none of the instincts': a leap at nothing much
         } else if (!a.leap && d.charge >= 0) d.aimUp();

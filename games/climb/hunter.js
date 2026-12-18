@@ -210,6 +210,8 @@
       // lining up under a wall fly: the instinct has the legs and the aim till it swings (then the pounce has it)
       if (!pouncing && K.lining) { const g = K.line(YS.ClimbPounce.prey(s), 1 / HZ); if (g) { A.x = g.x; A.y = g.y; A.sneak = !!g.sneak; look = [0, 0]; return; } if (d.charge >= 0) pouncing = true; }
       if (pouncing) { A.x = A.y = 0; look = [0, 0]; K.steer(YS.ClimbPounce.prey(s), 1 / HZ); return; }
+      // lowering on a drop's line, off the ceiling: the instinct reels it down till it lands
+      if (K.lowering) { A.x = 0; A.y = -1; A.sneak = false; look = [0, 0]; return; }
       A.x = a.move[0]; A.y = a.move[1]; A.sneak = a.sneak; look = a.look; d.lookAt(-a.look[1] / LOOK); // (where its eyes look: driver.js lookAt)
       // the turn-to-look reflex (bots.js k.orient): a movement in a side eye that stopped (a fly landing), and it faces
       // it and tips its eyes to it, so the front eyes get a look (as env.js)
@@ -226,6 +228,7 @@
         const prey = YS.ClimbPounce.prey(s), g = prey && !K.start(prey) && K.lineUp(prey); // (no leap that gets it, prey in reach: no leap, rather than a wild one)
         if (prey && (!g || g.mode === 'swing') && d.charge >= 0) { pouncing = true; A.x = A.y = 0; look = [0, 0]; }
         else if (g) { A.x = g.x; A.y = g.y; A.sneak = !!g.sneak; look = [0, 0]; }
+        else if (K.drop()) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } // on the ceiling: a drop, down to the flies
         else if (K.hop(s, prey)) { pouncing = true; A.x = A.y = 0; look = [0, 0]; } // a hop across a gap: at the fly, or where it looks
         else K.leap(prey); // (on a safety line: bots.js)
       } else if (!a.leap && d.charge >= 0) d.aimUp();
