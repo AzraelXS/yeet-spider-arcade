@@ -354,7 +354,7 @@ function hud() {
 }
 
 let onTarget = false, ghost = 1;
-const FADE_FAR = 6 * L, FADE_NEAR = 1.2 * L, FADE_MIN = 0.12, FADE_AIM = 0.5; // camera distance: solid beyond FAR, faintest at NEAR
+const FADE_FAR = 3.5 * L, FADE_NEAR = 1.2 * L, FADE_MIN = 0.12, FADE_AIM = 0.5; // camera distance: solid beyond FAR, faintest at NEAR
 
 // an arrow at the screen edge toward the nearest fly when none is in view
 function pointer() {

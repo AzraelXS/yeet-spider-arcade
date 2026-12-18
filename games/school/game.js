@@ -5,7 +5,8 @@
 const { add, sub, mul, lerp, model, boxM, ball, seg, rng } = YS.math, P = YS.palette;
 const canvas = document.getElementById('c');
 const FOG = [0.99, 0.94, 0.85];
-const g = YS.Gfx(canvas, { fog: FOG, fogK: 0.011 });
+// the sun comes in steep over the window wall (the room has no ceiling): see `light` below
+const g = YS.Gfx(canvas, { fog: FOG, fogK: 0.011, light: YS.math.norm([0.5, -1, 0.15]) });
 if (!g) { document.getElementById('status').textContent = 'WebGL is not available in this browser.'; throw 0; }
 const $ = id => document.getElementById(id);
 
@@ -326,6 +327,16 @@ function hud() {
 }
 
 // ---- loop ----
+// the light (gfx.js YS.Lighting): sun shadows, sky in the shade, occlusion in the nooks. The walls throw shadows even
+// while they're cut away for the camera, the window wall with holes where its two windows are, so their light lands
+// on the floor beside it
+const WINDOWS = [-6.5, 3.5].map(z0 => [z0, z0 + 3]), WIN_Y = [2.35, 5.05];
+const leftWall = [], m = (min, max) => [M.box, box(min, max), C.wallB, {}];
+let zz = -RZ;
+for (const [z0, z1] of WINDOWS) { leftWall.push(m([-RX - WT, 0, zz], [-RX, WH, z0]), m([-RX - WT, 0, z0], [-RX, WIN_Y[0], z1]), m([-RX - WT, WIN_Y[1], z0], [-RX, WH, z1])); zz = z1; }
+leftWall.push(m([-RX - WT, 0, zz], [-RX, WH, RZ]));
+const roomCasters = [...floorParts, wallParts[0], wallParts[1], ...leftWall, wallParts[3], ...wallDecor.flat(), ...furniture];
+const light = YS.Lighting(g, { fine: 4, up: 4 });
 YS.loop(dt => {
   world.step(dt);
   const now = world.t;
@@ -387,6 +398,8 @@ YS.loop(dt => {
     const st = a.sp.st, happy = a.em || (a === teacher && marker);
     parts.push(...YS.spiderParts(g, a.sp, R, { look: a.kid ? a.look : undefined, eye: happy ? P.eyeHappy : P.eye, squint: a.name === 'sneeze' && a.em && world.t - a.t0 < 1.2 ? 0.8 : 0 }));
   }
+  const shown = WALLS.flatMap((wl, i) => wallShown(i) ? [wallParts[i], ...wallDecor[i]] : []);
+  const lit = light.frame(cam, teacher.sp.centroid(R), [...roomCasters, ...parts], [...floorParts, ...shown, ...furniture, ...parts]);
   g.begin(cam);
   g.drawAll(floorParts);
   // the gold circle glows when the teacher isn't in it
@@ -396,7 +409,7 @@ YS.loop(dt => {
   });
   g.drawAll(furniture);
   if (marker) { const y = marker[1] + 0.7 + 0.15 * Math.sin(now * 5); g.draw(M.cone, model([-0.22, 0, 0], [0, -0.45, 0], [0, 0, 0.22], [marker[0], y, marker[2]]), C.red, { e: 0.4 }); }
-  g.shadows(parts);
+  if (!lit) g.shadows(parts);
   g.drawAll(parts);
   g.drawAll(puffParts());
   hud();

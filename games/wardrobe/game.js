@@ -320,6 +320,8 @@ sayPicked();
 
 // ---- main loop ----
 let offWeb = 0, first = true;
+// the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
+const light = YS.Lighting(g, { fine: 3 });
 YS.loop(dt => {
   const aspect = g.resize();
   if (first) { view.dist = Math.min(12, 7.2 * Math.max(1, 0.8 / aspect)); first = false; }
@@ -355,10 +357,11 @@ YS.loop(dt => {
     if (c.t > 1.4 || c.p[1] < 0) { conf.splice(i, 1); continue; }
     fx.push([g.M.ico0, YS.math.ball(c.p, 0.06), c.c, { e: 0.8 }]);
   }
+  const webParts = web.parts(g, R), all = [...scenery, ...webParts, ...parts, ...fx], lit = light.frame(cam, spider.centroid(R), all);
   g.begin(cam);
   g.drawAll(scenery);
-  g.drawAll(web.parts(g, R));
-  g.shadows(parts);
+  g.drawAll(webParts);
+  if (!lit) g.shadows(parts);
   g.drawAll(parts); g.drawAll(fx);
 });
 }

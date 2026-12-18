@@ -367,6 +367,9 @@ function hud() {
 
 // ---- loop ----
 const tint = [0.02, 0.03, 0.05];
+// the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
+// (an endless road: the maps follow the spider)
+const light = YS.Lighting(g, { fine: 8, wide: 50, depth: 30 });
 YS.loop(dt => {
   const c0 = spider.centroid();
   near = activeRows(c0);
@@ -420,9 +423,10 @@ YS.loop(dt => {
     dyn.push([g.M.box, model([0.25 * Math.cos(a), 0.25 * Math.sin(a), 0], [0, 0, 0.12], [-0.06 * Math.sin(a), 0.06 * Math.cos(a), 0], b.p), b.col, { e: 0.6 }]);
   }
 
+  const lit = light.frame(cam, c, [...scenery, ...dyn, ...afloat, ...parts]);
   g.begin(cam);
   g.drawAll(scenery);
-  g.shadows(shadow.concat(dyn, parts));
+  if (!lit) g.shadows(shadow.concat(dyn, parts));
   g.drawAll(dyn);
   g.drawAll(afloat);
   g.drawAll(parts);

@@ -211,6 +211,8 @@ renderJournal();
 
 // ---- main loop ----
 let first = true;
+// the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
+const light = YS.Lighting(g, { fine: 4 });
 YS.loop((dt, now) => {
   const aspect = g.resize();
   if (first) { view.dist = Math.min(24, 12 * Math.max(1, 0.85 / aspect)); first = false; }
@@ -240,10 +242,11 @@ YS.loop((dt, now) => {
   const tip = held ? R[world.grabbed] : G.hover || [2.9, TRAY_Y + 0.5, 5.4];
   const tw = tweezerParts(tip, held);
 
+  const webParts = web.parts(g, R), lit = light.frame(cam, spider.centroid(R), [...scenery, ...webParts, ...parts, ...items, ...tw]);
   g.begin(cam);
   g.drawAll(scenery);
-  g.drawAll(web.parts(g, R));
-  g.shadows(items.concat(parts));
+  g.drawAll(webParts);
+  if (!lit) g.shadows(items.concat(parts));
   g.drawAll(parts); g.drawAll(items); g.drawAll(tw);
 
   // HUD

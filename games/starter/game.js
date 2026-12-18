@@ -53,6 +53,8 @@ function hud() {
 }
 
 // ---- loop: step physics, move the camera, draw ----
+// the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
+const light = YS.Lighting(g, { fine: 4 });
 YS.loop(dt => {
   world.step(dt);
   const R = world.renderPos();                          // interpolated positions, smooth at any frame rate
@@ -60,11 +62,12 @@ YS.loop(dt => {
   cam.follow(YS.orbit(orbit.tgt, orbit.yaw, orbit.pitch, orbit.dist), dt, Infinity);
   cam.update(g.resize(), dt);
   const parts = YS.spiderParts(g, spider, R, { eye: marker ? P.eyeHappy : P.eye });  // dressed in the player's outfit
+  const lit = light.frame(cam, spider.centroid(R), [...scenery, ...parts]);
   g.begin(cam);
   g.drawAll(scenery);
   if (marker) { const y = 0.6 + 0.15 * Math.sin(world.t * 5);  // a bobbing cone pointing down at the target
     g.draw(g.M.cone, model([-0.22, 0, 0], [0, -0.45, 0], [0, 0, 0.22], [marker[0], y, marker[2]]), P.orange, { e: 0.4 }); }
-  g.shadows(parts);
+  if (!lit) g.shadows(parts);
   g.drawAll(parts);
   hud();
 });

@@ -90,6 +90,8 @@ function hud() {
 
 // ---- loop ----
 let first = true;
+// the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
+const light = YS.Lighting(g, { fine: 4, up: 130 });
 YS.loop(dt => {
   const aspect = g.resize();
   if (first) { orbit.dist = Math.min(24, 13 * Math.max(1, 0.85 / aspect)); first = false; }
@@ -101,9 +103,10 @@ YS.loop(dt => {
   cam.update(aspect, dt);
   world.step(dt * speed);
   const R = world.renderPos(), parts = YS.spiderParts(g, spider, R, { eye: spider.held() ? P.eyeAngry : P.eye, eyeGlow: spider.held() ? 1 : undefined });
+  const lit = light.frame(cam, spider.centroid(R), [...scenery, ...parts]);
   g.begin(cam);
   g.drawAll(scenery);
-  if (spider.centroid(R)[1] > -0.5) g.shadows(parts);
+  if (!lit && spider.centroid(R)[1] > -0.5) g.shadows(parts);
   g.drawAll(parts);
   hud();
 });

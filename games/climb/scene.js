@@ -88,7 +88,7 @@
     // near them. climbers: every spider in the room
     S.occlude = climbers => { g.occluders = climbers.flatMap(c => c.shapes().flatMap(s => [[...s.a, s.r], [...s.b, s.r]])); };
     // ...and every nook of the room shades itself too (gfx.js g.ssao): what the camera sees, as distances, each frame
-    g.ssao.k = 0.75;
+    g.ssao.k = 0.75; g.ssao.r = [0, 5, 5]; // a nook 5 cm deep, near or far
     S.view = (cam, movers) => g.viewDepth(S.scenery.concat(movers), cam);
     S.sun = (focus, movers, fan, opt = {}) => {
       const sun = g.sun;

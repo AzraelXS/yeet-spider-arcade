@@ -134,6 +134,8 @@ function hud(c) {
 
 // ---- main loop ----
 newGame();
+// the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
+const light = YS.Lighting(g, { fine: 5, up: 60 });
 YS.loop((dt, now) => {
   const aspect = g.resize(), sw = G.swing;
   // slow-mo: bullet time just before the club meets the spider, hold through contact, ramp back
@@ -187,9 +189,10 @@ YS.loop((dt, now) => {
   if (G.sparks) { const a = (now - G.sparks.t0) / 900; if (a < 1) G.sparks.dirs.forEach((d, i) => extras.push([g.M.ico0, ball(add(G.sparks.p, mul(d, a * (1.2 + (i % 3) * 0.5))), 0.07 * (1 - a) + 0.02), i % 2 ? P.white : P.orange, { e: 1 }])); else G.sparks = null; }
   const held = spider.st.pose === 'flail';
   const parts = YS.spiderParts(g, spider, R, { eye: held ? P.orange : P.eye, ball: true }).concat(clubPose ? clubParts(clubPose) : []);
+  const lit = light.frame(cam, c, [...scenery, ...extras, ...parts]);
   g.begin(cam);
   g.drawAll(scenery); g.drawAll(extras);
-  if (c[1] > -0.5) g.shadows(parts);
+  if (!lit && c[1] > -0.5) g.shadows(parts);
   g.drawAll(parts);
   hud(c);
 });

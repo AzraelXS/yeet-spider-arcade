@@ -362,12 +362,14 @@ const world = YS.World();  world.setBoxes(LEVEL);  // physics + level boxes (kin
 const spider = YS.Spider(world, { home: {x:0, z:0, r:6} });
 world.on('post', dt => { /* game rules per substep */ });
 const cam = YS.Camera();  YS.Pointers(canvas, { drag, tap, zoom });
+const light = YS.Lighting(g, { fine: 4 });       // sun shadows, sky in the shade, occlusion in the nooks
 YS.loop(dt => {
   world.step(dt * timeScale);
   const R = world.renderPos();                     // interpolated positions: smooth slow-mo
   cam.follow(want, dt, rate);  cam.update(g.resize(), dt);
   const parts = YS.spiderParts(g, spider, R, { eye, squint, fang });   // dressed in the player's outfit
-  g.begin(cam);  g.drawAll(scenery);  g.shadows(parts);  g.drawAll(parts);
+  const lit = light.frame(cam, spider.centroid(R), [...scenery, ...parts]);   // after cam.update, before g.begin
+  g.begin(cam);  g.drawAll(scenery);  if (!lit) g.shadows(parts);  g.drawAll(parts);   // no shadow maps: the old ones
 });
 ```
 
@@ -433,6 +435,12 @@ knee, ankle and palp joint balls (`null` = the steel `YS.palette.joint`).
 (`fin` 0 glossy · 1 metal · 2 mirror · 3 iridescent, `glit` 1 = glitter; both default to tags `YS.look.colour` puts on the colour array;
 metal and mirror reflect a cube map generated at startup),
 `YS.palette`.
+**YS.Lighting(g, {fine, wide, depth, up, fill, ao, aoR, size})**: every game's light in two lines (see the
+example above and gfx.js): `light.frame(cam, focus, casters, drawn)` renders a sharp shadow map `fine` wide round the
+focus and a soft one over the casters (fitted the first frame, `up` higher for things that fly) or `wide` round the
+focus (a scene with no edge, like the crossing's road), sets `g.fill` and `g.ssao`, and draws the occlusion's view;
+false when the GPU can't (then fall back to `g.shadows`). Items with `o.far` (`YS.decorRocks`) cast nothing. The
+school passes walls as casters even while they're cut away, its window wall in pieces round the glass.
 **Shadow maps** (everything shading everything, itself included, on any surface; `g.shadows(items)` above is the
 cheaper flat-floor kind): `m = g.shadowMap(size)` (null if the GPU can't), `m.render(items, box)` with
 `box = g.lightBox(min, max, pad)` (or `{c, r, d}`: centre, half width, half depth along the light), then put maps
@@ -444,8 +452,9 @@ straight down, `c` its colour, fading with distance past `reach`), shadowed by `
 darken the ambient and sky light (not the sun's or lamp's, which have their maps) near them, `g.aoK` how much.
 Screen-space occlusion (every nook, anything on screen): set `g.ssao.k` (how dark, 0 off), then each frame
 `g.viewDepth(items, cam)` after `cam.update` and before `g.begin`: it draws the view's distances at half size, works
-out how much of the half ball over each pixel's surface is blocked (radius `g.ssao.r` = [cm per cm from the camera,
-least, most], contrast `g.ssao.c`), blurs that without crossing edges, and `g.begin` hands it to the shader. Call `render`/`renderSpot` before `g.begin` (they draw into their own
+out how much of the half ball over each pixel's surface is blocked (radius `g.ssao.r` = [growth per unit from the camera,
+least, most]: keep the growth 0, a radius fixed in the world, or far things get dark halos that shrink as you come
+close; contrast `g.ssao.c`), blurs that without crossing edges, and `g.begin` hands it to the shader. Call `render`/`renderSpot` before `g.begin` (they draw into their own
 framebuffer). Glows (`e >= 0.5`), `o.noCast`
 and see-through items (`alpha < 0.5`) cast none. Depth is packed in RGBA8 (no extensions needed); the samplers are
 `highp`, else the packed depth is read too coarsely and surfaces stripe with false shadow.

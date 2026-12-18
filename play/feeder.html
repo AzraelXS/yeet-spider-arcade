@@ -1112,9 +1112,10 @@ vec4 r=vec4(fract(v*vec3(16777216.,65536.,256.)),v);r.yzw-=r.xyz/256.;gl_FragCol
     // camera's view as distances at half size; then for each of its pixels, the surface there (and its slope, from its
     // neighbours) tries a dozen points in the half ball over it and counts those something on screen is in front of;
     // then a blur that keeps to one surface (it skips pixels much nearer or further) smooths that out. The main shader
-    // takes it off the sky's soft light. g.ssao: {k: how dark (0: off), c: contrast (how few blocked points make it dark), r: [cm of radius per cm from the camera, least,
-    // most]}: a near spider gets millimetre nooks, the far side of the room ones a hand wide
-    g.ssao = { k: 0, c: 2, r: [0.1, 0.15, 40], d: null, a: null, b: null, ready: null };
+    // takes it off the sky's soft light. g.ssao: {k: how dark (0: off), c: contrast (how few blocked points make it dark), r: [radius per unit from the camera, least,
+    // most]}. Keep r[0] at 0, a radius fixed in the world: one that grows with distance gives far things big dark
+    // halos that shrink away as you walk up to them
+    g.ssao = { k: 0, c: 2, r: [0, 0.6, 0.6], d: null, a: null, b: null, ready: null };
     const QVS = `attribute vec2 aP;varying vec2 vU;void main(){vU=aP*.5+.5;gl_Position=vec4(aP,0.,1.);}`;
     const DEP = `precision highp float;varying vec2 vU;uniform highp sampler2D uD;uniform vec2 uPx;uniform float uFar;
 float dep(vec2 u){return dot(texture2D(uD,u),vec4(255./4294967296.,255./16777216.,255./65536.,255./256.))*uFar;}`;
@@ -1181,12 +1182,50 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     return g;
   };
 
-  // distant floating rocks for depth: returns draw items
+  // ---- a game's light in a few lines: sun shadows (a sharp map round the focus, a soft one over the whole scene),
+  // light from the sky in the shade, and screen-space occlusion in every nook. Make once, then each frame after
+  // cam.update and before g.begin:
+  //   const light = YS.Lighting(g, {fine: 4});
+  //   if (!light.frame(cam, spiderCentre, casters, drawn)) g.shadows(parts); // false: no shadow maps here, old shadows
+  // casters: draw items that throw shadows (an item with o.far, like YS.decorRocks', never does); drawn: what the
+  // camera sees (default casters), for the occlusion. Options:
+  //   fine: half-width of the sharp map round the focus (world units)
+  //   wide: half-width of the soft one, following the focus too (a scene with no edge); without it, it's fitted round
+  //     the casters the first frame (plus `up` above them, for things that fly)
+  //   fill (0.5): how much sunlight still gets into the shade; ao (0.7): how dark nooks get; aoR: g.ssao.r; size: texels
+  YS.Lighting = function (g, o = {}) {
+    const { add, sub, mul, dot } = YS.math, L = { fine: null, wide: null, box: null, tried: false };
+    g.fill = o.fill ?? 0.5; g.ssao.k = o.ao ?? 0.7; g.ssao.r = o.aoR || [0, 0.6, 0.6];
+    const bounds = items => { // a box round draw items (their meshes all fit in a unit ball)
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const [, m] of items) for (let k = 0; k < 3; k++) {
+        const e = Math.abs(m[k]) + Math.abs(m[4 + k]) + Math.abs(m[8 + k]); lo[k] = Math.min(lo[k], m[12 + k] - e); hi[k] = Math.max(hi[k], m[12 + k] + e);
+      }
+      return [lo, hi];
+    };
+    // where a box of the light's, as deep as `box`, sits round point p
+    const at = (p, box) => sub(p, mul(g.light, dot(g.light, sub(p, box.c))));
+    L.frame = (cam, focus, casters, drawn = casters) => {
+      if (!L.tried) { L.tried = true; L.wide = g.shadowMap(o.size || 2048); L.fine = g.shadowMap(o.size || 2048); }
+      if (!L.wide || !L.fine) { g.sun.fine = g.sun.wide = null; return false; }
+      const cast = casters.filter(it => !(it[3] && it[3].far));
+      if (o.wide) L.box = { c: focus, r: o.wide, d: o.depth || o.wide };
+      else if (!L.box) { const [lo, hi] = bounds(cast); hi[1] += o.up ?? 20; L.box = g.lightBox(lo, hi, 1); }
+      L.wide.render(cast, L.box);
+      L.fine.render(cast, { c: at(focus, L.box), r: o.fine || 4, d: L.box.d });
+      g.sun.wide = L.wide; g.sun.fine = L.fine;
+      g.viewDepth(drawn, cam);
+      return true;
+    };
+    return L;
+  };
+
+  // distant floating rocks for depth: returns draw items (o.far: too far off to shade anything)
   YS.decorRocks = (g, { count = 14, rMin = 32, rMax = 54, size = [1.5, 5.5], cx = 0, cz = 0, y = [-6, 6], seed = 7 } = {}) => {
     const R = YS.math.rng(seed), out = [];
     for (let i = 0; i < count; i++) {
       const a = i / count * Math.PI * 2 + R(), d = rMin + R() * (rMax - rMin), sc = size[0] + R() * (size[1] - size[0]);
-      out.push([g.M.ico0, YS.math.model([sc * (1 + R()), 0, 0], [0, sc * (0.6 + R()), 0], [0, 0, sc * (1 + R())], [cx + Math.cos(a) * d, y[0] + R() * (y[1] - y[0]), cz + Math.sin(a) * d]), YS.palette.rock, { spec: 0.3 }]);
+      out.push([g.M.ico0, YS.math.model([sc * (1 + R()), 0, 0], [0, sc * (0.6 + R()), 0], [0, 0, sc * (1 + R())], [cx + Math.cos(a) * d, y[0] + R() * (y[1] - y[0]), cz + Math.sin(a) * d]), YS.palette.rock, { spec: 0.3, far: true }]);
     }
     return out;
   };
@@ -2426,6 +2465,8 @@ renderJournal();
 
 // ---- main loop ----
 let first = true;
+// the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
+const light = YS.Lighting(g, { fine: 4 });
 YS.loop((dt, now) => {
   const aspect = g.resize();
   if (first) { view.dist = Math.min(24, 12 * Math.max(1, 0.85 / aspect)); first = false; }
@@ -2455,10 +2496,11 @@ YS.loop((dt, now) => {
   const tip = held ? R[world.grabbed] : G.hover || [2.9, TRAY_Y + 0.5, 5.4];
   const tw = tweezerParts(tip, held);
 
+  const webParts = web.parts(g, R), lit = light.frame(cam, spider.centroid(R), [...scenery, ...webParts, ...parts, ...items, ...tw]);
   g.begin(cam);
   g.drawAll(scenery);
-  g.drawAll(web.parts(g, R));
-  g.shadows(items.concat(parts));
+  g.drawAll(webParts);
+  if (!lit) g.shadows(items.concat(parts));
   g.drawAll(parts); g.drawAll(items); g.drawAll(tw);
 
   // HUD
