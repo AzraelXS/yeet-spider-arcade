@@ -15,6 +15,7 @@ const Sfx = (() => {
   }
   // browsers only allow sound after a tap: wake it on the first one
   const wake = () => ctx();
+  addEventListener('touchend', wake); // (Safari's cue that sound is allowed)
   addEventListener('pointerdown', wake, { once: true }); addEventListener('keydown', wake, { once: true });
 
   function chain(v, t0) {

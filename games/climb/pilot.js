@@ -110,6 +110,7 @@
       zoomRange: o.zoomRange, zoom: o.zoom,
       tap() { if (!coarse && !locked() && canvas.requestPointerLock) { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } },
     });
+    for (const id of ['leap', 'glue', 'cut', 'uppies']) YS.holdStill($(id));
     const btn = (id, down, up) => { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture(e.pointerId); down(); }); if (up) { $(id).addEventListener('pointerup', up); $(id).addEventListener('pointercancel', () => d.cancel()); } };
     { // the Leap button: hold to aim, and it's a stick while held (sideways turns the aim, up: further, down: shorter).
       // A quick tap leaps as far as it can (leapUp)

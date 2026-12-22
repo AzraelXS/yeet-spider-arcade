@@ -384,7 +384,7 @@ const sfx = (() => {
     hum = ac.createOscillator(); hum.type = 'triangle'; hum.frequency.value = 45; humG = ac.createGain(); humG.gain.value = 0; // the fan's motor
     hum.connect(humG); humG.connect(ac.destination); hum.start();
   };
-  addEventListener('pointerdown', start); addEventListener('keydown', start);
+  addEventListener('pointerdown', start); addEventListener('touchend', start); addEventListener('keydown', start); // (touchend: Safari's cue that sound is allowed)
   return {
     get on() { return on; },
     toggle() { on = !on; YS.store.set('ys-climb-sound', on ? 'on' : 'off'); if (on) start(); else if (ac) { gain.gain.value = 0; humG.gain.value = 0; } },

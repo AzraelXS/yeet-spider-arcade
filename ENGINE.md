@@ -18,7 +18,8 @@ engine/              shared code, stitched into every game in the order listed i
   spiderView.js      YS.spiderShape (the jumping-spider body: boxy carapace stations, face, eyes, mouth, abdomen) and
                      YS.spiderMeshes (its lofted meshes); YS.spiderParts: the plain robot look (replaced by look.js below)
   camera.js          YS.Camera: smoothed follow rig, shake, project/ray/planePoint; YS.orbit helper
-  input.js           YS.Pointers (drag/tap/pinch/wheel), YS.ZoomSlider (touch zoom slider at the left edge: give Pointers
+  input.js           YS.holdStill(el) (keeps iPad Safari's hold, menu and zoom gestures off a held control; stops its
+                     clicks too), YS.Pointers (drag/tap/pinch/wheel; also stills the page's gestures), YS.ZoomSlider (touch zoom slider at the left edge: give Pointers
                      zoomRange [near, far] and a zoom(f) that returns the new distance), YS.FlickTracker (throw velocity)
   ui.js              YS.ui.toast / YS.ui.text, YS.loop
   fly.js             YS.flyParts: the fly model (the feeder's snack, the fly hunt's robot flies), with flapping wings

@@ -2,7 +2,28 @@
 // handlers: down(p) -> return true to claim the pointer · drag(p, dx, dy) · up(p) · zoom(factor) · tap(p)
 // zoomRange: [near, far] plus a zoom(factor) that returns the distance it settled on adds the touch zoom slider (YS.ZoomSlider)
 (function (YS) {
+  // Tablets (iPad Safari above all) have touch gestures of their own: press and hold selects text and brings up a menu or
+  // the magnifier, a second tap zooms, two thumbs pinch the page. holdStill(el) keeps them off something that is held or
+  // dragged. It cancels the touch events only: the pointer events still come, but no click does, so it isn't for
+  // buttons that listen for one.
+  YS.holdStill = function (el) {
+    const no = e => {
+      if (e.cancelable) e.preventDefault();
+      const a = document.activeElement; // (a cancelled touch no longer takes the keyboard away from a name being typed)
+      if (e.type === 'touchstart' && a && a !== el && a.matches('input,textarea')) a.blur();
+    };
+    for (const t of ['touchstart', 'touchmove', 'touchend']) el.addEventListener(t, no, { passive: false });
+  };
+  // and for the whole page of a game: no selecting, menus or zooming (html.game in base.css has the rest)
+  let still = false;
+  function stillPage() {
+    if (still) return; still = true;
+    document.documentElement.classList.add('game');
+    for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false }); // Safari's page pinch
+    document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+  }
   YS.Pointers = function (el, h = {}) {
+    stillPage(); YS.holdStill(el);
     const ptrs = new Map(); let pinch0 = 0;
     const slider = h.zoom && h.zoomRange ? YS.ZoomSlider(h) : null;
     const pos = e => { const r = el.getBoundingClientRect(); return { id: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
@@ -47,6 +68,7 @@
     document.body.append(box);
     const track = box.querySelector('.ztrack'), thumb = track.firstChild;
     let cur = null, hideT = 0, held = null;
+    YS.holdStill(track);
     const read = () => { const v = h.zoom(1); if (typeof v === 'number') cur = v; };
     const draw = () => { if (cur !== null) thumb.style.setProperty('--t', Math.min(1, Math.max(0, Math.log(cur / lo) / span))); };
     const goTo = d => { if (cur === null) return; const v = h.zoom(d / cur); cur = typeof v === 'number' ? v : d; draw(); };
