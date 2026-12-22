@@ -75,12 +75,18 @@
   // triangles, so the colours meet cleanly: a white band across the front, a saddle on top, and on the saddle the
   // spots of a Phidippus (a big one in the middle, pairs behind it), everything else the body colour.
   const SPOTS = [[0, 0.12, 0.34], [0.44, -0.36, 0.2], [-0.44, -0.36, 0.2], [0.27, -0.72, 0.15], [-0.27, -0.72, 0.15]]; // [x, z, size] seen from above
-  function abdomen() {
+  const EGG = (() => { // its triangles, ring by ring
     const NR = 16, NS = 24, V = (i, j) => {
       const th = i / NR * Math.PI, ph = j / NS * Math.PI * 2, z = Math.cos(th), r = Math.sin(th);
       const taper = z >= 0 ? 1 : 1 - 0.34 * Math.pow(-z, 1.3); // the back half narrows faster than a round egg
       return [r * Math.cos(ph) * (1 - 0.1 * z) * taper, r * Math.sin(ph) * (1 - 0.06 * z) * taper, z];
     };
+    return Array.from({ length: NR }, (_, i) => Array.from({ length: NS }, (_, j) => {
+      const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1);
+      return i === 0 ? [[a, b, c]] : i === NR - 1 ? [[a, b, d]] : [[a, b, c], [a, c, d]];
+    }).flat());
+  })();
+  function abdomen() {
     const spots = SPOTS.map(([x, z, s]) => [YS.math.norm([x, Math.sqrt(Math.max(0, 1 - x * x - z * z)), z]), s]);
     const R = { base: [], saddle: [], band: [], spots: [] }, region = c => {
       const n = YS.math.norm(c);
@@ -88,12 +94,10 @@
       if (n[1] > 0.3) return spots.some(([d, s]) => YS.math.len(YS.math.sub(n, d)) < s) ? 'spots' : 'saddle';
       return 'base';
     };
-    for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) {
-      const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1);
-      for (const t of i === 0 ? [[a, b, c]] : i === NR - 1 ? [[a, b, d]] : [[a, b, c], [a, c, d]]) R[region(add(add(t[0], t[1]), t[2]))].push(t);
-    }
+    for (const t of EGG.flat()) R[region(add(add(t[0], t[1]), t[2]))].push(t);
     return R;
   }
+  Object.assign(YS.spiderShape, { ring, loft, egg: EGG }); // for clothes cut to fit (clothes.js)
   // meshes built once per renderer: carapace (sides, top, back), its face, a band around its lower edge, the abdomen's regions
   YS.spiderMeshes = g => g.M.cara ? g.M : Object.assign(g.M, (() => {
     // the band keeps only its outer walls (and end strips), so the underside stays body colour; its front strip sits

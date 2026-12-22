@@ -141,7 +141,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   .tr #play{flex-grow:1.6}
   #who{max-width:96px}
   .dock{gap:5px;padding:6px 6px 8px;bottom:max(8px,env(safe-area-inset-bottom))}
-  .tabs{gap:4px}.tabs button{min-height:38px;padding:0}
+  .tabs{gap:4px;flex-wrap:wrap}.tabs button{min-height:36px;padding:0;flex:1 1 17%}
   .items{gap:5px}.items button{min-height:36px;font-size:13px;padding:0 8px}
   .swatches{gap:5px;padding:1px}
   .sw{width:32px;height:32px;min-width:32px;min-height:32px}
@@ -160,6 +160,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   <button class="handle" id="dockt" aria-expanded="true">Hide ▾</button>
   <div class="row tabs" role="tablist" id="tabs"></div>
   <div class="items" id="items"></div>
+  <div class="items parts" id="pats" role="group" aria-label="Pattern"></div>
   <div class="items parts" id="parts" role="group" aria-label="What to colour"></div>
   <div class="swatches" id="sw" role="group" aria-label="Colours"></div>
   <div class="items finish" id="fin" role="group" aria-label="Paint finish"></div>
@@ -1464,12 +1465,18 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
   // triangles, so the colours meet cleanly: a white band across the front, a saddle on top, and on the saddle the
   // spots of a Phidippus (a big one in the middle, pairs behind it), everything else the body colour.
   const SPOTS = [[0, 0.12, 0.34], [0.44, -0.36, 0.2], [-0.44, -0.36, 0.2], [0.27, -0.72, 0.15], [-0.27, -0.72, 0.15]]; // [x, z, size] seen from above
-  function abdomen() {
+  const EGG = (() => { // its triangles, ring by ring
     const NR = 16, NS = 24, V = (i, j) => {
       const th = i / NR * Math.PI, ph = j / NS * Math.PI * 2, z = Math.cos(th), r = Math.sin(th);
       const taper = z >= 0 ? 1 : 1 - 0.34 * Math.pow(-z, 1.3); // the back half narrows faster than a round egg
       return [r * Math.cos(ph) * (1 - 0.1 * z) * taper, r * Math.sin(ph) * (1 - 0.06 * z) * taper, z];
     };
+    return Array.from({ length: NR }, (_, i) => Array.from({ length: NS }, (_, j) => {
+      const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1);
+      return i === 0 ? [[a, b, c]] : i === NR - 1 ? [[a, b, d]] : [[a, b, c], [a, c, d]];
+    }).flat());
+  })();
+  function abdomen() {
     const spots = SPOTS.map(([x, z, s]) => [YS.math.norm([x, Math.sqrt(Math.max(0, 1 - x * x - z * z)), z]), s]);
     const R = { base: [], saddle: [], band: [], spots: [] }, region = c => {
       const n = YS.math.norm(c);
@@ -1477,12 +1484,10 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       if (n[1] > 0.3) return spots.some(([d, s]) => YS.math.len(YS.math.sub(n, d)) < s) ? 'spots' : 'saddle';
       return 'base';
     };
-    for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) {
-      const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1);
-      for (const t of i === 0 ? [[a, b, c]] : i === NR - 1 ? [[a, b, d]] : [[a, b, c], [a, c, d]]) R[region(add(add(t[0], t[1]), t[2]))].push(t);
-    }
+    for (const t of EGG.flat()) R[region(add(add(t[0], t[1]), t[2]))].push(t);
     return R;
   }
+  Object.assign(YS.spiderShape, { ring, loft, egg: EGG }); // for clothes cut to fit (clothes.js)
   // meshes built once per renderer: carapace (sides, top, back), its face, a band around its lower edge, the abdomen's regions
   YS.spiderMeshes = g => g.M.cara ? g.M : Object.assign(g.M, (() => {
     // the band keeps only its outer walls (and end strips), so the underside stays body colour; its front strip sits
@@ -1740,6 +1745,219 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
   YS.store = store;
 })(globalThis.YS = globalThis.YS || {});
 
+// YS engine · clothes: shirts, shorts and pants, cut to fit the robot spider (YS.spiderShape). Drawn by look.js.
+// All eight legs grow out of the carapace, so the shirt takes the front four (sleeves) and the pants the back four,
+// and the abdomen, which is what a spider sits on. Nothing is simulated: every piece is a mesh made once per renderer
+// and placed on the body or on a leg each frame.
+// The leg holes: round each hip sits a ball of cloth, and the sleeve or trouser leg starts from its middle. A ball
+// looks the same from every side, so however the leg swings, its hole never gapes. Knees work the same way.
+// Every piece comes in two meshes: a (the cloth, colour 1) and b (its hems and pattern, colour 2).
+(function (YS) {
+  const { add, sub, mul, dot, cross, norm, len, lerp, inFrame, seg, ball, model } = YS.math, S = YS.spiderShape;
+  const PATTERNS = ['plain', 'stripes', 'dots', 'stars', 'hearts'];
+
+  // ---- cutting cloth: triangles [a, b, c, n], each keeping its own outward normal ----
+  // the part of the triangles where dot(p, n) <= d
+  function cut(tris, n, d) {
+    const out = [];
+    for (const [a, b, c, tn] of tris) {
+      const p = [a, b, c], h = p.map(v => dot(v, n) - d), poly = [];
+      for (let i = 0; i < 3; i++) {
+        const j = (i + 1) % 3;
+        if (h[i] <= 0) poly.push(p[i]);
+        if ((h[i] <= 0) !== (h[j] <= 0)) poly.push(h[i] < h[j] ? lerp(p[i], p[j], h[i] / (h[i] - h[j])) : lerp(p[j], p[i], h[j] / (h[j] - h[i]))); // same sum from either side of an edge
+      }
+      for (let i = 1; i + 1 < poly.length; i++) if (len(cross(sub(poly[i], poly[0]), sub(poly[i + 1], poly[0]))) > 1e-7) out.push([poly[0], poly[i], poly[i + 1], tn]);
+    }
+    return out;
+  }
+  // give a shape's triangles normals facing away from the point o inside it
+  const outward = (tris, o) => tris.map(([a, b, c]) => { const n = norm(cross(sub(b, a), sub(c, a))); return [a, b, c, dot(n, sub(a, o)) < 0 ? mul(n, -1) : n]; });
+  // the cloth's open edges (collar, hem, waist): the ones only one triangle has
+  function edges(tris) {
+    const key = p => p.map(v => Math.round(v * 2000)).join(), seen = new Map();
+    for (const t of tris) for (let i = 0; i < 3; i++) {
+      const a = t[i], b = t[(i + 1) % 3], ka = key(a), kb = key(b); if (ka === kb) continue;
+      const k = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+      seen.set(k, seen.has(k) ? null : [a, b]);
+    }
+    return [...seen.values()].filter(Boolean);
+  }
+  // a rolled hem: a thin five-sided tube along each open edge
+  function piping(es, r) {
+    const out = [];
+    for (let [a, b] of es) {
+      const Y = norm(sub(b, a)), X = norm(cross(Math.abs(Y[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], Y)), Z = cross(X, Y);
+      a = sub(a, mul(Y, r * 0.4)); b = add(b, mul(Y, r * 0.4));
+      const o = i => add(mul(X, Math.cos(i / 5 * 2 * Math.PI)), mul(Z, Math.sin(i / 5 * 2 * Math.PI)));
+      for (let i = 0; i < 5; i++) {
+        const u = o(i), v = o(i + 1), n = o(i + 0.5), P = (p, q) => add(p, mul(q, r));
+        out.push([P(a, u), P(a, v), P(b, v), n], [P(a, u), P(b, v), P(b, u), n]);
+      }
+    }
+    return out;
+  }
+
+  // ---- patterns ----
+  // the outline of a dot, star or heart, about 1 big, +y up; a fan from the middle fills it
+  const OUTLINE = {
+    dots: Array.from({ length: 10 }, (_, i) => [Math.cos(i / 5 * Math.PI) * 0.85, Math.sin(i / 5 * Math.PI) * 0.85]),
+    stars: Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.52 : 1.15, a = Math.PI * (0.5 + i / 5); return [Math.cos(a) * r, Math.sin(a) * r]; }),
+    hearts: Array.from({ length: 16 }, (_, i) => { const a = i / 8 * Math.PI, s = Math.sin(a); return [s * s * s * 1.05, (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 15.5]; }),
+  };
+  // where a line from p along -n meets the cloth: { p, n }, or null past its edge
+  function press(tris, p, n) {
+    let best = null, bt = 0.2;
+    for (const [a, b, c, tn] of tris) {
+      const k = dot(tn, n); if (k < 0.8) continue; // round a corner
+      const t = dot(sub(p, a), tn) / k; if (Math.abs(t) > bt) continue;
+      const q = sub(p, mul(n, t)), s = (u, v) => dot(cross(sub(v, u), sub(q, u)), tn), x = s(a, b), y = s(b, c), z = s(c, a);
+      if ((x >= -1e-6 && y >= -1e-6 && z >= -1e-6) || (x <= 1e-6 && y <= 1e-6 && z <= 1e-6)) { best = { p: q, n: tn }; bt = Math.abs(t); }
+    }
+    return best;
+  }
+  // shapes scattered over the cloth, the same on both sides, pressed onto its folds; none hangs over an edge
+  function scatter(tris, kind, size, gap) {
+    const R = YS.math.rng(11), out = [], put = [], areas = tris.map(([a, b, c]) => len(cross(sub(b, a), sub(c, a)))), all = areas.reduce((x, y) => x + y, 0);
+    for (let k = 0; k < 500; k++) {
+      let w = R() * all, i = 0; while (i < tris.length - 1 && (w -= areas[i]) > 0) i++;
+      const [a, b, c, n] = tris[i]; let u = R(), v = R(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+      const p = add(a, add(mul(sub(b, a), u), mul(sub(c, a), v)));
+      if (p[0] < size * 1.2 || put.some(q => len(sub(p, q)) < gap)) continue;
+      const up0 = Math.abs(n[1]) > 0.8 ? [0, 0, 1] : [0, 1, 0], up = norm(sub(up0, mul(n, dot(up0, n)))), side = cross(up, n);
+      const rim = OUTLINE[kind].map(([x, y]) => press(tris, add(p, add(mul(side, x * size), mul(up, y * size))), n));
+      if (rim.some(q => !q)) continue;
+      put.push(p);
+      const lift = q => add(q.p, mul(n, 0.014)), m = lift({ p }), flip = q => [-q[0], q[1], q[2]];
+      rim.forEach((q, j) => { const t = [m, lift(q), lift(rim[(j + 1) % rim.length]), n]; out.push(t, t.map(flip)); });
+    }
+    return out;
+  }
+  // hoops: every other band of the cloth, `w` wide along z, goes to colour 2
+  function hoops(tris, w) {
+    const a = [], b = [];
+    for (let i = -24; i < 24; i++) {
+      const t = cut(cut(tris, [0, 0, 1], (i + 1) * w), [0, 0, -1], -i * w);
+      (i % 2 ? b : a).push(...t);
+    }
+    return { a, b };
+  }
+  function finish(tris, pat, hem, size, gap) {
+    const trim = piping(edges(tris), hem);
+    if (pat === 'stripes') { const h = hoops(tris, 0.095); return { a: h.a, b: [...h.b, ...trim] }; }
+    return { a: tris, b: pat === 'plain' ? trim : [...trim, ...scatter(tris, pat, size, gap)] };
+  }
+
+  // ---- the parts on the body ----
+  // both follow the carapace a little way out; the shirt's hem goes over the pants' waist, on a slant that passes
+  // between the second and third hips
+  const SLANT = 0.8, shell = (gap, back) => S.CARA.map((s, i) => S.ring([s[0] - (i === S.CARA.length - 1 ? back : 0), ...s.slice(1)], gap));
+  // the shirt: open at the front, its collar scooped from under the face up behind the back eyes
+  function shirt(pat) {
+    let t = outward(S.loft(shell(0.055, 0)).sides, [0, 0.05, 0.1]);
+    t = cut(t, [0, 0, 1], 0.8); t = cut(t, [0, 1, 0.44], 0.1 + 0.8 * 0.44); t = cut(t, [0, -SLANT, -1], -0.1);
+    return finish(t, pat, 0.027, 0.06, 0.2);
+  }
+  // the pants on the carapace
+  function waist(pat) { return finish(cut(outward(S.loft(shell(0.038, 0.03)).sides, [0, 0.05, 0.1]), [0, SLANT, 1], 0.14), pat, 0.024, 0.06, 0.2); }
+  // the seat of the pants, on the abdomen: up to a waistband just under the saddle, so the spider's spots show
+  function seat(pat) {
+    const { c, s } = S.ABDO, at = v => v.map((x, a) => c[a] + x * (s[a] + 0.035));
+    const t = outward(S.egg.flat().map(t => t.map(at)), c);
+    return finish(cut(t, [0, 1, 0], SEAT_Y), pat, 0.03, 0.075, 0.25);
+  }
+  const SEAT_Y = 0.2;
+
+  // ---- the parts on the legs: tubes one unit long (y, hip end first) and one unit thick, stretched to fit ----
+  // r: [y, radius] down the tube; asp: length over radius once stretched, so patterns keep their shape; hem: open and
+  // hollow at the foot end, with a cuff
+  const TUBES = {
+    short: { r: [[-0.5, 1], [0.5, 1.14]], asp: 2.8, hem: true },
+    upper: { r: [[-0.5, 1], [0.5, 1]], asp: 4.3 },
+    lower: { r: [[-0.5, 1], [0.5, 1.15]], asp: 4.2, hem: true },
+    bell: { r: [[-0.5, 1], [-0.05, 1], [0.25, 1.35], [0.5, 2]], asp: 4.2, hem: true },
+  };
+  const N = 12;
+  function tube(kind, pat) {
+    const T = TUBES[kind], a = [], b = [];
+    const rad = y => { let i = 1; while (i < T.r.length - 1 && y > T.r[i][0]) i++; const [y0, r0] = T.r[i - 1], [y1, r1] = T.r[i]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); };
+    const P = (i, y, r) => [Math.cos(i / N * 2 * Math.PI) * r, y, Math.sin(i / N * 2 * Math.PI) * r];
+    // one ring of wall from (y0, r0) to (y1, r1), facing out (dir 1), or in (-1); a flat lip when y0 = y1
+    const wall = (to, y0, r0, y1, r1, dir = 1) => {
+      for (let i = 0; i < N; i++) {
+        const p = P(i, y0, r0), q = P(i + 1, y0, r0), u = P(i, y1, r1), v = P(i + 1, y1, r1), m = P(i + 0.5, 0, 1);
+        const n = y0 === y1 ? [0, 1, 0] : norm([m[0] * dir * (y1 - y0), (r0 - r1) * dir, m[2] * dir * (y1 - y0)]);
+        to.push([p, q, v, n], [p, v, u, n]);
+      }
+    };
+    const ys = T.r.map(s => s[0]), bands = Math.max(2, 2 * Math.round(T.asp / 1.2)) - 1; // odd: starts and ends in colour 1
+    if (pat === 'stripes') for (let i = 1; i < bands; i++) ys.push(i / bands - 0.5);
+    ys.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < ys.length; i++) if (ys[i + 1] - ys[i] > 1e-6)
+      wall(pat === 'stripes' && Math.floor(((ys[i] + ys[i + 1]) / 2 + 0.5) * bands) % 2 ? b : a, ys[i], rad(ys[i]), ys[i + 1], rad(ys[i + 1]));
+    if (T.hem) {
+      const y0 = 0.5 - 0.42 / T.asp, R0 = rad(y0) + 0.1, R1 = rad(0.5) + 0.1, in1 = rad(0.5) - 0.12;
+      wall(b, y0, R0, 0.5, R1); wall(b, 0.5, R1, 0.5, in1); wall(a, 0.05, 0.8, 0.5, in1, -1);
+    }
+    if (OUTLINE[pat]) {
+      // rows of shapes round the tube, every other row turned by half a step
+      const s = 0.4, rows = Math.max(1, Math.round((T.asp - 0.6) / 1.15)), end = T.hem ? 0.5 - 0.42 / T.asp : 0.5;
+      for (let j = 0; j < rows; j++) for (let k = 0; k < 4; k++) {
+        const y = -0.5 + (j + (T.hem ? 0.55 : 0.5)) / rows * (end + 0.5), th = (k + (j % 2) / 2) / 4 * 2 * Math.PI, R = rad(y), n = [Math.cos(th), 0, Math.sin(th)];
+        const at = ([u, v]) => { const g = th + u * s / R, yy = y - v * s / T.asp, r = rad(yy) + 0.05; return [Math.cos(g) * r, yy, Math.sin(g) * r]; };
+        OUTLINE[pat].forEach((o, i, all) => b.push([at([0, 0]), at(o), at(all[(i + 1) % all.length]), n]));
+      }
+    }
+    return { a, b };
+  }
+  // the bound edge of a vest's armhole: a ring about the y axis
+  function band() {
+    const out = [], K = 16, J = 6, p = (i, j) => { const u = i / K * 2 * Math.PI, v = j / J * 2 * Math.PI, r = 1 + 0.2 * Math.cos(v); return [Math.cos(u) * r, 0.2 * Math.sin(v), Math.sin(u) * r]; };
+    for (let i = 0; i < K; i++) for (let j = 0; j < J; j++) {
+      const u = (i + 0.5) / K * 2 * Math.PI, v = (j + 0.5) / J * 2 * Math.PI, n = [Math.cos(u) * Math.cos(v), Math.sin(v), Math.sin(u) * Math.cos(v)];
+      out.push([p(i, j), p(i + 1, j), p(i + 1, j + 1), n], [p(i, j), p(i + 1, j + 1), p(i, j + 1), n]);
+    }
+    return { a: [], b: out };
+  }
+
+  // a piece's meshes, made the first time someone wears it
+  const PIECES = { shirt, waist, seat, band };
+  function piece(g, kind, pat) {
+    const k = `cloth-${kind}-${pat}-`;
+    if (!g.M[k + 'a']) { const m = TUBES[kind] ? tube(kind, pat) : PIECES[kind](pat); g.M[k + 'a'] = g.mesh(m.a); g.M[k + 'b'] = g.mesh(m.b); }
+    return [g.M[k + 'a'], g.M[k + 'b']];
+  }
+
+  // ---- wearing them: c = { style, pat, c1, c2 }, colours already worked out ----
+  const SP = { spec: 0.12 };
+  const both = (out, [a, b], m, c) => out.push([a, m(), c.c1, SP], [b, m(), c.c2, SP]); // each item its own matrix (look.js shrinks them in place)
+  const on = c => c && c.style !== 'none';
+  // the body parts, in the carapace's frame f and the abdomen's fa
+  function wearBody(out, g, f, fa, top, bottom) {
+    const put = (kind, F, c) => both(out, piece(g, kind, c.pat), () => inFrame(F, [1, 1, 1], [0, 0, 0]), c);
+    if (on(top)) put('shirt', f, top);
+    if (on(bottom)) { put('waist', f, bottom); put('seat', fa, bottom); }
+  }
+  // one leg's sleeve or trouser leg: hip h, knee k, ankle a, r = the leg's upper and middle radii, out = away from
+  // the body. Returns how much of the leg is under cloth: 0 none, 1 the upper part, 2 down to the ankle
+  function wearLeg(out, g, c, h, k, a, r, side) {
+    if (!on(c)) return 0;
+    if (c.style === 'tank') {
+      const Z = norm(cross(Math.abs(side[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], side)), X = cross(side, Z), s = 0.2;
+      out.push([piece(g, 'band', 'plain')[1], model(mul(X, s), mul(side, s), mul(Z, s), add(h, mul(side, 0.16))), c.c2, SP]);
+      return 0;
+    }
+    const R = r[0] + 0.042, R2 = r[1] + 0.045;
+    out.push([g.M.ico1, ball(h, Math.max(0.19, R + 0.025)), c.c1, SP]); // the leg hole
+    if (c.style === 'tee' || c.style === 'shorts') { const e = lerp(h, k, c.style === 'tee' ? 0.6 : 0.68); both(out, piece(g, 'short', c.pat), () => seg(h, e, R), c); return 1; }
+    both(out, piece(g, 'upper', c.pat), () => seg(h, k, R), c);
+    out.push([g.M.ico1, ball(k, R + 0.012), c.c1, SP]); // the knee
+    const e = lerp(k, a, 0.93); both(out, piece(g, c.style === 'bell' ? 'bell' : 'lower', c.pat), () => seg(k, e, R2), c);
+    return 2;
+  }
+  YS.clothes = { PATTERNS, wearBody, wearLeg, piece };
+})(globalThis.YS = globalThis.YS || {});
+
 // YS engine · look: the spider's outfit, shared by every minigame.
 // The outfit is one small plain object (YS.look.current). It is saved in YS.store and carried between
 // arcade pages in the URL hash (#look=...), so a page with blocked storage still gets the outfit.
@@ -1757,6 +1975,8 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     shoes: ['none', 'sneaker', 'boot', 'flipper', 'clown'],
     hat: ['none', 'top', 'party', 'beanie', 'crown', 'propeller', 'cowboy', 'bow'],
     hair: ['none', 'tufts', 'fuzzy', 'spiky'],
+    shirt: ['none', 'tee', 'long', 'tank'],
+    pants: ['none', 'shorts', 'long', 'bell'],
   };
   const FACE = ['googly', 'shades', 'stache', 'bowtie'];
   const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow', 'candy'];
@@ -1766,6 +1986,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null, spots: null, band: null, joints: null,
     socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
     hat: { style: 'none', col: '#7b5cff' }, hair: { style: 'none', col: '#2a2d33' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
+    shirt: { style: 'none', pat: 'plain', col: '#4aa8ff', col2: '#ffffff' }, pants: { style: 'none', pat: 'plain', col: '#7b5cff', col2: '#ffd23f' },
     web: null,
   });
 
@@ -1781,11 +2002,12 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     L.web = plainCol(pickCol(x.web, null));
     if (x.palps && typeof x.palps === 'object') { L.palps.col = pickCol(x.palps.col, null); L.palps.col2 = pickCol(x.palps.col2, null); }
     if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
-    for (const k of ['socks', 'shoes', 'hat', 'hair']) {
+    for (const k of ['socks', 'shoes', 'hat', 'hair', 'shirt', 'pants']) {
       const s = x[k]; if (!s || typeof s !== 'object') continue;
       if (STYLES[k].includes(s.style)) L[k].style = s.style;
       L[k].col = pickCol(s.col, L[k].col) || L[k].col;
-      if (k === 'socks') L[k].col2 = pickCol(s.col2, L[k].col2) || L[k].col2;
+      if (YS.clothes.PATTERNS.includes(s.pat) && L[k].pat) L[k].pat = s.pat;
+      if (L[k].col2) L[k].col2 = pickCol(s.col2, L[k].col2) || L[k].col2;
     }
     if (x.face && typeof x.face === 'object') { for (const k of FACE) L.face[k] = !!x.face[k]; L.face.col = pickCol(x.face.col, L.face.col) || L.face.col; }
     return L;
@@ -1841,6 +2063,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     L.band = R() < 0.6 ? null : pick(cols);
     L.joints = R() < 0.6 ? null : pick(cols);
     L.hair = { style: pick(STYLES.hair), col: pick(cols) };
+    for (const k of ['shirt', 'pants']) L[k] = { style: R() < 0.35 ? 'none' : pick(STYLES[k].slice(1)), pat: pick(YS.clothes.PATTERNS), col: pick(cols), col2: pick(cols) };
     return L;
   }
 
@@ -2116,7 +2339,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       spike: mk(fan([0], [-0.35, 0.35], 1, 0.2, 0.15)),
     };
   })());
-  function hair(out, g, L, Lg, R, f, l, t, th) {
+  function hair(out, g, L, Lg, R, f, l, t, th, clad) { // clad: how much of the leg is under clothes (YS.clothes.wearLeg)
     const st = L.hair.style; if (st === 'none') return;
     const M = hairMeshes(g), c = colour(L.hair.col, l / 8 + 0.2, YS.palette.dark, t), sp = { spec: 0.35 };
     const h = R[Lg.hip], k = R[Lg.knee], a = R[Lg.ankle], ft = R[Lg.foot];
@@ -2130,18 +2353,21 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     };
     const A1 = sub(k, h), A2 = sub(a, k), A3 = sub(ft, a), Ak = add(norm(A1), norm(A2)), Aa = add(norm(A2), norm(A3));
     if (st === 'spiky') {
-      put(M.spike, k, Ak, LEG_J[0] * th * 0.6, 0.3 * th);
+      if (clad < 2) put(M.spike, k, Ak, LEG_J[0] * th * 0.6, 0.3 * th);
       put(M.spike, a, Aa, LEG_J[1] * th * 0.6, 0.2 * th);
       return;
     }
-    put(M.tuft, k, Ak, LEG_J[0] * th * 0.6, 0.17 * th);
+    if (clad < 2) put(M.tuft, k, Ak, LEG_J[0] * th * 0.6, 0.17 * th);
     put(M.tuft, a, Aa, LEG_J[1] * th * 0.6, 0.15 * th);
     if (st === 'fuzzy') {
-      put(M.fuzz, lerp(h, k, 0.5), A1, LEG_R[0] * th * 0.8, 0.16 * th);
-      put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.14 * th);
-      if (Lg.k === 0) put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.17 * th, true);
+      if (clad < 1) put(M.fuzz, lerp(h, k, 0.5), A1, LEG_R[0] * th * 0.8, 0.16 * th);
+      if (clad < 2) put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.14 * th);
+      if (clad < 2 && Lg.k === 0) put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.17 * th, true);
     }
   }
+
+  // what the shirt or pants (k) are made of, for YS.clothes: a phase of its own for each leg's rainbow
+  const cloth = (L, k, t, phase = 0) => { const c = L[k]; return c && c.style !== 'none' ? { style: c.style, pat: c.pat, c1: colour(c.col, phase, YS.palette.white, t), c2: colour(c.col2, phase + 0.5, YS.palette.white, t) } : null; };
 
   // the two body parts: the boxy carapace (body colour, dark face, a plate-coloured band round its lower edge) and the
   // oval abdomen (body colour, with a plate-coloured saddle on top, a band across its front (the outfit's band colour,
@@ -2157,6 +2383,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     const lum = 0.3 * accent[0] + 0.59 * accent[1] + 0.11 * accent[2];
     out.push([M.abBase, ab(), metal, { spec: bodySp }], [M.abSaddle, ab(), accent, { spec: 0.5 }]);
     out.push([M.abSpots, ab(), L.spots ? colour(L.spots, 0.35, P.dark, t) : lum > 0.42 ? P.dark : P.white, { spec: 0.3 }], [M.abBand, ab(), L.band ? colour(L.band, 0.45, P.white, t) : P.white, { spec: L.band ? 0.5 : 0.2 }]);
+    YS.clothes.wearBody(out, g, f, fa, cloth(L, 'shirt', t), cloth(L, 'pants', t));
   }
 
   // the golf ball spider (opts.ball, for a YS.Spider built as 'ball'): the whole spider, outfit and all, wadded up small
@@ -2210,7 +2437,8 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
       out.push([M.ico0, ball(k, LEG_J[0] * th), J, Jsp]);
       out.push([M.hex, seg(k, a, LEG_R[1] * th), mid, { spec: 0.6 }]);
       out.push([M.ico0, ball(a, LEG_J[1] * th), J, Jsp]);
-      hair(out, g, L, Lg, R, f, l, t, th);
+      const clad = YS.clothes.wearLeg(out, g, cloth(L, Lg.k < 2 ? 'shirt' : 'pants', t, l / 8), h, k, a, [LEG_R[0] * th, LEG_R[1] * th], mul(f.x, Lg.side));
+      hair(out, g, L, Lg, R, f, l, t, th, clad);
       if (!sock(out, M, L, a, ft, l, t, th)) out.push([M.hex, seg(a, ft, LEG_R[2] * th), P.dark, { spec: 0.8 }]);
       if (!shoe(out, M, L, h, a, ft, l, t, f.z, th)) out.push([M.ico0, ball(ft, LEG_J[2] * th), L.socks.style !== 'none' ? colour(L.socks.col, l / 8, P.white, t) : P.dark, { spec: 0.8 }]);
     });
@@ -2441,6 +2669,8 @@ const NAMES = LK.NAMES;
 // Every tab works the same way: pick the thing (a button, or tap it on the spider), then tap a colour and it goes on.
 const TABS = [
   { id: 'paint', label: 'Paint', hint: 'Pick a part (or tap it on the spider), then a colour' },
+  { id: 'shirt', label: 'Shirt', hint: 'Front legs are for sleeves' },
+  { id: 'pants', label: 'Pants', hint: 'Four back legs, four leg holes!' },
   { id: 'socks', label: 'Socks', hint: 'Socks on all eight feet!' },
   { id: 'shoes', label: 'Shoes', hint: 'Eight feet, eight shoes' },
   { id: 'hat', label: 'Hats', hint: 'Every spider needs a hat' },
@@ -2449,6 +2679,8 @@ const TABS = [
   { id: 'web', label: 'Web', hint: 'Webs are spun from glow jelly. Pick its colour!' },
 ];
 const ITEMS = {
+  shirt: [['none', 'No shirt'], ['tee', 'T-shirt'], ['long', 'Long sleeves'], ['tank', 'Vest']],
+  pants: [['none', 'No pants'], ['shorts', 'Shorts'], ['long', 'Pants'], ['bell', 'Bell-bottoms']],
   socks: [['none', 'No socks'], ['plain', 'Plain'], ['stripes', 'Stripy'], ['dots', 'Dotty']],
   shoes: [['none', 'No shoes'], ['sneaker', 'Sneakers'], ['boot', 'Boots'], ['flipper', 'Flippers'], ['clown', 'Clown shoes']],
   hair: [['none', 'No hair'], ['tufts', 'Knee tufts'], ['fuzzy', 'Fuzzy'], ['spiky', 'Spiky']],
@@ -2459,12 +2691,15 @@ const ITEMS = {
 const PARTS = [['body', 'Body', 'the body'], ['plate', 'Stripes', 'the stripes'], ['spots', 'Spots', 'the spots'], ['band', 'Band', 'the band'],
   ['legs', 'All legs', 'all the legs'], ['joints', 'Joints', 'the joints'], ['eyes', 'Eyes', 'the eyes'], ['chels', 'Chels', 'the chels'],
   ['palps', 'Palps', 'the palps'], ['palptips', 'Palp tips', 'the palp tips']];
-// socks have two colours: the sock, and its cuff, stripes or dots
-const SOCK2 = { plain: 'Cuffs', stripes: 'Stripes', dots: 'Dots' };
-const WEAR_FIRST = { shoes: 'sneaker', hat: 'party', hair: 'fuzzy', socks: 'plain' }; // a colour with nothing on puts this on
+const PATTERNS = [['plain', 'Plain'], ['stripes', 'Stripy'], ['dots', 'Dotty'], ['stars', 'Stars'], ['hearts', 'Hearts']]; // for shirts and pants
+// socks, shirts and pants have two colours: the cloth, and its cuffs, stripes, dots...
+const SECOND = { plain: 'Cuffs', stripes: 'Stripes', dots: 'Dots', stars: 'Stars', hearts: 'Hearts' };
+const TWO = { socks: L => L.socks.style, shirt: L => L.shirt.pat, pants: L => L.pants.pat }; // which SECOND each has now
+const WEAR_FIRST = { shirt: 'tee', pants: 'shorts', shoes: 'sneaker', hat: 'party', hair: 'fuzzy', socks: 'plain' }; // a colour with nothing on puts this on
+const SHOW_OFF = { shirt: 2, pants: 2.5 }; // tabs whose things are best seen from behind: how far it turns from facing you (radians)
 const CHEERS = ['Fancy!', 'Ooh la la!', 'So stylish!', 'Looking good!', 'Fabulous!', 'Wow!', 'Snazzy!', 'Dashing!'];
 const FINISH_LABELS = [['', 'Glossy'], ['metal', 'Metal'], ['chrome', 'Mirror'], ['pearl', 'Iridescent']];
-const UI = { tab: 'paint', part: 'body', leg: 0, sock2: false, last: '#ff4fa3', min: false };
+const UI = { tab: 'paint', part: 'body', leg: 0, second: false, last: '#ff4fa3', min: false };
 window.__dress = { UI, spider, world, web, LK, get cam() { return cam; } };
 
 // ---- changing the outfit: copy, change, save, celebrate ----
@@ -2473,6 +2708,15 @@ function change(fn, cheer = true) {
   const L = JSON.parse(JSON.stringify(LK.current)); fn(L); LK.set(L);
   if (cheer) celebrate();
   renderDock();
+}
+// the heading that shows off what's being chosen (from the camera), and a hop with a twirl to get there: shuffling
+// all the way round takes seconds. False if it's nearly there already, or busy
+const facing = c => Math.atan2(cam.eye[0] - c[0], cam.eye[2] - c[2]) + (UI.min ? 0 : SHOW_OFF[UI.tab] || 0);
+function twirl() {
+  const z = spider.frame().z, turn = facing(spider.centroid()) - Math.atan2(z[0], z[2]), a = Math.atan2(Math.sin(turn), Math.cos(turn));
+  if (Math.abs(a) < 0.9 || spider.st.air > 0 || spider.held()) return false;
+  spider.launch([0, 6.5, 0], [0, a / 0.5, 0]); // half a second in the air
+  return true;
 }
 function celebrate(big) {
   const st = spider.st, c = spider.centroid();
@@ -2501,9 +2745,13 @@ function hitPart(x, y) {
     ['palptips', at([0.33, -0.34, 1.13])], ['palptips', at([-0.33, -0.34, 1.13])],
   ];
   if (L.hat.style !== 'none') cand.push(['hat', at([0, 0.8, 0.48])]);
+  if (L.shirt.style !== 'none') cand.push(['shirt', at([0, 0.38, -0.03])], ['shirt', at([0.62, -0.1, 0.4])], ['shirt', at([-0.62, -0.1, 0.4])]);
+  if (L.pants.style !== 'none') for (const p of [[0.56, 0, -1.1], [-0.56, 0, -1.1], [0.4, 0, -1.7], [-0.4, 0, -1.7], [0, -0.1, -2.05], [0.5, 0, -0.75], [-0.5, 0, -0.75]]) cand.push(['pants', at(p)]);
   spider.legs.forEach((g2, l) => {
-    cand.push(['leg', YS.math.lerp(R[g2.hip], R[g2.knee], 0.6), l], ['leg', YS.math.lerp(R[g2.knee], R[g2.ankle], 0.5), l]);
-    cand.push(['joints', R[g2.knee], l], ['joints', R[g2.ankle], l]);
+    // what a leg wears: nothing (0), cloth to above the knee (1) or to the ankle (2)
+    const w = g2.k < 2 ? 'shirt' : 'pants', clad = { tee: 1, shorts: 1, long: 2, bell: 2 }[L[w].style] || 0;
+    cand.push([clad ? w : 'leg', YS.math.lerp(R[g2.hip], R[g2.knee], clad ? 0.35 : 0.6), l], [clad > 1 ? w : 'leg', YS.math.lerp(R[g2.knee], R[g2.ankle], 0.5), l]);
+    cand.push([clad > 1 ? w : 'joints', R[g2.knee], l], ['joints', R[g2.ankle], l]);
     const foot = L.shoes.style !== 'none' ? 'shoes' : L.socks.style !== 'none' ? 'socks' : 'leg';
     cand.push([foot, R[g2.foot], l]);
     if (L.socks.style !== 'none') cand.push(['socks', YS.math.lerp(R[g2.ankle], R[g2.foot], 0.4), l]);
@@ -2525,7 +2773,7 @@ function hitPart(x, y) {
 }
 
 // ---- dock: tabs, then what to wear, then which part, then its colour ----
-const sockTwo = L => UI.sock2 && L.socks.style !== 'none';
+const onSecond = L => UI.second && !!TWO[UI.tab] && L[UI.tab].style !== 'none';
 // what the colour row colours right now: what to call it, and how to read and write it on an outfit
 function target() {
   const T = UI.tab;
@@ -2539,8 +2787,8 @@ function target() {
   }
   if (T === 'web') return { name: 'the web', get: L => L.web, set: (L, c) => { L.web = c; } };
   if (T === 'face') return { name: 'the face things', get: L => L.face.col, set: (L, c) => { L.face.col = c; } };
-  const k = T === 'socks' && sockTwo(LK.current) ? 'col2' : 'col';
-  return { name: T === 'socks' && k === 'col2' ? 'the ' + SOCK2[LK.current.socks.style].toLowerCase() : 'the ' + TABS.find(t => t.id === T).label.toLowerCase(),
+  const k = onSecond(LK.current) ? 'col2' : 'col';
+  return { name: k === 'col2' ? `the ${SECOND[TWO[T](LK.current)].toLowerCase()}` : 'the ' + TABS.find(t => t.id === T).label.toLowerCase(),
     get: L => L[T][k], set: (L, c) => { L[T][k] = c; if (L[T].style === 'none') L[T].style = WEAR_FIRST[T]; } };
 }
 // a swatch keeps the current finish and sparkle; the finish row keeps the current colour (webs stay plain)
@@ -2557,10 +2805,10 @@ function setColour(c) { UI.last = LK.parse(c).base; const t = target(); change(L
 function pickPart(tab, part, leg) {
   UI.tab = tab; UI.min = false;
   if (tab === 'paint') { UI.part = part; if (part === 'leg') UI.leg = leg; }
-  if (tab === 'socks') UI.sock2 = part === 'col2';
+  UI.second = part === 'col2';
   sayPicked(); renderDock();
 }
-function sayPicked() { YS.ui.text('status', UI.min ? MIN_HINT : UI.tab === 'paint' || UI.tab === 'socks' && sockTwo(LK.current) ? `Now tap a colour for ${target().name}` : TABS.find(t => t.id === UI.tab).hint); }
+function sayPicked() { YS.ui.text('status', UI.min ? MIN_HINT : UI.tab === 'paint' || onSecond(LK.current) ? `Now tap a colour for ${target().name}` : TABS.find(t => t.id === UI.tab).hint); }
 function btn(label, on, pressed) {
   const b = document.createElement('button'); b.textContent = label; b.onclick = on;
   if (pressed !== undefined) b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
@@ -2569,7 +2817,7 @@ function btn(label, on, pressed) {
 function renderDock() {
   const L = LK.current, tabs = $('tabs'), items = $('items'), sw = $('sw');
   tabs.replaceChildren(...TABS.map(t => {
-    const b = btn(t.label, () => { UI.min = UI.tab === t.id && !UI.min; UI.tab = t.id; sayPicked(); renderDock(); });
+    const b = btn(t.label, () => { UI.min = UI.tab === t.id && !UI.min; if (UI.tab !== t.id) UI.second = false; UI.tab = t.id; sayPicked(); renderDock(); twirl(); });
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', UI.tab === t.id ? 'true' : 'false'); return b;
   }));
   $('dock').classList.toggle('min', UI.min);
@@ -2593,9 +2841,12 @@ function renderDock() {
       parts.push(btn(label, () => pickPart('paint', k), UI.part === k));
       if (k === 'legs' && UI.part === 'leg') parts.push(btn('This leg', () => {}, true));
     }
-  } else if (T === 'socks' && L.socks.style !== 'none') {
-    parts.push(btn('Socks', () => pickPart('socks', 'col'), !sockTwo(L)), btn(SOCK2[L.socks.style], () => pickPart('socks', 'col2'), sockTwo(L)));
+  } else if (TWO[T] && L[T].style !== 'none') {
+    parts.push(btn(TABS.find(t => t.id === T).label, () => pickPart(T, 'col'), !onSecond(L)), btn(SECOND[TWO[T](L)], () => pickPart(T, 'col2'), onSecond(L)));
   }
+  const pats = ITEMS[T] && L[T].pat && L[T].style !== 'none' ? PATTERNS : [];
+  $('pats').replaceChildren(...pats.map(([k, label]) => btn(label, () => { change(L2 => { L2[T].pat = k; }); sayPicked(); }, L[T].pat === k)));
+  $('pats').hidden = !pats.length;
   items.replaceChildren(...wear);
   $('parts').replaceChildren(...parts); $('parts').hidden = !parts.length;
   const cur = LK.parse(target().get(L)), plainWeb = T === 'web';
@@ -2615,7 +2866,7 @@ function renderDock() {
 }
 // fold the wardrobe down to its tabs to see the spider; tapping a tab (or the handle) opens it again
 const MIN_HINT = 'Tap a tab to open the wardrobe again';
-$('dockt').onclick = () => { UI.min = !UI.min; sayPicked(); renderDock(); };
+$('dockt').onclick = () => { UI.min = !UI.min; sayPicked(); renderDock(); twirl(); };
 LK.onChange(() => { if (!$('items').contains(document.activeElement) && !$('parts').contains(document.activeElement)) renderDock(); });
 let nameT = 0;
 $('name').addEventListener('input', e => { clearTimeout(nameT); const v = e.target.value; nameT = setTimeout(() => change(L => { L.name = v; }, false), 250); });
@@ -2721,9 +2972,9 @@ YS.Pointers(canvas, {
   zoomRange: [3.6, 14], zoom(k) { return view.dist = clamp(view.dist * k, 3.6, 14); },
   tap(p) { // tapping the spider (or its web) picks that part, in its own tab, with a little hop
     const hit = hitPart(p.x, p.y); if (!hit) return;
-    const tab = { hat: 'hat', socks: 'socks', shoes: 'shoes', web: 'web' }[hit.kind];
-    pickPart(tab || 'paint', tab === 'socks' ? 'col' : hit.kind, hit.leg);
-    if (spider.st.air === 0 && !spider.held()) spider.launch([0, 3, 0], [0, 0, 0], 1);
+    const tab = { hat: 'hat', shirt: 'shirt', pants: 'pants', socks: 'socks', shoes: 'shoes', web: 'web' }[hit.kind];
+    pickPart(tab || 'paint', TWO[tab] ? 'col' : hit.kind, hit.leg);
+    if (!twirl() && spider.st.air === 0 && !spider.held()) spider.launch([0, 3, 0], [0, 0, 0], 1);
   },
 });
 
@@ -2753,9 +3004,12 @@ YS.loop(dt => {
   cam.follow({ e: add(o.e, shift), t: add(o.t, shift) }, dt, 10);
   cam.update(aspect, dt);
 
-  // after a moment of stillness the spider shuffles round to face you
+  // after a moment of stillness the spider shuffles round to face you, or to show off what you're choosing
   const st = spider.st, t = performance.now() / 1000;
-  if (t - lastDrag > 1.2 && st.air === 0 && st.pose === 'stand') spider.lookAt([cam.eye[0], 0, cam.eye[2]]);
+  if (t - lastDrag > 1.2 && st.air === 0 && st.pose === 'stand') {
+    const c = spider.centroid(), h = facing(c);
+    spider.lookAt([c[0] + Math.sin(h) * 9, 0, c[2] + Math.cos(h) * 9]);
+  }
   else if (st.look) spider.lookAt(null);
   world.step(dt);
   offWeb = spider.centroid()[1] < WEB_C[1] - 0.8 ? offWeb + dt : 0;

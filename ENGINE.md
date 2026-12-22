@@ -24,7 +24,8 @@ engine/              shared code, stitched into every game in the order listed i
   fly.js             YS.flyParts: the fly model (the feeder's snack, the fly hunt's robot flies), with flapping wings
   store.js           YS.store: get/set/best for anything kept between visits; localStorage, or the picked player's data
                      on the home server (server.py); BESTS = the best scores the games keep
-  look.js            YS.look: the outfit (colours, joints, chels, palps, hats, leg hair, socks, shoes, face, web), saved + carried between pages;
+  clothes.js         YS.clothes: shirts, shorts and pants cut to fit YS.spiderShape: the meshes, their patterns, and the leg holes
+  look.js            YS.look: the outfit (colours, joints, chels, palps, hats, shirt, pants, leg hair, socks, shoes, face, web), saved + carried between pages;
                      replaces YS.spiderParts with the dressed spider and tints YS.Web
   arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
   net.js             YS.Net: playing together through server.py's /api/live (a room per game, reconnects, host); "@net", used by the fly hunt
@@ -429,6 +430,16 @@ item needs its own matrix: a scaled spider's matrices are shrunk in place after 
 Leg hair (`L.hair = {style: 'none' | 'tufts' | 'fuzzy' | 'spiky', col}`) is drawn from three small meshes made once per
 `g` (`g.M.tuft`, `g.M.fuzz`, `g.M.spike`: a few bristle cones each, so a tuft is one draw); `L.joints` paints the hip,
 knee, ankle and palp joint balls (`null` = the steel `YS.palette.joint`).
+
+**Clothes** (`clothes.js`): `L.shirt = {style: 'none' | 'tee' | 'long' | 'tank', pat, col, col2}` dresses the front of the
+carapace and the front four legs; `L.pants = {style: 'none' | 'shorts' | 'long' | 'bell', pat, col, col2}` the back of it,
+the back four legs and the abdomen, up to the saddle. `pat` is one of `YS.clothes.PATTERNS`; `col2` colours hems and
+pattern. No simulation: `wearBody` places rigid shells (the carapace's own loft and the abdomen's egg, a little bigger, cut
+by planes; hems are piped along whatever edges the cuts leave), and `wearLeg` puts a ball of cloth round the hip with the
+sleeve starting from its middle, so a leg hole can't gape at any angle (knees too). It returns how much of the leg is
+covered, so hair underneath isn't drawn. Each piece is two meshes, made once per `g` the first time it is worn
+(`g.M['cloth-<piece>-<pattern>-a' | '-b']`). A new pattern shape is an outline in `OUTLINE`; a new sleeve or trouser leg,
+a profile in `TUBES`.
 
 **Gfx**: `g.M.{box, hex, oct, ring, cone, ico0, ico1}`, `g.mesh(tris)` (a triangle `[a, b, c, n]` keeps its own normal n; `YS.meshData.cupTris(k, f)` makes a hollow cup), `g.draw(mesh, matrix, colour, {e, spec, chk, alpha, fin, glit})`
 (`chk` 1 lab grid · 2 turf · 3–6 centimetre tiles on any face: floor 30 cm, wall 10 cm, ceiling panels 60 cm, wallpaper stripes)

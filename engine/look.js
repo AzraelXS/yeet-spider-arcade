@@ -15,6 +15,8 @@
     shoes: ['none', 'sneaker', 'boot', 'flipper', 'clown'],
     hat: ['none', 'top', 'party', 'beanie', 'crown', 'propeller', 'cowboy', 'bow'],
     hair: ['none', 'tufts', 'fuzzy', 'spiky'],
+    shirt: ['none', 'tee', 'long', 'tank'],
+    pants: ['none', 'shorts', 'long', 'bell'],
   };
   const FACE = ['googly', 'shades', 'stache', 'bowtie'];
   const SWATCHES = ['#ff4f4f', '#ff8a1f', '#ffd23f', '#5ee36a', '#3fe0c8', '#4aa8ff', '#7b5cff', '#ff4fa3', '#ffffff', '#8a94a3', '#2a2d33', '#8b5a2b', 'rainbow', 'candy'];
@@ -24,6 +26,7 @@
     v: 1, t: 0, name: '', body: null, plate: null, chels: null, palps: { col: null, col2: null }, legs: [null, null, null, null, null, null, null, null], eyes: null, spots: null, band: null, joints: null,
     socks: { style: 'none', col: '#ffffff', col2: '#ff4fa3' }, shoes: { style: 'none', col: '#ff4f4f' },
     hat: { style: 'none', col: '#7b5cff' }, hair: { style: 'none', col: '#2a2d33' }, face: { googly: false, shades: false, stache: false, bowtie: false, col: '#2a2d33' },
+    shirt: { style: 'none', pat: 'plain', col: '#4aa8ff', col2: '#ffffff' }, pants: { style: 'none', pat: 'plain', col: '#7b5cff', col2: '#ffd23f' },
     web: null,
   });
 
@@ -39,11 +42,12 @@
     L.web = plainCol(pickCol(x.web, null));
     if (x.palps && typeof x.palps === 'object') { L.palps.col = pickCol(x.palps.col, null); L.palps.col2 = pickCol(x.palps.col2, null); }
     if (Array.isArray(x.legs)) for (let i = 0; i < 8; i++) L.legs[i] = pickCol(x.legs[i], null);
-    for (const k of ['socks', 'shoes', 'hat', 'hair']) {
+    for (const k of ['socks', 'shoes', 'hat', 'hair', 'shirt', 'pants']) {
       const s = x[k]; if (!s || typeof s !== 'object') continue;
       if (STYLES[k].includes(s.style)) L[k].style = s.style;
       L[k].col = pickCol(s.col, L[k].col) || L[k].col;
-      if (k === 'socks') L[k].col2 = pickCol(s.col2, L[k].col2) || L[k].col2;
+      if (YS.clothes.PATTERNS.includes(s.pat) && L[k].pat) L[k].pat = s.pat;
+      if (L[k].col2) L[k].col2 = pickCol(s.col2, L[k].col2) || L[k].col2;
     }
     if (x.face && typeof x.face === 'object') { for (const k of FACE) L.face[k] = !!x.face[k]; L.face.col = pickCol(x.face.col, L.face.col) || L.face.col; }
     return L;
@@ -99,6 +103,7 @@
     L.band = R() < 0.6 ? null : pick(cols);
     L.joints = R() < 0.6 ? null : pick(cols);
     L.hair = { style: pick(STYLES.hair), col: pick(cols) };
+    for (const k of ['shirt', 'pants']) L[k] = { style: R() < 0.35 ? 'none' : pick(STYLES[k].slice(1)), pat: pick(YS.clothes.PATTERNS), col: pick(cols), col2: pick(cols) };
     return L;
   }
 
@@ -374,7 +379,7 @@
       spike: mk(fan([0], [-0.35, 0.35], 1, 0.2, 0.15)),
     };
   })());
-  function hair(out, g, L, Lg, R, f, l, t, th) {
+  function hair(out, g, L, Lg, R, f, l, t, th, clad) { // clad: how much of the leg is under clothes (YS.clothes.wearLeg)
     const st = L.hair.style; if (st === 'none') return;
     const M = hairMeshes(g), c = colour(L.hair.col, l / 8 + 0.2, YS.palette.dark, t), sp = { spec: 0.35 };
     const h = R[Lg.hip], k = R[Lg.knee], a = R[Lg.ankle], ft = R[Lg.foot];
@@ -388,18 +393,21 @@
     };
     const A1 = sub(k, h), A2 = sub(a, k), A3 = sub(ft, a), Ak = add(norm(A1), norm(A2)), Aa = add(norm(A2), norm(A3));
     if (st === 'spiky') {
-      put(M.spike, k, Ak, LEG_J[0] * th * 0.6, 0.3 * th);
+      if (clad < 2) put(M.spike, k, Ak, LEG_J[0] * th * 0.6, 0.3 * th);
       put(M.spike, a, Aa, LEG_J[1] * th * 0.6, 0.2 * th);
       return;
     }
-    put(M.tuft, k, Ak, LEG_J[0] * th * 0.6, 0.17 * th);
+    if (clad < 2) put(M.tuft, k, Ak, LEG_J[0] * th * 0.6, 0.17 * th);
     put(M.tuft, a, Aa, LEG_J[1] * th * 0.6, 0.15 * th);
     if (st === 'fuzzy') {
-      put(M.fuzz, lerp(h, k, 0.5), A1, LEG_R[0] * th * 0.8, 0.16 * th);
-      put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.14 * th);
-      if (Lg.k === 0) put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.17 * th, true);
+      if (clad < 1) put(M.fuzz, lerp(h, k, 0.5), A1, LEG_R[0] * th * 0.8, 0.16 * th);
+      if (clad < 2) put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.14 * th);
+      if (clad < 2 && Lg.k === 0) put(M.fuzz, lerp(k, a, 0.5), A2, LEG_R[1] * th * 0.8, 0.17 * th, true);
     }
   }
+
+  // what the shirt or pants (k) are made of, for YS.clothes: a phase of its own for each leg's rainbow
+  const cloth = (L, k, t, phase = 0) => { const c = L[k]; return c && c.style !== 'none' ? { style: c.style, pat: c.pat, c1: colour(c.col, phase, YS.palette.white, t), c2: colour(c.col2, phase + 0.5, YS.palette.white, t) } : null; };
 
   // the two body parts: the boxy carapace (body colour, dark face, a plate-coloured band round its lower edge) and the
   // oval abdomen (body colour, with a plate-coloured saddle on top, a band across its front (the outfit's band colour,
@@ -415,6 +423,7 @@
     const lum = 0.3 * accent[0] + 0.59 * accent[1] + 0.11 * accent[2];
     out.push([M.abBase, ab(), metal, { spec: bodySp }], [M.abSaddle, ab(), accent, { spec: 0.5 }]);
     out.push([M.abSpots, ab(), L.spots ? colour(L.spots, 0.35, P.dark, t) : lum > 0.42 ? P.dark : P.white, { spec: 0.3 }], [M.abBand, ab(), L.band ? colour(L.band, 0.45, P.white, t) : P.white, { spec: L.band ? 0.5 : 0.2 }]);
+    YS.clothes.wearBody(out, g, f, fa, cloth(L, 'shirt', t), cloth(L, 'pants', t));
   }
 
   // the golf ball spider (opts.ball, for a YS.Spider built as 'ball'): the whole spider, outfit and all, wadded up small
@@ -468,7 +477,8 @@
       out.push([M.ico0, ball(k, LEG_J[0] * th), J, Jsp]);
       out.push([M.hex, seg(k, a, LEG_R[1] * th), mid, { spec: 0.6 }]);
       out.push([M.ico0, ball(a, LEG_J[1] * th), J, Jsp]);
-      hair(out, g, L, Lg, R, f, l, t, th);
+      const clad = YS.clothes.wearLeg(out, g, cloth(L, Lg.k < 2 ? 'shirt' : 'pants', t, l / 8), h, k, a, [LEG_R[0] * th, LEG_R[1] * th], mul(f.x, Lg.side));
+      hair(out, g, L, Lg, R, f, l, t, th, clad);
       if (!sock(out, M, L, a, ft, l, t, th)) out.push([M.hex, seg(a, ft, LEG_R[2] * th), P.dark, { spec: 0.8 }]);
       if (!shoe(out, M, L, h, a, ft, l, t, f.z, th)) out.push([M.ico0, ball(ft, LEG_J[2] * th), L.socks.style !== 'none' ? colour(L.socks.col, l / 8, P.white, t) : P.dark, { spec: 0.8 }]);
     });

@@ -105,7 +105,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   .tr #play{flex-grow:1.6}
   #who{max-width:96px}
   .dock{gap:5px;padding:6px 6px 8px;bottom:max(8px,env(safe-area-inset-bottom))}
-  .tabs{gap:4px}.tabs button{min-height:38px;padding:0}
+  .tabs{gap:4px;flex-wrap:wrap}.tabs button{min-height:36px;padding:0;flex:1 1 17%}
   .items{gap:5px}.items button{min-height:36px;font-size:13px;padding:0 8px}
   .swatches{gap:5px;padding:1px}
   .sw{width:32px;height:32px;min-width:32px;min-height:32px}
@@ -124,6 +124,7 @@ a.game:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   <button class="handle" id="dockt" aria-expanded="true">Hide ▾</button>
   <div class="row tabs" role="tablist" id="tabs"></div>
   <div class="items" id="items"></div>
+  <div class="items parts" id="pats" role="group" aria-label="Pattern"></div>
   <div class="items parts" id="parts" role="group" aria-label="What to colour"></div>
   <div class="swatches" id="sw" role="group" aria-label="Colours"></div>
   <div class="items finish" id="fin" role="group" aria-label="Paint finish"></div>

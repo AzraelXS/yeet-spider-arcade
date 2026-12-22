@@ -29,6 +29,8 @@ const NAMES = LK.NAMES;
 // Every tab works the same way: pick the thing (a button, or tap it on the spider), then tap a colour and it goes on.
 const TABS = [
   { id: 'paint', label: 'Paint', hint: 'Pick a part (or tap it on the spider), then a colour' },
+  { id: 'shirt', label: 'Shirt', hint: 'Front legs are for sleeves' },
+  { id: 'pants', label: 'Pants', hint: 'Four back legs, four leg holes!' },
   { id: 'socks', label: 'Socks', hint: 'Socks on all eight feet!' },
   { id: 'shoes', label: 'Shoes', hint: 'Eight feet, eight shoes' },
   { id: 'hat', label: 'Hats', hint: 'Every spider needs a hat' },
@@ -37,6 +39,8 @@ const TABS = [
   { id: 'web', label: 'Web', hint: 'Webs are spun from glow jelly. Pick its colour!' },
 ];
 const ITEMS = {
+  shirt: [['none', 'No shirt'], ['tee', 'T-shirt'], ['long', 'Long sleeves'], ['tank', 'Vest']],
+  pants: [['none', 'No pants'], ['shorts', 'Shorts'], ['long', 'Pants'], ['bell', 'Bell-bottoms']],
   socks: [['none', 'No socks'], ['plain', 'Plain'], ['stripes', 'Stripy'], ['dots', 'Dotty']],
   shoes: [['none', 'No shoes'], ['sneaker', 'Sneakers'], ['boot', 'Boots'], ['flipper', 'Flippers'], ['clown', 'Clown shoes']],
   hair: [['none', 'No hair'], ['tufts', 'Knee tufts'], ['fuzzy', 'Fuzzy'], ['spiky', 'Spiky']],
@@ -47,12 +51,15 @@ const ITEMS = {
 const PARTS = [['body', 'Body', 'the body'], ['plate', 'Stripes', 'the stripes'], ['spots', 'Spots', 'the spots'], ['band', 'Band', 'the band'],
   ['legs', 'All legs', 'all the legs'], ['joints', 'Joints', 'the joints'], ['eyes', 'Eyes', 'the eyes'], ['chels', 'Chels', 'the chels'],
   ['palps', 'Palps', 'the palps'], ['palptips', 'Palp tips', 'the palp tips']];
-// socks have two colours: the sock, and its cuff, stripes or dots
-const SOCK2 = { plain: 'Cuffs', stripes: 'Stripes', dots: 'Dots' };
-const WEAR_FIRST = { shoes: 'sneaker', hat: 'party', hair: 'fuzzy', socks: 'plain' }; // a colour with nothing on puts this on
+const PATTERNS = [['plain', 'Plain'], ['stripes', 'Stripy'], ['dots', 'Dotty'], ['stars', 'Stars'], ['hearts', 'Hearts']]; // for shirts and pants
+// socks, shirts and pants have two colours: the cloth, and its cuffs, stripes, dots...
+const SECOND = { plain: 'Cuffs', stripes: 'Stripes', dots: 'Dots', stars: 'Stars', hearts: 'Hearts' };
+const TWO = { socks: L => L.socks.style, shirt: L => L.shirt.pat, pants: L => L.pants.pat }; // which SECOND each has now
+const WEAR_FIRST = { shirt: 'tee', pants: 'shorts', shoes: 'sneaker', hat: 'party', hair: 'fuzzy', socks: 'plain' }; // a colour with nothing on puts this on
+const SHOW_OFF = { shirt: 2, pants: 2.5 }; // tabs whose things are best seen from behind: how far it turns from facing you (radians)
 const CHEERS = ['Fancy!', 'Ooh la la!', 'So stylish!', 'Looking good!', 'Fabulous!', 'Wow!', 'Snazzy!', 'Dashing!'];
 const FINISH_LABELS = [['', 'Glossy'], ['metal', 'Metal'], ['chrome', 'Mirror'], ['pearl', 'Iridescent']];
-const UI = { tab: 'paint', part: 'body', leg: 0, sock2: false, last: '#ff4fa3', min: false };
+const UI = { tab: 'paint', part: 'body', leg: 0, second: false, last: '#ff4fa3', min: false };
 window.__dress = { UI, spider, world, web, LK, get cam() { return cam; } };
 
 // ---- changing the outfit: copy, change, save, celebrate ----
@@ -61,6 +68,15 @@ function change(fn, cheer = true) {
   const L = JSON.parse(JSON.stringify(LK.current)); fn(L); LK.set(L);
   if (cheer) celebrate();
   renderDock();
+}
+// the heading that shows off what's being chosen (from the camera), and a hop with a twirl to get there: shuffling
+// all the way round takes seconds. False if it's nearly there already, or busy
+const facing = c => Math.atan2(cam.eye[0] - c[0], cam.eye[2] - c[2]) + (UI.min ? 0 : SHOW_OFF[UI.tab] || 0);
+function twirl() {
+  const z = spider.frame().z, turn = facing(spider.centroid()) - Math.atan2(z[0], z[2]), a = Math.atan2(Math.sin(turn), Math.cos(turn));
+  if (Math.abs(a) < 0.9 || spider.st.air > 0 || spider.held()) return false;
+  spider.launch([0, 6.5, 0], [0, a / 0.5, 0]); // half a second in the air
+  return true;
 }
 function celebrate(big) {
   const st = spider.st, c = spider.centroid();
@@ -89,9 +105,13 @@ function hitPart(x, y) {
     ['palptips', at([0.33, -0.34, 1.13])], ['palptips', at([-0.33, -0.34, 1.13])],
   ];
   if (L.hat.style !== 'none') cand.push(['hat', at([0, 0.8, 0.48])]);
+  if (L.shirt.style !== 'none') cand.push(['shirt', at([0, 0.38, -0.03])], ['shirt', at([0.62, -0.1, 0.4])], ['shirt', at([-0.62, -0.1, 0.4])]);
+  if (L.pants.style !== 'none') for (const p of [[0.56, 0, -1.1], [-0.56, 0, -1.1], [0.4, 0, -1.7], [-0.4, 0, -1.7], [0, -0.1, -2.05], [0.5, 0, -0.75], [-0.5, 0, -0.75]]) cand.push(['pants', at(p)]);
   spider.legs.forEach((g2, l) => {
-    cand.push(['leg', YS.math.lerp(R[g2.hip], R[g2.knee], 0.6), l], ['leg', YS.math.lerp(R[g2.knee], R[g2.ankle], 0.5), l]);
-    cand.push(['joints', R[g2.knee], l], ['joints', R[g2.ankle], l]);
+    // what a leg wears: nothing (0), cloth to above the knee (1) or to the ankle (2)
+    const w = g2.k < 2 ? 'shirt' : 'pants', clad = { tee: 1, shorts: 1, long: 2, bell: 2 }[L[w].style] || 0;
+    cand.push([clad ? w : 'leg', YS.math.lerp(R[g2.hip], R[g2.knee], clad ? 0.35 : 0.6), l], [clad > 1 ? w : 'leg', YS.math.lerp(R[g2.knee], R[g2.ankle], 0.5), l]);
+    cand.push([clad > 1 ? w : 'joints', R[g2.knee], l], ['joints', R[g2.ankle], l]);
     const foot = L.shoes.style !== 'none' ? 'shoes' : L.socks.style !== 'none' ? 'socks' : 'leg';
     cand.push([foot, R[g2.foot], l]);
     if (L.socks.style !== 'none') cand.push(['socks', YS.math.lerp(R[g2.ankle], R[g2.foot], 0.4), l]);
@@ -113,7 +133,7 @@ function hitPart(x, y) {
 }
 
 // ---- dock: tabs, then what to wear, then which part, then its colour ----
-const sockTwo = L => UI.sock2 && L.socks.style !== 'none';
+const onSecond = L => UI.second && !!TWO[UI.tab] && L[UI.tab].style !== 'none';
 // what the colour row colours right now: what to call it, and how to read and write it on an outfit
 function target() {
   const T = UI.tab;
@@ -127,8 +147,8 @@ function target() {
   }
   if (T === 'web') return { name: 'the web', get: L => L.web, set: (L, c) => { L.web = c; } };
   if (T === 'face') return { name: 'the face things', get: L => L.face.col, set: (L, c) => { L.face.col = c; } };
-  const k = T === 'socks' && sockTwo(LK.current) ? 'col2' : 'col';
-  return { name: T === 'socks' && k === 'col2' ? 'the ' + SOCK2[LK.current.socks.style].toLowerCase() : 'the ' + TABS.find(t => t.id === T).label.toLowerCase(),
+  const k = onSecond(LK.current) ? 'col2' : 'col';
+  return { name: k === 'col2' ? `the ${SECOND[TWO[T](LK.current)].toLowerCase()}` : 'the ' + TABS.find(t => t.id === T).label.toLowerCase(),
     get: L => L[T][k], set: (L, c) => { L[T][k] = c; if (L[T].style === 'none') L[T].style = WEAR_FIRST[T]; } };
 }
 // a swatch keeps the current finish and sparkle; the finish row keeps the current colour (webs stay plain)
@@ -145,10 +165,10 @@ function setColour(c) { UI.last = LK.parse(c).base; const t = target(); change(L
 function pickPart(tab, part, leg) {
   UI.tab = tab; UI.min = false;
   if (tab === 'paint') { UI.part = part; if (part === 'leg') UI.leg = leg; }
-  if (tab === 'socks') UI.sock2 = part === 'col2';
+  UI.second = part === 'col2';
   sayPicked(); renderDock();
 }
-function sayPicked() { YS.ui.text('status', UI.min ? MIN_HINT : UI.tab === 'paint' || UI.tab === 'socks' && sockTwo(LK.current) ? `Now tap a colour for ${target().name}` : TABS.find(t => t.id === UI.tab).hint); }
+function sayPicked() { YS.ui.text('status', UI.min ? MIN_HINT : UI.tab === 'paint' || onSecond(LK.current) ? `Now tap a colour for ${target().name}` : TABS.find(t => t.id === UI.tab).hint); }
 function btn(label, on, pressed) {
   const b = document.createElement('button'); b.textContent = label; b.onclick = on;
   if (pressed !== undefined) b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
@@ -157,7 +177,7 @@ function btn(label, on, pressed) {
 function renderDock() {
   const L = LK.current, tabs = $('tabs'), items = $('items'), sw = $('sw');
   tabs.replaceChildren(...TABS.map(t => {
-    const b = btn(t.label, () => { UI.min = UI.tab === t.id && !UI.min; UI.tab = t.id; sayPicked(); renderDock(); });
+    const b = btn(t.label, () => { UI.min = UI.tab === t.id && !UI.min; if (UI.tab !== t.id) UI.second = false; UI.tab = t.id; sayPicked(); renderDock(); twirl(); });
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', UI.tab === t.id ? 'true' : 'false'); return b;
   }));
   $('dock').classList.toggle('min', UI.min);
@@ -181,9 +201,12 @@ function renderDock() {
       parts.push(btn(label, () => pickPart('paint', k), UI.part === k));
       if (k === 'legs' && UI.part === 'leg') parts.push(btn('This leg', () => {}, true));
     }
-  } else if (T === 'socks' && L.socks.style !== 'none') {
-    parts.push(btn('Socks', () => pickPart('socks', 'col'), !sockTwo(L)), btn(SOCK2[L.socks.style], () => pickPart('socks', 'col2'), sockTwo(L)));
+  } else if (TWO[T] && L[T].style !== 'none') {
+    parts.push(btn(TABS.find(t => t.id === T).label, () => pickPart(T, 'col'), !onSecond(L)), btn(SECOND[TWO[T](L)], () => pickPart(T, 'col2'), onSecond(L)));
   }
+  const pats = ITEMS[T] && L[T].pat && L[T].style !== 'none' ? PATTERNS : [];
+  $('pats').replaceChildren(...pats.map(([k, label]) => btn(label, () => { change(L2 => { L2[T].pat = k; }); sayPicked(); }, L[T].pat === k)));
+  $('pats').hidden = !pats.length;
   items.replaceChildren(...wear);
   $('parts').replaceChildren(...parts); $('parts').hidden = !parts.length;
   const cur = LK.parse(target().get(L)), plainWeb = T === 'web';
@@ -203,7 +226,7 @@ function renderDock() {
 }
 // fold the wardrobe down to its tabs to see the spider; tapping a tab (or the handle) opens it again
 const MIN_HINT = 'Tap a tab to open the wardrobe again';
-$('dockt').onclick = () => { UI.min = !UI.min; sayPicked(); renderDock(); };
+$('dockt').onclick = () => { UI.min = !UI.min; sayPicked(); renderDock(); twirl(); };
 LK.onChange(() => { if (!$('items').contains(document.activeElement) && !$('parts').contains(document.activeElement)) renderDock(); });
 let nameT = 0;
 $('name').addEventListener('input', e => { clearTimeout(nameT); const v = e.target.value; nameT = setTimeout(() => change(L => { L.name = v; }, false), 250); });
@@ -309,9 +332,9 @@ YS.Pointers(canvas, {
   zoomRange: [3.6, 14], zoom(k) { return view.dist = clamp(view.dist * k, 3.6, 14); },
   tap(p) { // tapping the spider (or its web) picks that part, in its own tab, with a little hop
     const hit = hitPart(p.x, p.y); if (!hit) return;
-    const tab = { hat: 'hat', socks: 'socks', shoes: 'shoes', web: 'web' }[hit.kind];
-    pickPart(tab || 'paint', tab === 'socks' ? 'col' : hit.kind, hit.leg);
-    if (spider.st.air === 0 && !spider.held()) spider.launch([0, 3, 0], [0, 0, 0], 1);
+    const tab = { hat: 'hat', shirt: 'shirt', pants: 'pants', socks: 'socks', shoes: 'shoes', web: 'web' }[hit.kind];
+    pickPart(tab || 'paint', TWO[tab] ? 'col' : hit.kind, hit.leg);
+    if (!twirl() && spider.st.air === 0 && !spider.held()) spider.launch([0, 3, 0], [0, 0, 0], 1);
   },
 });
 
@@ -341,9 +364,12 @@ YS.loop(dt => {
   cam.follow({ e: add(o.e, shift), t: add(o.t, shift) }, dt, 10);
   cam.update(aspect, dt);
 
-  // after a moment of stillness the spider shuffles round to face you
+  // after a moment of stillness the spider shuffles round to face you, or to show off what you're choosing
   const st = spider.st, t = performance.now() / 1000;
-  if (t - lastDrag > 1.2 && st.air === 0 && st.pose === 'stand') spider.lookAt([cam.eye[0], 0, cam.eye[2]]);
+  if (t - lastDrag > 1.2 && st.air === 0 && st.pose === 'stand') {
+    const c = spider.centroid(), h = facing(c);
+    spider.lookAt([c[0] + Math.sin(h) * 9, 0, c[2] + Math.cos(h) * 9]);
+  }
   else if (st.look) spider.lookAt(null);
   world.step(dt);
   offWeb = spider.centroid()[1] < WEB_C[1] - 0.8 ? offWeb + dt : 0;
