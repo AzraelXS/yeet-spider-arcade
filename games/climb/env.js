@@ -68,8 +68,8 @@
       // its front eyes look along the wall: it can't see back to the worktop, and the level starved every hunt)
       { name: 'a fly across the gap', flies: 1, gap: 6, light: 'any' },
       { name: 'flies across the gap', flies: 3, gap: null, light: 'any' },
-      // the web bridge (2026-12-16): from the trolley's top to the table, 49 cm out and 16 cm down: too far for any leap
-      // (a hop goes 30), and the walk round is down a leg, across the floor and up another. But a strand runs across,
+      // the web bridge (2026-12-16): from the trolley's top to the table, 49 cm out and 16 cm down: too far for one leap
+      // (a hop goes 30; since 2026-12-21 a chair's back stands in between, under the silk: two leaps), and the walk round is down a leg, across the floor and up another. But a strand runs across,
       // left there (not the spider's own, so it doesn't count toward its 34 and it can't snip it): walking onto it and
       // along it gets there in some 5 s. Its eyes see silk, and where the edge is (senses.js), so it can find it. The
       // spider starts on the trolley by the far edge facing the table; its flies sit on the other side from it, so it
