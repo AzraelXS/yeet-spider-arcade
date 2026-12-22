@@ -136,9 +136,9 @@ function Clip(box) {
     cam.update(g.resize(), dt);
     const parts = S.spiderOf(sp, { squint: d.charge >= 0 || d.sneaking, eat: d.eatT }), fan = S.fanItems(M.fan), ck = S.cookerItems(M.cooker, M.t), flies = M.flies.parts(g, M.t);
     const movers = [...parts, ...fan, ...ck, ...flies];
-    S.occlude([sp]); S.sun(sp.p, movers, M.fan, { fine: 1024, wide: 1024, lamp: 1024 }); S.view(cam, movers); // smaller maps: two clips play at once
+    S.occlude([sp]); const mapped = S.sun(sp.p, movers, M.fan, { fine: 1024, wide: 1024, lamp: 1024 }); S.view(cam, movers); // smaller maps: two clips play at once
     g.begin(cam);
-    g.drawAll(S.scenery); g.drawAll(fan); g.drawAll(ck); S.splash(M.splashes); S.strands(); S.lineOf(sp);
+    g.drawAll(S.scenery); g.drawAll(fan); g.drawAll(ck); if (!mapped) g.blended(() => S.shadows(sp)); S.splash(M.splashes); S.strands(); S.lineOf(sp);
     g.drawAll(parts);
     g.drawAll(flies);
     g.blended(() => { S.hobGlow(M.cooker); S.steam(M.t); });

@@ -168,8 +168,8 @@ vec4 r=vec4(fract(v*vec3(16777216.,65536.,256.)),v);r.yzw-=r.xyz/256.;gl_FragCol
     g.M = { box: g.mesh(boxTris()), hex: g.mesh(prismTris(6)), oct: g.mesh(prismTris(8)), ring: g.mesh(prismTris(16)), cone: g.mesh(coneTris(8)), ico0: g.mesh(icoTris(0)), ico1: g.mesh(icoTris(1)) };
 
     g.resize = () => {
-      const d = Math.min(2, window.devicePixelRatio || 1);
-      g.W = Math.round(canvas.clientWidth * d); g.H = Math.round(canvas.clientHeight * d);
+      const d = Math.min(2, window.devicePixelRatio || 1) * YS.picture.res; // (the player's pick: picture.js)
+      g.W = Math.max(1, Math.round(canvas.clientWidth * d)); g.H = Math.max(1, Math.round(canvas.clientHeight * d));
       if (canvas.width !== g.W || canvas.height !== g.H) { canvas.width = g.W; canvas.height = g.H; }
       return g.W / g.H;
     };
@@ -216,7 +216,15 @@ vec4 r=vec4(fract(v*vec3(16777216.,65536.,256.)),v);r.yzw-=r.xyz/256.;gl_FragCol
     // g.lamp = {p, c, reach, cone: [full, edge] (radians from straight down), map}: a spotlight hanging at p pointing
     // down, colour c (black: off), fading with distance past reach; map (optional): its m.renderSpot(...) shadows
     // g.occluders: [[x, y, z, radius], ...] (up to 24) that darken the soft light near them; g.aoK: how much (0..1)
-    g.sun = { fine: null, wide: null }; g.fill = 0; g.lamp = null; g.occluders = []; g.aoK = 0.8;
+    // g.noMaps(): the player picked simple shadows (picture.js): gives the maps' memory back; g.sun.tried says whether
+    // they've been made, so they come back when it's false again
+    g.noMaps = () => {
+      if (YS.picture.shadows !== 'simple') return false;
+      const s = g.sun; for (const k of ['fine', 'wide', 'lamp']) if (s[k]) s[k].free();
+      s.fine = s.wide = s.lamp = null; s.tried = false; g.ssao.ready = null;
+      return true;
+    };
+    g.sun = { fine: null, wide: null, lamp: null, tried: false }; g.fill = 0; g.lamp = null; g.occluders = []; g.aoK = 0.8;
     const dprog = link(DVS, DFS), DU = { uM: gl.getUniformLocation(dprog, 'uM'), uLVP: gl.getUniformLocation(dprog, 'uLVP'), uLP: gl.getUniformLocation(dprog, 'uLP') };
     const big = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
     // the light's own axes: x, y across its view, z back toward it
@@ -321,7 +329,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     g.viewDepth = (items, cam, scale = 0.5) => {
       const w = Math.max(1, Math.round(g.W * scale)), h = Math.max(1, Math.round(g.H * scale)), A = g.ssao;
       A.ready = null;
-      if (A.k <= 0) return;
+      if (A.k <= 0 || YS.picture.shadows !== 'best') return;
       if (!A.d || A.d.size !== w || A.d.high !== h) {
         for (const k of ['d', 'a', 'b']) { if (A[k]) A[k].free(); A[k] = g.shadowMap(w, h); }
         for (const k of ['a', 'b']) if (A[k]) { gl.bindTexture(gl.TEXTURE_2D, A[k].tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); }
@@ -354,7 +362,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
   // light from the sky in the shade, and screen-space occlusion in every nook. Make once, then each frame after
   // cam.update and before g.begin:
   //   const light = YS.Lighting(g, {fine: 4});
-  //   if (!light.frame(cam, spiderCentre, casters, drawn)) g.shadows(parts); // false: no shadow maps here, old shadows
+  //   if (!light.frame(cam, spiderCentre, casters, drawn)) g.shadows(parts); // false: no shadow maps (the GPU can't, or the player picked simple), old shadows
   // casters: draw items that throw shadows (an item with o.far, like YS.decorRocks', never does); drawn: what the
   // camera sees (default casters), for the occlusion. Options:
   //   fine: half-width of the sharp map round the focus (world units)
@@ -362,7 +370,7 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
   //     the casters the first frame (plus `up` above them, for things that fly)
   //   fill (0.5): how much sunlight still gets into the shade; ao (0.7): how dark nooks get; aoR: g.ssao.r; size: texels
   YS.Lighting = function (g, o = {}) {
-    const { add, sub, mul, dot } = YS.math, L = { fine: null, wide: null, box: null, tried: false };
+    const { add, sub, mul, dot } = YS.math, L = { box: null };
     g.fill = o.fill ?? 0.5; g.ssao.k = o.ao ?? 0.7; g.ssao.r = o.aoR || [0, 0.6, 0.6];
     const bounds = items => { // a box round draw items (their meshes all fit in a unit ball)
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -374,14 +382,15 @@ float wi=(1.-abs(float(i))/5.)*exp(-abs(di-dc)/(dc*.015+.02));s+=texture2D(uA,u)
     // where a box of the light's, as deep as `box`, sits round point p
     const at = (p, box) => sub(p, mul(g.light, dot(g.light, sub(p, box.c))));
     L.frame = (cam, focus, casters, drawn = casters) => {
-      if (!L.tried) { L.tried = true; L.wide = g.shadowMap(o.size || 2048); L.fine = g.shadowMap(o.size || 2048); }
-      if (!L.wide || !L.fine) { g.sun.fine = g.sun.wide = null; return false; }
+      if (g.noMaps()) return false;
+      const sun = g.sun;
+      if (!sun.tried) { sun.tried = true; sun.wide = g.shadowMap(o.size || 2048); sun.fine = g.shadowMap(o.size || 2048); }
+      if (!sun.wide || !sun.fine) { sun.fine = sun.wide = null; return false; }
       const cast = casters.filter(it => !(it[3] && it[3].far));
       if (o.wide) L.box = { c: focus, r: o.wide, d: o.depth || o.wide };
       else if (!L.box) { const [lo, hi] = bounds(cast); hi[1] += o.up ?? 20; L.box = g.lightBox(lo, hi, 1); }
-      L.wide.render(cast, L.box);
-      L.fine.render(cast, { c: at(focus, L.box), r: o.fine || 4, d: L.box.d });
-      g.sun.wide = L.wide; g.sun.fine = L.fine;
+      sun.wide.render(cast, L.box);
+      sun.fine.render(cast, { c: at(focus, L.box), r: o.fine || 4, d: L.box.d });
       g.viewDepth(drawn, cam);
       return true;
     };

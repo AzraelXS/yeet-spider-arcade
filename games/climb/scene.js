@@ -3,7 +3,9 @@
 //   const S = YS.ClimbScene(g, sdf)      g: YS.Gfx, sdf: the match's (sdf.js)
 //   S.shape(solid) -> draw items         S.scenery: the still kitchen, made once
 //   S.silk(a, b, r, glow, web)  S.lineOf(climber, web)  S.disc(p, n, r, colour, alpha, e)
-//   S.sun(focus, movers, opt)   the shadows: call before g.begin each frame (focus: where the sharp ones go)
+//   S.sun(focus, movers, opt)   the shadows: call before g.begin each frame (focus: where the sharp ones go);
+//                              false: the player picked simple shadows (picture.js), so draw S.shadows too
+//   S.shadows(climber)          simple shadows under a spider, see-through, for when S.sun says false (no shadow maps)
 //   S.lit(parts, climber)       S.drawSpider(parts, alpha)   S.spiderOf(climber, {look, squint, eat})
 //   S.strands(), S.fan(fan)     the match's web strands and the fan's moving parts
 //   S.cooker(cooker, t), S.hobGlow(cooker)   the hob's rings (glowing while on), its switch, and crisped flies' smoke
@@ -102,18 +104,30 @@
     g.fill = 0.55;
     // spiders sit on what they stand on: their bodies (each capsule's two ends, as balls) shut out the sky's light
     // near them. climbers: every spider in the room
-    S.occlude = climbers => { g.occluders = climbers.flatMap(c => c.shapes().flatMap(s => [[...s.a, s.r], [...s.b, s.r]])); };
+    S.occlude = climbers => { g.occluders = YS.picture.shadows === 'simple' ? [] : climbers.flatMap(c => c.shapes().flatMap(s => [[...s.a, s.r], [...s.b, s.r]])); };
     // ...and every nook of the room shades itself too (gfx.js g.ssao): what the camera sees, as distances, each frame
     g.ssao.k = 0.75; g.ssao.r = [0, 5, 5]; // a nook 5 cm deep, near or far
     S.view = (cam, movers) => g.viewDepth(S.scenery.concat(movers), cam);
     S.sun = (focus, movers, fan, opt = {}) => {
       const sun = g.sun;
-      if (sun.wide === null && !sun.tried) { sun.tried = true; sun.wide = g.shadowMap(opt.wide || 2048); sun.fine = g.shadowMap(opt.fine || 2048); LAMP.map = g.shadowMap(opt.lamp || 2048); }
+      g.lamp = fan.light ? LAMP : null;
+      if (g.noMaps()) { LAMP.map = null; return false; }
+      if (!sun.tried) { sun.tried = true; sun.wide = g.shadowMap(opt.wide || 2048); sun.fine = g.shadowMap(opt.fine || 2048); sun.lamp = g.shadowMap(opt.lamp || 2048); }
+      LAMP.map = sun.lamp;
       const all = still.concat(movers);
       if (sun.wide) sun.wide.render(all, ROOM);
       if (sun.fine) { const Ld = g.light, c = sub(focus, mul(Ld, dot(Ld, sub(focus, ROOM.c)))); sun.fine.render(all, { c, r: 15, d: ROOM.d }); }
-      g.lamp = fan.light ? LAMP : null;
       if (fan.light && LAMP.map) LAMP.map.renderSpot(all, { p: LAMP.p, half: 1.15, far: 300 });
+      return true;
+    };
+    // simple shadows (the engine's only know the floor; these sit on whatever the spider is on): a dark disc under its
+    // body, fading as it leaves the surface and where that isn't flat, and a small one under each planted foot
+    S.shadows = sp => {
+      const dark = [0.02, 0.03, 0.05], s = sdf.onSurface(sp.p), h = len(sub(sp.p, s.p)), Z = T.SIZE;
+      const x = norm(cross(Math.abs(s.n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], s.n)), z = cross(x, s.n), r = 0.8 * Z;
+      const bump = Math.max(...[[r, 0], [-r, 0], [0, r], [0, -r]].map(([a, b]) => Math.abs(sdf.exact(add(s.p, add(mul(x, a), mul(z, b)))).d)));
+      if (h < 5 * L) { const a = 0.34 * (1 - h / (5 * L)) * clamp(1 - bump / (0.3 * Z), 0, 1); if (a > 0.02) S.disc(s.p, s.n, 0.95 * Z, dark, a, 0); }
+      if (sp.state === 'stick') for (const ft of sp.feet) if (ft.t >= 1) S.disc(sub(ft.p, mul(ft.n, 0.08 * Z)), ft.n, 0.2 * Z, dark, 0.3, 0);
     };
     // silk in the outfit's web colour (the wardrobe's web, the feeder's glow jelly); the factory web is glow-jelly cyan.
     // Rainbow and cotton candy are cut into short pieces so their colour bands drift along each thread.

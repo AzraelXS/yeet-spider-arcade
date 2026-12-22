@@ -345,6 +345,7 @@ sayPicked();
 let offWeb = 0, first = true;
 // the light: sun shadows, sky in the shade, occlusion in the nooks (gfx.js YS.Lighting)
 const light = YS.Lighting(g, { fine: 3 });
+YS.picture.button($('name')); // the picture settings' cog
 YS.loop(dt => {
   const aspect = g.resize();
   if (first) { view.dist = Math.min(12, 7.2 * Math.max(1, 0.8 / aspect)); first = false; }

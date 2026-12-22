@@ -24,10 +24,11 @@ engine/              shared code, stitched into every game in the order listed i
   fly.js             YS.flyParts: the fly model (the feeder's snack, the fly hunt's robot flies), with flapping wings
   store.js           YS.store: get/set/best for anything kept between visits; localStorage, or the picked player's data
                      on the home server (server.py); BESTS = the best scores the games keep
+  picture.js         YS.picture: the picture settings (sharpness, shadows), their cog and menu; saved per screen size
   clothes.js         YS.clothes: shirts, shorts and pants cut to fit YS.spiderShape: the meshes, their patterns, and the leg holes
   look.js            YS.look: the outfit (colours, joints, chels, palps, hats, shirt, pants, leg hair, socks, shoes, face, web), saved + carried between pages;
                      replaces YS.spiderParts with the dressed spider and tints YS.Web
-  arcade-link.js     "back to the wardrobe" link that carries the outfit (used by the minigames, not the wardrobe)
+  arcade-link.js     "back to the wardrobe" link that carries the outfit, and the picture settings' cog beside it (used by the minigames, not the wardrobe)
   net.js             YS.Net: playing together through server.py's /api/live (a room per game, reconnects, host); "@net", used by the fly hunt
   base.css           shared look: palette, HUD, dock, buttons, toast, modal
 games/<src>/         one folder per page
@@ -453,8 +454,13 @@ metal and mirror reflect a cube map generated at startup),
 example above and gfx.js): `light.frame(cam, focus, casters, drawn)` renders a sharp shadow map `fine` wide round the
 focus and a soft one over the casters (fitted the first frame, `up` higher for things that fly) or `wide` round the
 focus (a scene with no edge, like the crossing's road), sets `g.fill` and `g.ssao`, and draws the occlusion's view;
-false when the GPU can't (then fall back to `g.shadows`). Items with `o.far` (`YS.decorRocks`) cast nothing. The
+false when the GPU can't or the player picked simple shadows (then fall back to `g.shadows`). Items with `o.far` (`YS.decorRocks`) cast nothing. The
 school passes walls as casters even while they're cut away, its window wall in pieces round the glass.
+**YS.picture** (`res`, `shadows`, `set`): the player's picks from the cog menu, read every frame, so they change as you
+watch. `g.resize` draws `res` of the usual resolution per side (itself capped at 2x: an iPad has 3-4 times a phone's
+pixels, all shaded). `shadows`: 'best' (maps + `g.ssao`), 'soft' (maps), 'simple' (neither: `light.frame` returns false,
+as does the kitchen's `S.sun`, and `g.noMaps()` frees the maps). Saved in `YS.store` under the screen's size, since a
+player's saves follow them between devices. `arcade-link.js` adds the cog; a page without it calls `YS.picture.button(el)`.
 **Shadow maps** (everything shading everything, itself included, on any surface; `g.shadows(items)` above is the
 cheaper flat-floor kind): `m = g.shadowMap(size)` (null if the GPU can't), `m.render(items, box)` with
 `box = g.lightBox(min, max, pad)` (or `{c, r, d}`: centre, half width, half depth along the light), then put maps
