@@ -91,7 +91,7 @@
   // opt: {noise: radians of wobble in every bearing, rnd}
   YS.SpiderSenses = function (match, d, opt = {}) {
     const sp = d.sp, sdf = match.sdf, rnd = opt.rnd || Math.random, noise = opt.noise || 0;
-    const F = sp.drawFrame(), SH = YS.spiderShape, eye = outF(sp.eyeFrame ? sp.eyeFrame() : F, mul([0, 0.3, SH.FACE_Z], T.SIZE)); // (the face, as the body leans)
+    const F = sp.senseFrame(), SH = YS.spiderShape, eye = outF(sp.eyeFrame ? sp.eyeFrame() : F, mul([0, 0.3, SH.FACE_Z], T.SIZE)); // (the face, as the body leans)
     // the big front eyes look along the body tipped up or down as far as it looks (driver.js tilt): sitting back to see
     // a fly on a shelf above, leaning forward to see one below the edge. Everything else is the body's own
     const tilt = d.tilt ? d.tilt() : 0, c = Math.cos(tilt), sn = Math.sin(tilt);

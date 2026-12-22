@@ -196,6 +196,9 @@ exactly the game a person does:
   (`YS.Hunter.player(net).act(senses, keep)`), and the game runs at a quarter speed (Slow-mo; hunting alone only).
   Tap a neuron: what it sees or does, or for a thinking one, what it listens to most and its three strongest
   moments (a second or more apart; their senses drawn by the eye view, `YS.SpiderSenses.decode(vec)`).
+- **Hanging** (climber.js): on its line the spider is drawn dangling by its spinnerets, head down, legs held out
+  (`drawFrame`, eased by `dangle`), levelling out to land. Its senses still have it head up (`senseFrame`), as the
+  robots' brains learned; how it swings and catches doesn't depend on either.
 - **scene.js** `YS.ClimbScene(g, sdf)`: the drawing helpers (kitchen shapes, silk, lines, the fading
   spider, `spiderOf(climber, {look, squint, eat})`), shared by the Fly hunt and the brains page's clips.
   The light: `S.sun(focus, movers, fan, {fine, wide, lamp})` before `g.begin` each frame. The sun (make the Gfx with

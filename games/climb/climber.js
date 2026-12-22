@@ -44,6 +44,8 @@
     const lens = legs.map(g => [[g.hip, g.knee], [g.knee, g.ankle], [g.ankle, g.foot]].map(([a, b]) => len(sub(rest[a], rest[b]))));
     const feet = legs.map(() => ({ p: [0, 0, 0], n: [0, 1, 0], from: null, t: 1 }));
     let acc = 0, landT = 0;
+    // dangling, as drawn: how far over it has tipped (0 level .. 1 head down), which way the line pulls it straight, its slow twirl
+    const dang = { w: 0, z: [0, -1, 0], t: 0 };
 
     const frame = () => { const z = norm(flat(C.f, C.up)), y = C.up; return { o: C.p, x: cross(y, z), y, z }; };
     const toWorld = (F, l) => add(F.o, add(add(mul(F.x, l[0]), mul(F.y, l[1])), mul(F.z, l[2])));
@@ -62,7 +64,7 @@
     C.place = (p, f = [0, 0, 1]) => {
       const s = settle(p);
       C.p = s.p; C.n = C.up = s.n; C.f = norm(flat(f, s.n)); C.v = [0, 0, 0]; C.state = 'stick'; C.airT = 0; C.land = null; C.hit = C.squash = 0;
-      C.line = null;
+      C.line = null; dang.w = 0;
       plant();
     };
     // ---- playing together (together.js): what another page needs to show this spider, and showing one from there ----
@@ -86,7 +88,7 @@
       C.leanWant = o.lt || 0;
       C.p = o.p; C.up = o.up; C.n = o.n; C.f = norm(flat(o.f, o.up)); C.v = o.v; C.state = o.state; C.airT = o.airT; C.squash = o.squash; C.line = o.line;
       if (far) plant();
-      stepFeet(dt);
+      dangle(dt); stepFeet(dt);
     };
 
     // ---- the safety line: anchor, then any corners it is bent around, then the spider ----
@@ -262,26 +264,42 @@
       C.up = norm(q(C.up)); C.f = norm(flat(q(C.f), C.up));
       if (C.state === 'air' && !C.hanging()) face(C.v, 4, frameDt);
       C.squash *= Math.exp(-9 * frameDt);
-      stepFeet(frameDt);
+      dangle(frameDt); stepFeet(frameDt);
     };
+    // hanging, it tips over to dangle by its spinnerets, head down, as real ones do. Let down close to something, it
+    // levels out again to land on its feet (it would poke its face in)
+    function dangle(dt) {
+      let want = 0;
+      if (C.hanging()) {
+        const e = sdf.smooth(C.p), d = sub(C.p, tail());
+        want = e.n[1] > 0.3 ? clamp((e.d - T.RIDE) / (0.9 * SIZE), 0, 1) : 1;
+        if (len(d) > 0.1 * SIZE) dang.z = norm(d);
+      }
+      dang.w += (want - dang.w) * damp(C.state === 'stick' ? 14 : 7, dt); dang.t += dt;
+      if (!want && dang.w < 1e-3) dang.w = dang.t = 0;
+    }
 
     // ---- legs: only for show. Feet stay planted and step when the body leaves them behind ----
     const FOOT = 0.08 * SIZE; // foot ball radius: feet rest this far off the surface
-    // the line's points on the body (body frame, full-size units): front feet's grip above the head, under the belly, spinnerets
-    const GRIP = [0, 0.05, 1.4], BELLY = [0, -0.4, 0.3], SPINNERETS = [0, -0.08, -1.98];
+    const SPINNERETS = [0, -0.08, -1.98]; // where the line leaves the body (body frame, full-size units)
+    const SPLAY = 1.55; // dangling: how far out from its hip each foot is held (full-size units)
     const grp = l => (l + (l < 4 ? 0 : 1)) % 2;
     function stepFeet(dt) {
       const U = C.uppies, W = C.uppiesWant, k = damp(16, dt); // front legs ease toward where the game wants them
       C.lean += ((C.state === 'stick' ? C.leanWant : 0) - C.lean) * damp(8, dt);
       U.w += ((C.hanging() ? 0 : W.w) - U.w) * damp(11, dt); U.l += (W.l - U.l) * k; U.r += (W.r - U.r) * k;
-      const F = drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
+      const F = C.state === 'stick' ? level() : drawFrame(), B = C.state === 'stick' ? C.v : [0, 0, 0];
       const busy = [0, 1].map(k => feet.some((ft, l) => grp(l) === k && ft.t < 1));
       legs.forEach((g, l) => {
         const ft = feet[l], base = rest[g.foot];
-        if (C.state === 'air') { // tucked in flight; gripping the line when hanging
+        if (C.state === 'air') { // tucked in flight; held out all round, each waving a little, when dangling
           let loc = [base[0] * 0.8, base[1] * 1.2 + 0.1 * SIZE * Math.sin(C.airT * 9 + l), base[2] * 0.9 - (g.k < 2 ? 0 : 0.15 * SIZE)];
-          if (C.hanging()) loc = g.k === 0 ? [g.side * 0.07 * SIZE, GRIP[1] * SIZE, (GRIP[2] - 0.08 + 0.12 * g.side * Math.sin(C.airT * 6)) * SIZE] : [base[0] * 0.6, -0.75 * SIZE, base[2] * 0.8];
+          if (dang.w > 0) {
+            const hip = rest[g.hip], wave = Math.sin(dang.t * 1.7 + l * 2.3), out = (SPLAY + 0.06 * wave) * SIZE;
+            loc = lerp(loc, [hip[0] + g.dir[0] * out, (0.05 + 0.13 * wave) * SIZE, hip[2] + g.dir[2] * out], dang.w);
+          }
           ft.p = lerp(ft.p, toWorld(F, loc), damp(22, dt)); ft.t = 1; ft.from = null; ft.n = C.up;
+          if (C.hanging() && sdf.solid(ft.p).d < FOOT) ft.p = sdf.onSurface(ft.p, FOOT).p; // (against a wall, not in it)
           return;
         }
         const goal = sdf.onSurface(toWorld(F, base), FOOT);
@@ -294,14 +312,30 @@
         }
       });
     }
+    // sat on its feet: sunk a little from a landing
+    const level = () => { const F = frame(); return { ...F, o: sub(F.o, mul(F.y, C.squash)) }; };
+    // the body as drawn (and as other spiders climb on it): dangling, tipped over nose down along the line, its back
+    // to whoever is behind it, twirling a little one way and the other
     function drawFrame() {
+      const F = level();
+      if (dang.w > 0) {
+        const tip = turn(F.z, dang.z, F.y, dang.w), z = tip(F.z), a = dang.w * (Math.PI + 0.6 * Math.sin(dang.t * 0.8));
+        return { o: F.o, x: rot(tip(F.x), z, a), y: rot(tip(F.y), z, a), z };
+      }
+      return F;
+    }
+    // the body as its senses have it (senses.js). Hanging, that is head up, nose toward the last point that holds the
+    // line: how it was drawn too, until 2026-12-21, and what the robots' brains learned to hunt with. Turning it over
+    // to match the drawing would mean training them again
+    function senseFrame() {
       const F = frame();
-      if (C.hanging()) { // climb the line head up: nose toward the last point that holds it
+      if (C.hanging()) {
         const z = norm(sub(tail(), C.p)), back = norm(flat(mul(F.z, -1), z));
         if (len(flat(F.z, z)) > 0.05) return { o: C.p, x: cross(back, z), y: back, z };
       }
-      return { ...F, o: sub(F.o, mul(F.y, C.squash)) };
+      return level();
     }
+    C.senseFrame = senseFrame;
     C.drawFrame = drawFrame;
     // the body as drawn, tipped by its lean: sitting back (up) rocks it on the abdomen, so the front rises; leaning
     // forward rocks it on the front legs' hips. Only for show and the eyes: the mouth, the line and what it stands on
@@ -313,15 +347,10 @@
       const y = sub(mul(F.y, c), mul(F.z, s)), z = add(mul(F.z, c), mul(F.y, s));
       return { o: sub(add(F.o, mul(F.z, pz)), mul(z, pz)), x: F.x, y, z };
     }
-    C.eyeFrame = () => tipped(drawFrame());
+    C.eyeFrame = () => tipped(senseFrame());
     C.mouth = () => { const F = drawFrame(), M = YS.spiderShape.MOUTH; return add(F.o, add(mul(F.z, M[2] * SIZE), mul(F.y, M[1] * SIZE))); };
-    // where the line meets the spider, as points after the line's last fixed point: it leaves from the spinnerets at
-    // the tip of the abdomen; hanging, the front feet hold it above the head (hand over hand) and the dragline runs
-    // from there down under the belly to the spinnerets
-    C.lineEnd = () => {
-      const F = drawFrame(), at = l => toWorld(F, mul(l, SIZE));
-      return C.hanging() ? [at(GRIP), at(BELLY), at(SPINNERETS)] : [at(SPINNERETS)];
-    };
+    // where the line meets the spider, as points after the line's last fixed point: the spinnerets, at the tip of the abdomen
+    C.lineEnd = () => [toWorld(drawFrame(), mul(SPINNERETS, SIZE))];
     // 'uppies': the front pair raised and held out, as jumping spiders do before a leap. lift -1 reaches straight
     // ahead, 0 is the classic held-up pose, 1 points at the sky. Body frame, full-size units, the right leg (x mirrored)
     const UP_KEYS = [ // [foot, knee guess, ankle guess] at lift -1, 0, 1
