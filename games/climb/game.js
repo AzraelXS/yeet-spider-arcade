@@ -482,7 +482,7 @@ YS.loop(dt => {
   });
   for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
   g.drawAll(flyItems);
-  g.blended(() => S.hobGlow(match.cooker));
+  g.blended(() => { S.hobGlow(match.cooker); S.steam(match.t); });
   const D = driven, Dsp = D.sp;
   if (D.charge >= 0) {
     const a = Dsp.predict(Dsp.p, Dsp.leapV(viewFwd(), D.power()));

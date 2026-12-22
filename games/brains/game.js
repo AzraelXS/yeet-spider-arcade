@@ -141,7 +141,7 @@ function Clip(box) {
     g.drawAll(S.scenery); g.drawAll(fan); g.drawAll(ck); S.splash(M.splashes); S.strands(); S.lineOf(sp);
     g.drawAll(parts);
     g.drawAll(flies);
-    g.blended(() => S.hobGlow(M.cooker));
+    g.blended(() => { S.hobGlow(M.cooker); S.steam(M.t); });
   }
   return C;
 }

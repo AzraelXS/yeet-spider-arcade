@@ -5948,6 +5948,7 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
 //   S.lit(parts, climber)       S.drawSpider(parts, alpha)   S.spiderOf(climber, {look, squint, eat})
 //   S.strands(), S.fan(fan)     the match's web strands and the fan's moving parts
 //   S.cooker(cooker, t), S.hobGlow(cooker)   the hob's rings (glowing while on), its switch, and crisped flies' smoke
+//   S.steam(match.t)            a poof of steam off the coffee now and then (see-through: draw in g.blended)
 //   S.splash(match.splashes)    coffee drops flying up out of the mug where a spider fell in
 (function (YS) {
   YS.ClimbScene = function (g, sdf) {
@@ -6008,6 +6009,21 @@ YS.data["brain"] = {"v":1,"sizes":[139,192,192,10],"params":"3fecPA5/Db7+5pw8FiM
           const p = add(f.p, [Math.cos(a) * spread, 1 + 12 * k + (i % 2) * 1.2, Math.sin(a) * spread]);
           g.draw(g.M.ico1, ball(p, 1 + 3 * Math.sqrt(k)), i ? [0.72, 0.72, 0.75] : [0.4, 0.4, 0.42], { alpha: 0.7 * (1 - k) * (1 - k) });
         }
+      }
+    };
+
+    // see-through: now and then the coffee lets out a poof of steam (the kiddo's idea). One every STEAM.every s or so
+    // (each at its own moment), white balls leaving the coffee one after another, swelling, swaying and thinning out
+    // as they rise. Only for show: it goes by the match's clock alone, so nothing in the hunt can feel it
+    const STEAM = { every: 9, vary: 3.5, balls: 8, gap: 0.22, life: 3, rise: 13 };
+    S.steam = t => {
+      const n = Math.floor(t / STEAM.every), wild = k => { const v = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+      const t0 = t - n * STEAM.every - wild(0) * STEAM.vary, M = KIT.mug;
+      for (let i = 0; i < STEAM.balls; i++) {
+        const k = (t0 - i * STEAM.gap) / STEAM.life; if (k <= 0 || k >= 1) continue;
+        const a = wild(1) * 6.28 + i * 2.4, out = 0.5 + 1.1 * wild(i + 2), sway = 1.4 * k * Math.sin(t * 1.6 + i * 0.5);
+        const p = [M.c[0] + Math.cos(a) * out + sway, M.coffee + 0.3 + STEAM.rise * k, M.c[2] + Math.sin(a) * out + sway * 0.5];
+        g.draw(g.M.ico1, ball(p, 0.7 + 1.7 * Math.sqrt(k)), [0.92, 0.94, 0.96], { alpha: 0.32 * Math.min(1, k * 6) * (1 - k), e: 0.35 });
       }
     };
 
@@ -6770,7 +6786,7 @@ YS.loop(dt => {
   });
   for (const k of treats) g.draw(g.M.ico0, ball(k.p, 0.22 * L), [0.35, 1, 0.85], { e: 1 }); // glow jelly
   g.drawAll(flyItems);
-  g.blended(() => S.hobGlow(match.cooker));
+  g.blended(() => { S.hobGlow(match.cooker); S.steam(match.t); });
   const D = driven, Dsp = D.sp;
   if (D.charge >= 0) {
     const a = Dsp.predict(Dsp.p, Dsp.leapV(viewFwd(), D.power()));
